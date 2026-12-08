@@ -101,3 +101,4 @@ Versioned the previously missing release workflow with pinned actions, app-speci
 - Preserve the approved icon master/catalog and the separate Catalyst branch. Native verification is pending; device, live billing/ads, signed privacy review, and store configuration remain external acceptance gates.
 
 - Remove Ads retains the same once-per-run Continue, without an ad. This preserves the free core mechanic for owners; it does not add extra continues.
+- Enforce production AdMob configuration before signing; source checks explicitly exclude device/billing/privacy acceptance.

@@ -102,7 +102,7 @@ def main():
         rel = path.relative_to(ROOT)
         src = path.read_text()
         for banned in BANNED_IMPORTS:
-            if re.search(rf"^\s*import\s+{re.escape(banned)}\b", src, re.M):
+            if re.search(rf"^\s*import\s+{re.escape(banned)}\b", src, re.MULTILINE):
                 check(False, f"{rel}: banned import {banned}")
         for match in re.finditer(r"https?://[^\s\"']+", src):
             url = match.group(0)
