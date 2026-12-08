@@ -1,13 +1,33 @@
 import SwiftUI
 
-/// Game-over overlay: score, best, rewarded-ad Continue (once per run), and
-/// Play Again (which shows an interstitial first, only when one is due).
+/// Game-over overlay: score, best, named targets, rewarded-ad Continue
+/// (once per run), and Play Again — one tap, instant restart, no ad wait.
+/// Any interstitial due for this game over already showed when the run
+/// ended; the restart tap itself never waits on an ad.
 struct GameOverView: View {
     @ObservedObject var viewModel: GameViewModel
     @EnvironmentObject var ads: AdsManager
     @EnvironmentObject var store: StoreManager
     @State private var adUnavailable = false
     @State private var awaitingAd = false
+
+    private static let numberFormatter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        return formatter
+    }()
+
+    private func formatted(_ value: Int) -> String {
+        Self.numberFormatter.string(from: NSNumber(value: value)) ?? "\(value)"
+    }
+
+    private func milestoneProgress(_ milestone: ScoreMilestone) -> String {
+        if viewModel.achievedMilestones.contains(milestone) { return "Done" }
+        if let target = milestone.scoreTarget {
+            return "Best \(formatted(viewModel.best)) / \(formatted(target))"
+        }
+        return "Not yet"
+    }
 
     var body: some View {
         ZStack {
@@ -30,6 +50,28 @@ struct GameOverView: View {
                 Text("Best \(viewModel.best)")
                     .font(.subheadline)
                     .foregroundColor(.white.opacity(0.7))
+
+                // Named score targets (MATCH 6): what to chase next run.
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("TARGETS")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundColor(.white.opacity(0.55))
+                    ForEach(ScoreMilestone.allCases) { milestone in
+                        let achieved = viewModel.achievedMilestones.contains(milestone)
+                        HStack(spacing: 8) {
+                            Image(systemName: achieved ? "checkmark.circle.fill" : "circle")
+                                .foregroundColor(achieved ? Palette.best.swiftUIColor : .white.opacity(0.4))
+                            Text(milestone.title)
+                                .font(.subheadline.weight(achieved ? .bold : .regular))
+                                .foregroundColor(achieved ? .white : .white.opacity(0.85))
+                            Spacer()
+                            Text(milestoneProgress(milestone))
+                                .font(.caption)
+                                .foregroundColor(.white.opacity(0.6))
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 // Everyone retains the same once-per-run Continue mechanic.
                 // Remove Ads owners skip the ad, not the gameplay option.
@@ -76,11 +118,11 @@ struct GameOverView: View {
                 }
 
                 Button {
-                    awaitingAd = true
-                    ads.showInterstitialIfDue {
-                        awaitingAd = false
-                        viewModel.restart()
-                    }
+                    // Instant one-tap restart: no confirmation, no ad wait.
+                    // (A due interstitial already showed when the run ended.)
+                    SoundManager.shared.play(.click)
+                    Haptics.selection()
+                    viewModel.restart()
                 } label: {
                     Label("Play Again", systemImage: "arrow.counterclockwise")
                         .font(.headline)

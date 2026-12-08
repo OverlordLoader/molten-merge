@@ -10,6 +10,11 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     @Published var best: Int
     @Published var currentTier: BlobTier = .spark
     @Published var nextTier: BlobTier = .droplet
+    /// Live cascade multiplier: 1 = single merge, 2+ = chain, 0 = no chain.
+    @Published var combo = 0
+    /// Lifetime named milestones (first Prism / Supernova / score targets).
+    /// Never resets on restart; persists one boolean per milestone.
+    @Published var achievedMilestones: Set<ScoreMilestone> = []
     @Published var isGameOver = false
     @Published var isNewBest = false
     @Published var showSettings = false {
@@ -27,6 +32,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         best = defaults.integer(forKey: MergeGame.bestScoreKey)
+        achievedMilestones = Set(ScoreMilestone.allCases.filter { defaults.bool(forKey: $0.persistenceKey) })
         if let data = defaults.data(forKey: saveKey),
            let saved = try? JSONDecoder().decode(RunSnapshot.self, from: data), saved.isValid {
             pendingSnapshot = saved
@@ -91,6 +97,25 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         scene?.dropBlob(atX: point.x)
     }
 
+    /// Moves the drop guide line without dropping (drag-aim).
+    func aim(at point: CGPoint, in size: CGSize) {
+        guard !isGameOver, !showSettings, appActive else { return }
+        scene?.setAimX(point.x)
+    }
+
+    /// Records a lifetime milestone the first time it happens. Persists
+    /// immediately; restart never clears it.
+    func markMilestone(_ milestone: ScoreMilestone) {
+        guard !achievedMilestones.contains(milestone) else { return }
+        achievedMilestones.insert(milestone)
+        defaults.set(true, forKey: milestone.persistenceKey)
+    }
+
+    /// Next unachieved target, in spec order, or nil when all are cleared.
+    var nextMilestone: ScoreMilestone? {
+        ScoreMilestone.allCases.first { !achievedMilestones.contains($0) }
+    }
+
     func applyTheme(_ theme: BlobTheme) {
         scene?.applyTheme(theme)
     }
@@ -125,6 +150,12 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             isNewBest = true
             defaults.set(best, forKey: MergeGame.bestScoreKey)
         }
+        // Score milestones unlock on one run's score reaching the target.
+        for milestone in ScoreMilestone.allCases {
+            if let target = milestone.scoreTarget, score >= target {
+                markMilestone(milestone)
+            }
+        }
     }
 
     func mergeScene(_ scene: MergeScene, didChangeTiers current: BlobTier, next: BlobTier) {
@@ -132,11 +163,25 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         if nextTier != next { nextTier = next }
     }
 
+    func mergeScene(_ scene: MergeScene, didChangeCombo combo: Int) {
+        if self.combo != combo { self.combo = combo }
+    }
+
+    func mergeScene(_ scene: MergeScene, didReachMilestone milestone: ScoreMilestone) {
+        markMilestone(milestone)
+    }
+
     func mergeSceneCheckpoint(_ scene: MergeScene) { saveRun() }
 
     func mergeSceneDidEnd(_ scene: MergeScene) {
         isGameOver = true
-        if !AcceptanceMode.enabled { AdsManager.shared.recordGameOver() }
+        if !AcceptanceMode.enabled {
+            AdsManager.shared.recordGameOver()
+            // A due interstitial shows now, while the run is over — never
+            // mid-run, and never gating the Play Again tap (MATCH 5: the
+            // restart itself is one instant tap, no ad wait).
+            AdsManager.shared.showInterstitialIfDue {}
+        }
         saveRun()
     }
 }
@@ -157,6 +202,15 @@ struct GameView: View {
                     .onTapGesture { location in
                         viewModel.drop(at: location, in: geo.size)
                     }
+                    .gesture(
+                        DragGesture(minimumDistance: 12)
+                            .onChanged { value in
+                                viewModel.aim(at: value.location, in: geo.size)
+                            }
+                            .onEnded { value in
+                                viewModel.drop(at: value.location, in: geo.size)
+                            }
+                    )
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Glass jar")
                     .accessibilityValue("Drop \(viewModel.currentTier.name), next \(viewModel.nextTier.name), position \(Int(accessibleDropPosition * 100)) percent")
@@ -167,9 +221,12 @@ struct GameView: View {
                         case .decrement: accessibleDropPosition = max(0, accessibleDropPosition - 0.1)
                         @unknown default: break
                         }
+                        viewModel.aim(at: CGPoint(x: geo.size.width * accessibleDropPosition, y: 0), in: geo.size)
                     }
                     .accessibilityAction {
-                        viewModel.drop(at: CGPoint(x: geo.size.width * accessibleDropPosition, y: 0), in: geo.size)
+                        let point = CGPoint(x: geo.size.width * accessibleDropPosition, y: 0)
+                        viewModel.aim(at: point, in: geo.size)
+                        viewModel.drop(at: point, in: geo.size)
                     }
                 HUDView(viewModel: viewModel)
                 VStack {
@@ -252,7 +309,26 @@ private struct HUDView: View {
                         .font(.caption.weight(.bold))
                         .foregroundColor(Palette.best.swiftUIColor)
                 }
+                // Visible cascade multiplier: climbs mid-cascade (x2, x3…)
+                // and falls back when the chain window lapses.
+                if viewModel.combo >= 2 {
+                    HStack(spacing: 4) {
+                        Image(systemName: "flame.fill")
+                        Text("CHAIN ×\(viewModel.combo)")
+                    }
+                    .font(.caption.weight(.black))
+                    .foregroundColor(Palette.best.swiftUIColor)
+                    .transition(.scale.combined(with: .opacity))
+                }
+                // Next named target, so the run always has something to aim at.
+                if let next = viewModel.nextMilestone {
+                    Text("TARGET \(next.title.uppercased())")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundColor(.white.opacity(0.55))
+                        .lineLimit(1)
+                }
             }
+            .animation(.easeInOut(duration: 0.15), value: viewModel.combo)
             Spacer()
             VStack(spacing: 4) {
                 Text("DROP / NEXT")

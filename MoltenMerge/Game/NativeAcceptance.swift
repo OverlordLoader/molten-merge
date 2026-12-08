@@ -58,6 +58,32 @@ enum NativeAcceptance {
             checks["run_round_trip"] = restored.score == 500 && restored.continueUsed
             vm.restart()
             checks["restart_resets_run_preserves_best"] = vm.score == 0 && !vm.continueUsed && vm.best == 500
+            // MATCH 1 + 6: combo state flows scene -> view model, and named
+            // milestones unlock from score thresholds and Prism/Supernova
+            // events, persisting across view models on the same defaults.
+            // A separate suite keeps this from polluting the best-score
+            // checks above.
+            let milestoneSuite = "moltenmerge.acceptance.milestones.\(UUID().uuidString)"
+            let milestoneDefaults = UserDefaults(suiteName: milestoneSuite)!
+            defer { milestoneDefaults.removePersistentDomain(forName: milestoneSuite) }
+            let milestoneVM = GameViewModel(defaults: milestoneDefaults)
+            let milestoneScene = milestoneVM.scene(for: CGSize(width: 393, height: 759))
+            milestoneVM.mergeScene(milestoneScene, didChangeCombo: 3)
+            checks["combo_state_flows_to_view_model"] = milestoneVM.combo == 3
+            milestoneVM.mergeScene(milestoneScene, didChangeCombo: 0)
+            checks["combo_clears_to_zero"] = milestoneVM.combo == 0
+            milestoneVM.mergeScene(milestoneScene, didChangeScore: 12_000)
+            checks["milestone_score_threshold"] = milestoneVM.achievedMilestones.contains(.score10000)
+                && !milestoneVM.achievedMilestones.contains(.score25000)
+            checks["milestone_next_target"] = milestoneVM.nextMilestone == .firstPrism
+            milestoneVM.mergeScene(milestoneScene, didReachMilestone: .firstPrism)
+            milestoneVM.mergeScene(milestoneScene, didReachMilestone: .firstSupernova)
+            checks["milestone_events_unlock"] = milestoneVM.achievedMilestones.contains(.firstPrism)
+                && milestoneVM.achievedMilestones.contains(.firstSupernova)
+                && milestoneVM.nextMilestone == .score25000
+            let milestoneReloaded = GameViewModel(defaults: milestoneDefaults)
+            checks["milestone_persists"] = milestoneReloaded.achievedMilestones == milestoneVM.achievedMilestones
+                && milestoneReloaded.nextMilestone == .score25000
             defaults.set(Data("broken".utf8), forKey: "moltenmerge.run.v1")
             let recovered = GameViewModel(defaults: defaults)
             checks["corrupt_run_keeps_best"] = recovered.score == 0 && recovered.best == 500
