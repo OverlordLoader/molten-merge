@@ -57,3 +57,5 @@ Versioned the previously missing release workflow with pinned actions, app-speci
 - Revoke refunded StoreKit entitlements immediately, restore Classic selection, and disable unavailable store actions.
 - Add accessible aim/drop controls, Settings label, reduced-motion handling, and native in-app regression checks with separate-process recovery.
 - Preserve the approved icon master/catalog and the separate Catalyst branch. Native verification is pending; device, live billing/ads, signed privacy review, and store configuration remain external acceptance gates.
+
+- Remove Ads retains the same once-per-run Continue, without an ad. This preserves the free core mechanic for owners; it does not add extra continues.

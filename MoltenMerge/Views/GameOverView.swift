@@ -31,11 +31,15 @@ struct GameOverView: View {
                     .font(.subheadline)
                     .foregroundColor(.white.opacity(0.7))
 
-                // Rewarded Continue: once per run, hidden for Remove-Ads owners
-                // (there is no ad to watch) and after it has been used.
-                if !store.removeAds && !viewModel.continueUsed {
+                // Everyone retains the same once-per-run Continue mechanic.
+                // Remove Ads owners skip the ad, not the gameplay option.
+                if !viewModel.continueUsed {
                     Button {
                         SoundManager.shared.play(.click)
+                        if store.removeAds {
+                            viewModel.continueAfterReward()
+                            return
+                        }
                         awaitingAd = true
                         ads.showRewarded { earned in
                             awaitingAd = false
@@ -51,16 +55,16 @@ struct GameOverView: View {
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
                             .padding()
-                            .background(ads.rewardedReady ? Palette.premium.swiftUIColor : .gray.opacity(0.5))
+                            .background((store.removeAds || ads.rewardedReady) ? Palette.premium.swiftUIColor : .gray.opacity(0.5))
                             .cornerRadius(14)
                     }
-                    .disabled(!ads.rewardedReady || awaitingAd)
+                    .disabled((!store.removeAds && !ads.rewardedReady) || awaitingAd)
 
-                    if adUnavailable {
+                    if adUnavailable && !store.removeAds {
                         Text("No ad available right now — check your connection.")
                             .font(.caption)
                             .foregroundColor(.white.opacity(0.7))
-                    } else if !ads.rewardedReady {
+                    } else if !store.removeAds && !ads.rewardedReady {
                         Text("Reward ad unavailable. You can play again now.")
                             .font(.caption)
                             .foregroundColor(.white.opacity(0.6))
