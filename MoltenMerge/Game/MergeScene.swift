@@ -329,7 +329,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
         if crowded {
             dangerTime += dt
-            dangerLine?.alpha = 0.55 + 0.45 * abs(sin(dangerTime * 9))
+            dangerLine?.alpha = reduceMotion ? 0.85 : 0.55 + 0.45 * abs(sin(dangerTime * 9))
         } else {
             dangerTime = 0
             dangerLine?.alpha = 0.85

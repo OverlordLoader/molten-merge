@@ -76,6 +76,7 @@ final class StoreManager: ObservableObject {
 
     @MainActor
     func requestProducts() async {
+        guard !AcceptanceMode.enabled else { return }
         do {
             products = try await Product.products(for: Self.allProductIDs)
             lastError = products.isEmpty ? "The store is unavailable right now. You can keep playing and try again later." : nil

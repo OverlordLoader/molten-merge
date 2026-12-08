@@ -44,6 +44,8 @@ enum NativeAcceptance {
             end.score = 500
             scene.restore(end)
             vm.isGameOver = true
+            _ = vm.scene(for: CGSize(width: 393, height: 759))
+            checks["gameover_resize_stays_frozen"] = scene.isPaused && vm.isGameOver && vm.score == 500
             vm.continueAfterReward()
             let continued = scene.snapshot(continueUsed: vm.continueUsed, isNewBest: false)
             vm.continueAfterReward()
@@ -89,6 +91,14 @@ enum NativeAcceptance {
             live.continueUsed = true
             live.isNewBest = true
             live.saveRun()
+        }
+        if ProcessInfo.processInfo.arguments.contains("--show-settings") { live.showSettings = true }
+        if ProcessInfo.processInfo.arguments.contains("--show-gameover") {
+            var ended = liveScene.snapshot(continueUsed: false, isNewBest: true)
+            ended.gameOver = true
+            liveScene.restore(ended)
+            live.continueUsed = false
+            live.isGameOver = true
         }
         let report: [String: Any] = ["passed": checks.values.allSatisfy { $0 },
             "checks": checks, "count": checks.count, "phase": relaunch ? "relaunch" : "integration",

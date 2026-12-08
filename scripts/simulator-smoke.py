@@ -71,6 +71,12 @@ def main():
         if bundle not in processes:
             raise RuntimeError("Application did not survive acceptance/relaunch")
         run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / "startup.png"))
+        for screen in ("settings", "gameover"):
+            run("xcrun", "simctl", "terminate", device_id, bundle)
+            run("xcrun", "simctl", "launch", device_id, bundle,
+                "--acceptance", "--acceptance-relaunch", f"--show-{screen}")
+            time.sleep(4)
+            run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / f"{screen}.png"))
         proof.update(status="native_regressions_passed", bundle_id=bundle,
                      simulator=device["name"], process_alive_after_relaunch=True)
         (OUTPUT / "INSTALL.txt").write_text(
