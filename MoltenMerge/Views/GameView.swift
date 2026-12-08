@@ -272,7 +272,8 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         for _ in completed {
             if let replacement = QuestDefinition.randomReplacement(
                 excluding: completedIDs + next.map(\.definitionID),
-                activeIDs: next.map(\.definitionID)) {
+                activeIDs: next.map(\.definitionID),
+                lifetimeProgress: { progress(for: $0) }) {
                 // A fresh single-run quest starts at zero; a lifetime
                 // quest keeps the lifetime total it genuinely has.
                 let initialProgress = replacement.kind.isLifetime ? progress(for: replacement) : 0

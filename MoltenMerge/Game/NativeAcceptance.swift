@@ -153,6 +153,82 @@ enum NativeAcceptance {
             checks["retention_state_persists"] = questReloaded.activeQuests.map(\.definitionID) == questVM.activeQuests.map(\.definitionID)
                 && questReloaded.embers == questVM.embers
                 && questReloaded.discoveredCodex == questVM.discoveredCodex
+            // Fixed Spark quests are Droplet-creation quests now (a Spark
+            // pair fuses INTO a Droplet, so the detail text stays
+            // accurate), and a lifetime replacement is never an
+            // already-reached target. Fresh suite keeps the numbers
+            // independent of the quest block above.
+            let dropletSuite = "moltenmerge.acceptance.retention.droplets.\(UUID().uuidString)"
+            let dropletDefaults = UserDefaults(suiteName: dropletSuite)!
+            defer { dropletDefaults.removePersistentDomain(forName: dropletSuite) }
+            let dropVM = GameViewModel(defaults: dropletDefaults)
+            let dropScene = dropVM.scene(for: CGSize(width: 393, height: 759))
+            // Fresh VM: 10 Embers + 10 XP from the Spark discovery on arrival.
+            dropVM.activeQuests = [
+                QuestInstance(definitionID: "create-10-droplets-in-run"),
+                QuestInstance(definitionID: "merge-5-flames"),
+                QuestInstance(definitionID: "score-1000-in-run"),
+            ]
+            for _ in 0..<10 {
+                dropVM.mergeScene(dropScene, didMerge: .tier(.droplet))
+            }
+            // 10 Droplet merges: +100 XP (10 x 5 x (1 + 1)), +20 Embers /
+            // +20 XP for the first Droplet Codex discovery. Forge XP
+            // 10 + 100 + 20 = 130, Embers 10 + 20 = 30. Run merges 10,
+            // Droplets created this run 10.
+            checks["droplet_quest_progress_counts_created_tier"] = dropVM.progress(for: QuestDefinition.byID("create-10-droplets-in-run")!) == 10
+                && dropVM.forgeXP == 130 && dropVM.embers == 30
+            dropVM.mergeSceneDidEnd(dropScene)
+            // Settle, score 0: +5 Embers (run-score floor), +0 XP. Both
+            // the Droplet quest and Merge 5 Flames complete: +25/+25 each.
+            // Embers 30 + 5 + 50 = 85, Forge XP 130 + 50 = 180.
+            checks["droplet_quest_completes_pays_and_refreshes"] = dropVM.lastRunCompletedQuests.map(\.id).contains("create-10-droplets-in-run")
+                && dropVM.lastRunCompletedQuests.map(\.id).contains("merge-5-flames")
+                && dropVM.activeQuests.count == 3
+                && !dropVM.activeQuests.map(\.definitionID).contains("create-10-droplets-in-run")
+                && !dropVM.activeQuests.map(\.definitionID).contains("merge-5-flames")
+                && Set(dropVM.activeQuests.map(\.definitionID)).count == 3
+            checks["droplet_quest_payout_adds_embers_and_xp"] = dropVM.embers == 85 && dropVM.forgeXP == 180
+            // Lifetime Droplet quest: 10 Droplets banked in run 1, 5 more in run 2.
+            dropVM.restart()
+            dropVM.activeQuests = [
+                QuestInstance(definitionID: "create-100-droplets-total"),
+                QuestInstance(definitionID: "merge-5-flames"),
+                QuestInstance(definitionID: "score-1000-in-run"),
+            ]
+            for _ in 0..<5 {
+                dropVM.mergeScene(dropScene, didMerge: .tier(.droplet))
+            }
+            // Lifetime Droplets 10 + 5 = 15. Forge XP 180 + 5 x 10 = 230
+            // (Droplet already discovered, so no discovery payout twice).
+            checks["droplet_lifetime_quest_accumulates"] = dropVM.progress(for: QuestDefinition.byID("create-100-droplets-total")!) == 15
+                && dropVM.forgeXP == 230
+            dropVM.mergeSceneDidEnd(dropScene)
+            // Second settle, score 0 again: +5 Embers, +25/+25 for Merge 5
+            // Flames (5 merges this run). Embers 85 + 5 + 25 = 115,
+            // Forge XP 230 + 25 = 255. The lifetime Droplet quest
+            // (15 / 100) stays active, uncompleted.
+            checks["droplet_lifetime_quest_not_complete_early"] = !dropVM.lastRunCompletedQuests.map(\.id).contains("create-100-droplets-total")
+                && dropVM.activeQuests.map(\.definitionID).contains("create-100-droplets-total")
+                && dropVM.activeQuests.first { $0.definitionID == "create-100-droplets-total" }?.progress == 15
+                && dropVM.activeQuests.count == 3
+                && dropVM.embers == 115 && dropVM.forgeXP == 255
+            // randomReplacement never rolls in a lifetime quest already at
+            // target, and falls back to single-run definitions when every
+            // lifetime definition is already complete.
+            let allSingleRunIDs = QuestDefinition.all.filter { !$0.kind.isLifetime }.map(\.id)
+            let skippedLifetime = QuestDefinition.randomReplacement(
+                excluding: ["merge-5-flames"], activeIDs: ["merge-5-flames"],
+                lifetimeProgress: { $0.kind.isLifetime ? $0.target : 0 })
+            checks["replacement_skips_completed_lifetime"] = skippedLifetime != nil && !skippedLifetime!.kind.isLifetime
+            let fallbackPick = QuestDefinition.randomReplacement(
+                excluding: allSingleRunIDs, activeIDs: [],
+                lifetimeProgress: { $0.kind.isLifetime ? $0.target : 0 })
+            checks["replacement_falls_back_to_single_run"] = fallbackPick != nil && !fallbackPick!.kind.isLifetime
+            let onlyLifetimeLeft = QuestDefinition.randomReplacement(
+                excluding: QuestDefinition.all.filter { $0.id != "create-100-droplets-total" }.map(\.id),
+                activeIDs: [], lifetimeProgress: { _ in 0 })
+            checks["replacement_can_pick_incomplete_lifetime"] = onlyLifetimeLeft?.id == "create-100-droplets-total"
             defaults.set(Data("broken".utf8), forKey: "moltenmerge.run.v1")
             let recovered = GameViewModel(defaults: defaults)
             checks["corrupt_run_keeps_best"] = recovered.score == 0 && recovered.best == 500

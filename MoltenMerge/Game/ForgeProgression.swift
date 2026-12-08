@@ -246,9 +246,9 @@ struct QuestDefinition: Identifiable, Equatable {
         QuestDefinition(id: "merge-20-in-run", title: "Merge 20 orbs in one run",
                         detail: "Merge any 20 orbs in a single run.",
                         kind: .mergesInRun(count: 20), emberReward: 50, xpReward: 50),
-        QuestDefinition(id: "merge-10-sparks-in-run", title: "Merge 10 Sparks in one run",
+        QuestDefinition(id: "create-10-droplets-in-run", title: "Create 10 Droplets",
                         detail: "Fuse 10 pairs of Sparks in a single run.",
-                        kind: .mergesOfTierInRun(tier: .spark, count: 10), emberReward: 25, xpReward: 25),
+                        kind: .mergesOfTierInRun(tier: .droplet, count: 10), emberReward: 25, xpReward: 25),
         QuestDefinition(id: "merge-5-blooms-in-run", title: "Merge 5 Blooms in one run",
                         detail: "Create a Bloom 5 times in a single run.",
                         kind: .mergesOfTierInRun(tier: .bloom, count: 5), emberReward: 50, xpReward: 50),
@@ -273,21 +273,33 @@ struct QuestDefinition: Identifiable, Equatable {
         QuestDefinition(id: "score-1000-in-run", title: "Score 1,000 in one run",
                         detail: "Score 1,000 points before the jar overflows.",
                         kind: .scoreInRun(target: 1_000), emberReward: 25, xpReward: 25),
-        QuestDefinition(id: "sparks-100-total", title: "Merge 100 Sparks",
+        QuestDefinition(id: "create-100-droplets-total", title: "Create 100 Droplets",
                         detail: "Fuse 100 pairs of Sparks across all runs.",
-                        kind: .mergesOfTierTotal(tier: .spark, count: 100), emberReward: 50, xpReward: 50),
+                        kind: .mergesOfTierTotal(tier: .droplet, count: 100), emberReward: 50, xpReward: 50),
         QuestDefinition(id: "prisms-10-total", title: "Reach Prism 10 times",
                         detail: "Create a Prism 10 times across all runs.",
                         kind: .prismsTotal(count: 10), emberReward: 100, xpReward: 100),
     ]
 
-    /// A replacement quest: any definition not in `excluding`. Falls back to
-    /// excluding only the currently active IDs so the list never runs dry.
-    static func randomReplacement(excluding excludedIDs: [String], activeIDs: [String]) -> QuestDefinition? {
+    /// A replacement quest: any definition not in `excluding`, except a
+    /// lifetime quest the player has already reached the target of —
+    /// rolling one in would complete it for free at the next settle
+    /// without the player doing anything new. Falls back to single-run
+    /// definitions not currently active (excluding only the active IDs,
+    /// as before) so the list never runs dry.
+    static func randomReplacement(
+        excluding excludedIDs: [String],
+        activeIDs: [String],
+        lifetimeProgress: (QuestDefinition) -> Int = { _ in 0 }
+    ) -> QuestDefinition? {
         let excluded = Set(excludedIDs)
-        if let pick = all.filter({ !excluded.contains($0.id) }).randomElement() { return pick }
+        let candidates = all.filter { !excluded.contains($0.id) }
+        let fresh = candidates.filter { definition in
+            !definition.kind.isLifetime || lifetimeProgress(definition) < definition.target
+        }
+        if let pick = fresh.randomElement() { return pick }
         let active = Set(activeIDs)
-        return all.filter({ !active.contains($0.id) }).randomElement()
+        return all.filter { !$0.kind.isLifetime && !active.contains($0.id) }.randomElement()
     }
 }
 
