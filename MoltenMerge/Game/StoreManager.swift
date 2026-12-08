@@ -52,8 +52,8 @@ final class StoreManager: ObservableObject {
         if !AcceptanceMode.enabled {
             Task {
                 for await result in Transaction.unfinished { await handleUpdate(result) }
-                await refreshEntitlements()
             }
+            Task { await refreshEntitlements() }
         }
     }
 
@@ -146,10 +146,16 @@ final class StoreManager: ObservableObject {
     private func handleVerified(_ verification: VerificationResult<Transaction>) async throws {
         switch verification {
         case .verified(let transaction):
-            await MainActor.run {
-                self.applyEntitlement(productID: transaction.productID,
-                    active: transaction.revocationDate == nil && !transaction.isUpgraded
-                        && (transaction.expirationDate.map { $0 > Date() } ?? true))
+            let active = transaction.revocationDate == nil && !transaction.isUpgraded
+                && (transaction.expirationDate.map { $0 > Date() } ?? true)
+            if active {
+                await MainActor.run {
+                    self.applyEntitlement(productID: transaction.productID, active: true)
+                }
+            } else {
+                // A refund for an older transaction must not revoke a later repurchase.
+                // Exclude that specific transaction even if Apple's snapshot still includes it.
+                await refreshEntitlements(excluding: transaction.id)
             }
             await transaction.finish()
         case .unverified:
@@ -180,11 +186,12 @@ final class StoreManager: ObservableObject {
     /// Re-reads current entitlements (covers restores and refunds).
     /// A revoked Remove Ads (refund) brings ads back; a revoked theme is
     /// un-owned and un-selected.
-    func refreshEntitlements() async {
+    func refreshEntitlements(excluding revokedID: UInt64? = nil) async {
         var entitledRemoveAds = false
         var entitledThemes = Set<String>()
         for await result in Transaction.currentEntitlements {
             if case .verified(let transaction) = result,
+               transaction.id != revokedID,
                transaction.revocationDate == nil, !transaction.isUpgraded,
                transaction.expirationDate.map({ $0 > Date() }) ?? true {
                 switch transaction.productID {

@@ -141,7 +141,10 @@ final class AdsManager: NSObject, ObservableObject {
     }
 
     func showInterstitialIfDue(completion: @escaping () -> Void) {
-        guard pendingRewardCompletion == nil, pendingInterstitialCompletion == nil else { return }
+        guard pendingRewardCompletion == nil, pendingInterstitialCompletion == nil else {
+            completion()
+            return
+        }
         let d = UserDefaults.standard
         let total = d.integer(forKey: Keys.totalGameOvers)
         let since = d.integer(forKey: Keys.gameOversSinceAd)
