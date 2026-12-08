@@ -25,9 +25,10 @@ their blobs up, never from withholding gameplay.
   the first 3.
 - **Offline-first.** The game runs fully offline; ads fail gracefully and never
   block gameplay. No sign-in, no accounts.
-- **Zero data collection beyond ads.** No analytics/tracking SDKs. The privacy
-  manifest declares Device ID for third-party advertising only (tracking=false,
-  no IDFA). Everything else stays on-device (best score, settings, entitlements).
+- **Local gameplay data.** Best scores, settings and run snapshots stay on the
+  device. Advertising uses Google Mobile Ads. The current privacy manifest is
+  a declaration, not proof of SDK/server behavior; signed-archive and network
+  review are required before App Store privacy answers are finalized.
 
 ## Pricing
 
@@ -39,7 +40,7 @@ their blobs up, never from withholding gameplay.
 
 All purchases are StoreKit 2 only — no external billing, no web links.
 
-## Current state (2026-09-29)
+## Initial state (2026-09-29, historical)
 
 - **Milestone 1 (gameplay) + monetization: built, not yet compiled.** 13 Swift
   sources, full game loop (drop → merge → combo → danger-line game over →
@@ -104,3 +105,4 @@ Versioned the previously missing release workflow with pinned actions, app-speci
 - Enforce production AdMob configuration before signing; source checks explicitly exclude device/billing/privacy acceptance.
 - Harden overlapping interstitial callbacks and reconcile refunds by transaction identity so an old refund does not revoke a later repurchase.
 - Native execution exposed a wall-clock-dependent cooldown test; use a controlled clock for boundary assertions while retaining the production monotonic clock and real-physics test.
+- 2026-12-08: Prevent stale entitlement snapshots from overwriting newer per-product transaction updates; retain known revoked transaction IDs and add five native race regressions. Clarify current release/privacy documentation.

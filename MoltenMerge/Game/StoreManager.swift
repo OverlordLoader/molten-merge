@@ -28,6 +28,15 @@ final class StoreManager: ObservableObject {
     @Published var lastError: String?
 
     private var updateListener: Task<Void, Error>?
+    @MainActor private var entitlementRevisions: [String: UInt64] = [:]
+    @MainActor private var refreshRequest: UInt64 = 0
+    @MainActor private var revokedTransactionIDs = Set<UInt64>()
+
+    struct EntitlementRefresh {
+        let request: UInt64
+        let revisions: [String: UInt64]
+        let revokedIDs: Set<UInt64>
+    }
 
     private enum Keys {
         static let removeAds = "moltenmerge.store.removeAds"
@@ -155,7 +164,8 @@ final class StoreManager: ObservableObject {
             } else {
                 // A refund for an older transaction must not revoke a later repurchase.
                 // Exclude that specific transaction even if Apple's snapshot still includes it.
-                await refreshEntitlements(excluding: transaction.id)
+                await recordRevocation(productID: transaction.productID, transactionID: transaction.id)
+                await refreshEntitlements()
             }
             await transaction.finish()
         case .unverified:
@@ -165,6 +175,7 @@ final class StoreManager: ObservableObject {
 
     @MainActor
     func applyEntitlement(productID: String, active: Bool) {
+        entitlementRevisions[productID, default: 0] += 1
         switch productID {
         case Self.removeAdsID:
             removeAds = active
@@ -186,12 +197,45 @@ final class StoreManager: ObservableObject {
     /// Re-reads current entitlements (covers restores and refunds).
     /// A revoked Remove Ads (refund) brings ads back; a revoked theme is
     /// un-owned and un-selected.
-    func refreshEntitlements(excluding revokedID: UInt64? = nil) async {
+    @MainActor
+    func recordRevocation(productID: String, transactionID: UInt64) {
+        revokedTransactionIDs.insert(transactionID)
+        entitlementRevisions[productID, default: 0] += 1
+    }
+
+    @MainActor
+    func beginEntitlementRefresh() -> EntitlementRefresh {
+        refreshRequest += 1
+        return EntitlementRefresh(request: refreshRequest, revisions: entitlementRevisions,
+                                  revokedIDs: revokedTransactionIDs)
+    }
+
+    @MainActor
+    func applyEntitlementSnapshot(removeAds: Bool, themes: Set<String>, refresh: EntitlementRefresh) {
+        // Only the most recently requested snapshot may commit. A transaction
+        // delivered while it was loading wins for its own product; unrelated
+        // products still reconcile (e.g. a theme refund during an ad purchase).
+        guard refresh.request == refreshRequest else { return }
+        for productID in Self.allProductIDs {
+            guard refresh.revisions[productID, default: 0] == entitlementRevisions[productID, default: 0] else { continue }
+            let active: Bool
+            switch productID {
+            case Self.removeAdsID: active = removeAds
+            case Self.sakuraThemeID: active = themes.contains(BlobTheme.sakura.rawValue)
+            default: active = themes.contains(BlobTheme.nebula.rawValue)
+            }
+            applyEntitlement(productID: productID, active: active)
+        }
+    }
+
+    @MainActor
+    func refreshEntitlements() async {
+        let refresh = beginEntitlementRefresh()
         var entitledRemoveAds = false
         var entitledThemes = Set<String>()
         for await result in Transaction.currentEntitlements {
             if case .verified(let transaction) = result,
-               transaction.id != revokedID,
+               !refresh.revokedIDs.contains(transaction.id),
                transaction.revocationDate == nil, !transaction.isUpgraded,
                transaction.expirationDate.map({ $0 > Date() }) ?? true {
                 switch transaction.productID {
@@ -206,16 +250,7 @@ final class StoreManager: ObservableObject {
                 }
             }
         }
-        await MainActor.run {
-            self.removeAds = entitledRemoveAds
-            UserDefaults.standard.set(entitledRemoveAds, forKey: Keys.removeAds)
-            self.ownedThemeIDs = entitledThemes
-            UserDefaults.standard.set(Array(entitledThemes), forKey: Keys.ownedThemes)
-            if !self.isThemeOwned(self.selectedTheme) {
-                self.selectedThemeID = BlobTheme.classic.rawValue
-                UserDefaults.standard.set(BlobTheme.classic.rawValue, forKey: Keys.selectedTheme)
-            }
-        }
+        applyEntitlementSnapshot(removeAds: entitledRemoveAds, themes: entitledThemes, refresh: refresh)
     }
 }
 

@@ -18,8 +18,9 @@ above the dashed danger line for ~2 seconds.
 3. Merging two Prisms triggers a **SUPERNOVA** (+2500) — there is no tier 7.
 4. Chain merges quickly for **combo multipliers** ("MERGE x3").
 5. The run ends when the pile stays above the dashed red line for ~2 seconds.
-6. On game over you can **Continue** once per run (watch a rewarded ad — clears
-   the top 3 rows) or **Play Again**.
+6. On game over you can **Continue** once per run (watch an available rewarded
+   ad; Remove Ads owners skip the ad) or **Play Again**. Continue clears the
+   top 3 rows. Play Again is available offline.
 
 ## Project layout
 
@@ -98,22 +99,24 @@ Debug builds use Google's official test IDs automatically (`#if DEBUG`).
 
 ### Privacy labels
 
-`PrivacyInfo.xcprivacy` declares **Device ID** collected for **Third-Party
-Advertising**, not linked to the user, tracking = false (no IDFA, no
-AppTrackingTransparency). Mirror this in the App Store Connect privacy
-nutrition label.
+`PrivacyInfo.xcprivacy` currently declares **Device ID** collected for
+**Third-Party Advertising**, not linked to the user, tracking = false, and
+app-scoped UserDefaults access (CA92.1). Reconcile this with the actual signed
+archive, bundled SDK manifests and observed network behavior before completing
+App Store Connect privacy answers. A source declaration is not a privacy audit.
 
 ## Release process
 
-1. Henry uploads `~/workspace/your_files/moltenmerge-apple-release.yml` to the
-   repo as `.github/workflows/apple-release.yml` via the GitHub web UI
-   (the app token cannot push workflow files).
+1. Review the versioned `.github/workflows/apple-release.yml`. Signing is a
+   manual dispatch on `main`; pull-request runs execute source checks only.
 2. Create the `app-store-release-moltenmerge` environment in the repo settings
    with secrets: `APPLE_DISTRIBUTION_P12_BASE64`,
    `APPLE_DISTRIBUTION_P12_PASSWORD`, `APPLE_PROFILE_BASE64`
    (App Store provisioning profile for `app.moltenmerge.game`),
    `APP_STORE_CONNECT_KEY_BASE64`.
-3. Run `python3 scripts/apple-release-check.py` locally (also runs in CI).
+3. Run `python3 scripts/apple-release-check.py --production`. Replace the
+   sample AdMob app ID and two release ad-unit placeholders first. The workflow
+   runs this production check before accessing signing material.
 4. Trigger **workflow_dispatch** on `main` with a unique build number; set
    `upload: true` to push the validated .ipa to App Store Connect
    (validation always runs; submission for review is a manual step in
@@ -127,8 +130,9 @@ nutrition label.
 - No analytics/tracking SDK imports — the release check bans Firebase,
   AppTrackingTransparency, AdSupport, Facebook, Amplitude, Mixpanel
   (GoogleMobileAds is allow-listed as the ad network).
-- First compile is unverified on this Linux VM — the first macOS pipeline run
-  (or local Xcode build) is the compile gate.
+- Native compile and simulator checks run in `.github/workflows/ios-simulator.yml`.
+  Read the actual reports for the reviewed revision; source checks alone do
+  not establish native behavior or release readiness.
 
 
 

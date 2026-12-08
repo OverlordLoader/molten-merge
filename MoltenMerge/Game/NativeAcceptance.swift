@@ -70,6 +70,26 @@ enum NativeAcceptance {
             store.applyEntitlement(productID: StoreManager.removeAdsID, active: true)
             store.applyEntitlement(productID: StoreManager.removeAdsID, active: false)
             checks["remove_ads_refund_revoked"] = !store.removeAds
+            let beforePurchase = store.beginEntitlementRefresh()
+            store.applyEntitlement(productID: StoreManager.removeAdsID, active: true)
+            store.applyEntitlementSnapshot(removeAds: false, themes: [], refresh: beforePurchase)
+            checks["stale_refresh_cannot_erase_new_purchase"] = store.removeAds
+            store.applyEntitlement(productID: StoreManager.sakuraThemeID, active: true)
+            let beforeRefund = store.beginEntitlementRefresh()
+            store.recordRevocation(productID: StoreManager.sakuraThemeID, transactionID: 101)
+            let afterRefund = store.beginEntitlementRefresh()
+            store.applyEntitlement(productID: StoreManager.removeAdsID, active: true)
+            store.applyEntitlementSnapshot(removeAds: false, themes: [], refresh: afterRefund)
+            checks["unrelated_purchase_does_not_block_theme_refund"] = store.removeAds && !store.isThemeOwned(.sakura)
+            store.applyEntitlementSnapshot(removeAds: false, themes: [BlobTheme.sakura.rawValue], refresh: beforeRefund)
+            checks["older_refresh_cannot_restore_refunded_theme"] = store.removeAds && !store.isThemeOwned(.sakura)
+            store.recordRevocation(productID: StoreManager.removeAdsID, transactionID: 102)
+            let beforeRepurchase = store.beginEntitlementRefresh()
+            checks["refresh_retains_all_known_revocations"] = beforeRepurchase.revokedIDs.isSuperset(of: [101, 102])
+            store.applyEntitlement(productID: StoreManager.removeAdsID, active: true)
+            store.applyEntitlementSnapshot(removeAds: false, themes: [], refresh: beforeRepurchase)
+            checks["old_refund_snapshot_cannot_erase_repurchase"] = store.removeAds
+            store.applyEntitlement(productID: StoreManager.removeAdsID, active: false)
 
             // Real SpriteKit contact callback: overlap two sparks in the rendered scene,
             // allow the actual physics loop to run, and inspect its resulting tier/score.
