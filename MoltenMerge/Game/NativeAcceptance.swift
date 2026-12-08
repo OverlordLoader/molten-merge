@@ -126,7 +126,9 @@ enum NativeAcceptance {
             for _ in 0..<10 {
                 questVM.mergeScene(questScene, didMerge: .tier(.droplet))
             }
-            checks["forge_xp_from_merges"] = questVM.forgeXP == CodexEntry.spark.discoveryEmbers + 10 * Retention.xpForMerge(creating: .droplet)
+            // Discovery also pays XP (not just Embers): the first Droplet
+            // merge pays +20 XP on top of the +100 merge XP.
+            checks["forge_xp_from_merges"] = questVM.forgeXP == CodexEntry.spark.discoveryEmbers + 10 * Retention.xpForMerge(creating: .droplet) + CodexEntry.droplet.discoveryEmbers
             checks["codex_discovers_merged_tier"] = questVM.discoveredCodex.contains(CodexEntry.droplet.rawValue)
                 && !questVM.discoveredCodex.contains(CodexEntry.prism.rawValue)
             checks["codex_silhouette_state"] = CodexEntry.allCases.filter { !questVM.discoveredCodex.contains($0.rawValue) }.count == 5
@@ -138,8 +140,11 @@ enum NativeAcceptance {
                 && questVM.activeQuests.count == 3
                 && !questVM.activeQuests.map(\.definitionID).contains("merge-5-flames")
                 && Set(questVM.activeQuests.map(\.definitionID)).count == 3
-            checks["quest_payout_adds_embers_and_xp"] = questVM.embers == 130 + 5 + 25 && questVM.forgeXP == 160 + 25
-            checks["forge_rank_up_recorded"] = questVM.rankUpThisRun?.from == 1 && questVM.rankUpThisRun?.to == 2
+            // Pre-settle forgeXP is 280, not 160: 10 spark discovery + 100 merge
+            // XP + 20 Droplet discovery + 50 Supernova + 100 Supernova discovery.
+            checks["quest_payout_adds_embers_and_xp"] = questVM.embers == 130 + 5 + 25 && questVM.forgeXP == 280 + 25
+            // 305 XP reaches rank 3 (300 XP), not rank 2.
+            checks["forge_rank_up_recorded"] = questVM.rankUpThisRun?.from == 1 && questVM.rankUpThisRun?.to == 3
             let embersBeforeMilestone = questVM.embers
             questVM.markMilestone(.firstPrism)
             questVM.markMilestone(.firstPrism)
