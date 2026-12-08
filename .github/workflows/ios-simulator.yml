@@ -16,7 +16,9 @@ concurrency:
 jobs:
   simulator:
     if: github.event.repository.private == false
-    runs-on: macos-15
+    # Standard public-repository runner, not a paid larger runner. ARM allocation
+    # failed before any steps in run 48040616626; use the independent Intel pool.
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

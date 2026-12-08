@@ -5,6 +5,7 @@ artifact runs on a compatible Mac simulator, not on an iPhone or Windows.
 """
 import json
 import os
+import platform
 import plistlib
 import subprocess
 import time
@@ -21,7 +22,8 @@ def main():
     OUTPUT.mkdir(exist_ok=True)
     proof = {"status": "started", "scope": "native integration, physics and process relaunch",
              "signing": False, "purchases_tested": False, "full_playtest": False,
-             "revision": os.environ.get("GITHUB_SHA", "local")}
+             "revision": os.environ.get("GITHUB_SHA", "local"),
+             "runner_architecture": platform.machine()}
     device_id = None
     try:
         proof["xcode"] = run("xcodebuild", "-version").strip()
@@ -30,13 +32,18 @@ def main():
                 "xcodebuild", "-project", "MoltenMerge.xcodeproj", "-scheme", "MoltenMerge",
                 "-configuration", "Debug", "-sdk", "iphonesimulator",
                 "-destination", "generic/platform=iOS Simulator", "-derivedDataPath",
-                ".ai/tmp/simulator-build", "-jobs", "2", "CODE_SIGNING_ALLOWED=NO", "build",
+                ".ai/tmp/simulator-build", "-jobs", "2", "CODE_SIGNING_ALLOWED=NO",
+                "ONLY_ACTIVE_ARCH=NO", "build",
             ], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=1000)
         app = Path(".ai/tmp/simulator-build/Build/Products/Debug-iphonesimulator/MoltenMerge.app")
         with (app / "Info.plist").open("rb") as file:
-            bundle = plistlib.load(file)["CFBundleIdentifier"]
+            info = plistlib.load(file)
+            bundle = info["CFBundleIdentifier"]
         if bundle != "app.moltenmerge.game":
             raise RuntimeError("Unexpected application identity")
+        proof["architectures"] = run("lipo", "-archs", str(app / info["CFBundleExecutable"])).strip().split()
+        if not {"arm64", "x86_64"}.issubset(proof["architectures"]):
+            raise RuntimeError("Simulator artifact must support both Apple Silicon and Intel Macs")
         run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app), str(OUTPUT / "MoltenMerge-Simulator.zip"))
         devices = json.loads(run("xcrun", "simctl", "list", "devices", "available", "--json"))
         candidates = [(runtime, d) for runtime, entries in devices["devices"].items() if "iOS" in runtime
