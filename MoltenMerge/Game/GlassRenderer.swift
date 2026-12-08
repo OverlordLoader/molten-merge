@@ -329,6 +329,23 @@ enum GlassRenderer {
         return SKTexture(image: image)
     }
 
+    /// Vertical dashed white guide line, rendered at the exact pixel height
+    /// so the dashes never stretch. Used for the drop guide in the jar.
+    static func verticalDashedLineTexture(height: CGFloat) -> SKTexture {
+        let w: CGFloat = 6
+        let image = UIGraphicsImageRenderer(size: CGSize(width: w, height: height)).image { ctx in
+            let c = ctx.cgContext
+            c.setStrokeColor(UIColor(white: 1, alpha: 0.55).cgColor)
+            c.setLineWidth(3)
+            c.setLineDash(phase: 0, lengths: [12, 9])
+            c.setLineCap(.round)
+            c.move(to: CGPoint(x: w / 2, y: 0))
+            c.addLine(to: CGPoint(x: w / 2, y: height))
+            c.strokePath()
+        }
+        return SKTexture(image: image)
+    }
+
     /// Floating score/combo text. Rises, pops, fades, and removes itself.
     static func popupLabel(text: String, color: SKColor, fontSize: CGFloat = 30) -> SKLabelNode {
         let label = SKLabelNode(text: text)

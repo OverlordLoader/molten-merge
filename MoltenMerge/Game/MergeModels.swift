@@ -148,6 +148,46 @@ enum BlobTheme: String, CaseIterable, Identifiable {
     func swiftUIColor(for tier: BlobTier) -> Color { Color(uiColor(for: tier)) }
 }
 
+// MARK: - Score milestones (MATCH 6 targets)
+
+/// Named score milestones shown as targets on the game-over screen and as
+/// the next-target line in the HUD. Event milestones unlock the first time
+/// the feat happens in any run; score milestones unlock when one run's
+/// score reaches the target. Lifetime state lives in UserDefaults, one
+/// boolean per milestone — best score itself is still
+/// `MergeGame.bestScoreKey`.
+enum ScoreMilestone: String, CaseIterable, Identifiable {
+    case firstPrism
+    case firstSupernova
+    case score10000
+    case score25000
+    case score50000
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .firstPrism: return "First Prism"
+        case .firstSupernova: return "First Supernova"
+        case .score10000: return "Score 10,000"
+        case .score25000: return "Score 25,000"
+        case .score50000: return "Score 50,000"
+        }
+    }
+
+    /// Run-score target, or nil for event milestones (Prism / Supernova).
+    var scoreTarget: Int? {
+        switch self {
+        case .firstPrism, .firstSupernova: return nil
+        case .score10000: return 10_000
+        case .score25000: return 25_000
+        case .score50000: return 50_000
+        }
+    }
+
+    var persistenceKey: String { "moltenmerge.milestone.\(rawValue)" }
+}
+
 // MARK: - Game tuning & persistence keys
 
 enum MergeGame {

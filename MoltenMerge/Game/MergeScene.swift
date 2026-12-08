@@ -6,6 +6,12 @@ import UIKit
 protocol MergeSceneDelegate: AnyObject {
     func mergeScene(_ scene: MergeScene, didChangeScore score: Int)
     func mergeScene(_ scene: MergeScene, didChangeTiers current: BlobTier, next: BlobTier)
+    /// Current cascade multiplier (1 = single merge, 2+ = chain). 0 when no
+    /// chain is live. Drives the visible CHAIN chip in the HUD.
+    func mergeScene(_ scene: MergeScene, didChangeCombo combo: Int)
+    /// A named milestone feat happened in this run (first Prism / Supernova).
+    /// Score milestones are checked by the view model from the score itself.
+    func mergeScene(_ scene: MergeScene, didReachMilestone milestone: ScoreMilestone)
     func mergeSceneCheckpoint(_ scene: MergeScene)
     func mergeSceneDidEnd(_ scene: MergeScene)
 }
@@ -88,6 +94,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private var dangerY: CGFloat = 0
     private var dropY: CGFloat = 0
     private var dangerLine: SKSpriteNode?
+    private var dangerCountdownLabel: SKLabelNode?
+    private var guideLine: SKSpriteNode?
+    private var aimX: CGFloat = 0
 
     // Run state.
     private var score = 0
@@ -172,6 +181,39 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         line.alpha = 0.85
         addChild(line)
         dangerLine = line
+
+        // Visible grace countdown: seconds left above the line, shown only
+        // while the pile is crowded. Sits just above the danger line.
+        let countdown = SKLabelNode(text: "")
+        countdown.fontName = "AvenirNext-Bold"
+        countdown.fontSize = 30
+        countdown.fontColor = Palette.danger.skColor
+        countdown.verticalAlignmentMode = .center
+        countdown.position = CGPoint(x: midX, y: dangerY + 30)
+        countdown.zPosition = 6
+        countdown.isHidden = true
+        addChild(countdown)
+        dangerCountdownLabel = countdown
+
+        // Drop guide line: faint dashed vertical from the drop point down
+        // into the jar, tracking the current aim column.
+        aimX = midX
+        let guideHeight = dropY - floorY
+        let guide = SKSpriteNode(texture: GlassRenderer.verticalDashedLineTexture(height: guideHeight))
+        guide.position = CGPoint(x: aimX, y: floorY + guideHeight / 2)
+        guide.zPosition = 3
+        guide.alpha = 0.35
+        addChild(guide)
+        guideLine = guide
+    }
+
+    /// Moves the drop guide line to a scene-space x (clamped to the jar).
+    /// Called on drag-aim from SwiftUI; the drop itself also re-aims here.
+    func setAimX(_ x: CGFloat) {
+        guard prepared, !gameOver else { return }
+        let r = currentTier.radius
+        aimX = min(max(x, jarLeft + r), jarRight - r)
+        guideLine?.position.x = aimX
     }
 
     // MARK: - Dropping
@@ -185,6 +227,8 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
         let r = currentTier.radius
         let cx = min(max(x, jarLeft + r), jarRight - r)
+        aimX = cx
+        guideLine?.position.x = aimX
         let blob = BlobNode(tier: currentTier, theme: theme)
         blob.position = CGPoint(x: cx, y: dropY)
         world.addChild(blob)
@@ -233,9 +277,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             comboCount = 1
         }
         lastMergeAt = now
+        gameDelegate?.mergeScene(self, didChangeCombo: comboCount)
 
         // Two Prisms annihilate: there is no tier 7, just a supernova.
         if tier == .prism {
+            gameDelegate?.mergeScene(self, didReachMilestone: .firstSupernova)
             world.addChild(GlassRenderer.burst(at: mid, color: .white))
             world.addChild(GlassRenderer.burst(at: mid, color: theme.skColor(for: .prism)))
             addScore(MergeGame.supernovaBonus, at: mid, label: "SUPERNOVA!")
@@ -271,6 +317,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             shake(intensity: 4)
         }
         if next == .prism {
+            gameDelegate?.mergeScene(self, didReachMilestone: .firstPrism)
             let label = GlassRenderer.popupLabel(text: "PRISM!", color: .white, fontSize: 46)
             label.position = CGPoint(x: mid.x, y: mid.y + 40)
             world.addChild(label)
@@ -316,6 +363,13 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         lastUpdate = currentTime
         guard !gameOver, !isPaused else { return }
 
+        // The chain dies when the combo window lapses with no merge: the
+        // HUD multiplier falls back to x1 instead of lingering.
+        if comboCount > 0 && clock() - lastMergeAt >= MergeGame.comboWindow {
+            comboCount = 0
+            gameDelegate?.mergeScene(self, didChangeCombo: 0)
+        }
+
         let blobs = world.children.compactMap { $0 as? BlobNode }
         for blob in blobs where blob.position.y > size.height + 120 {
             blob.removeFromParent() // safety: never lose a blob off-screen
@@ -331,9 +385,19 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         if crowded {
             dangerTime += dt
             dangerLine?.alpha = reduceMotion ? 0.85 : 0.55 + 0.45 * abs(sin(dangerTime * 9))
+            // Visible grace countdown: seconds left before the run ends.
+            // The run never ends suddenly — the number is on screen first.
+            let remaining = max(0, MergeGame.dangerHoldTime - dangerTime)
+            dangerCountdownLabel?.text = String(format: "%.1fs", remaining)
+            dangerCountdownLabel?.isHidden = false
+            if !reduceMotion {
+                dangerCountdownLabel?.setScale(1 + 0.12 * abs(sin(dangerTime * 9)))
+            }
         } else {
             dangerTime = 0
             dangerLine?.alpha = 0.85
+            dangerCountdownLabel?.isHidden = true
+            dangerCountdownLabel?.setScale(1)
         }
         if dangerTime >= MergeGame.dangerHoldTime {
             triggerGameOver()
@@ -376,7 +440,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         currentTier = .spark
         nextTier = BlobTier.randomDropTier()
         dangerLine?.alpha = 0.85
+        dangerCountdownLabel?.isHidden = true
+        dangerCountdownLabel?.setScale(1)
+        aimX = (jarLeft + jarRight) / 2
+        guideLine?.position.x = aimX
         gameDelegate?.mergeScene(self, didChangeScore: 0)
+        gameDelegate?.mergeScene(self, didChangeCombo: 0)
         gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
     }
 
@@ -406,8 +475,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         lastMergeAt = -10
         comboCount = 0
         dangerLine?.alpha = 0.85
+        dangerCountdownLabel?.isHidden = true
+        dangerCountdownLabel?.setScale(1)
         gameOver = false
         isPaused = false
+        gameDelegate?.mergeScene(self, didChangeCombo: 0)
         SoundManager.shared.play(.resume)
     }
 
@@ -427,6 +499,7 @@ extension MergeScene {
         lastUpdate = 0
         lastMergeAt = -10
         comboCount = 0
+        gameDelegate?.mergeScene(self, didChangeCombo: 0)
     }
 
     func snapshot(continueUsed: Bool, isNewBest: Bool) -> RunSnapshot {
@@ -451,6 +524,8 @@ extension MergeScene {
         nextTier = saved.next
         gameOver = saved.gameOver
         dangerTime = 0
+        dangerCountdownLabel?.isHidden = true
+        dangerCountdownLabel?.setScale(1)
         lastUpdate = 0
         lastDropAt = -10
         lastMergeAt = -10
@@ -465,6 +540,7 @@ extension MergeScene {
         }
         isPaused = gameOver
         gameDelegate?.mergeScene(self, didChangeScore: score)
+        gameDelegate?.mergeScene(self, didChangeCombo: 0)
         gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
     }
 
@@ -476,6 +552,8 @@ extension MergeScene {
         statics.removeAllChildren()
         childNode(withName: "jar")?.removeFromParent()
         dangerLine?.removeFromParent()
+        dangerCountdownLabel?.removeFromParent()
+        guideLine?.removeFromParent()
         childNode(withName: "background")?.removeFromParent()
         let bg = GlassRenderer.studioBackground(size: size)
         bg.name = "background"
@@ -508,6 +586,10 @@ extension MergeScene {
         testTime += MergeGame.dropCooldown
         scene.dropBlob(atX: 1000)
         checks["drop_allowed_at_cooldown_boundary"] = scene.world.children.compactMap { $0 as? BlobNode }.count == 2
+        scene.setAimX(120)
+        checks["drop_guide_follows_aim"] = scene.guideLine?.position.x == 120
+        scene.setAimX(-1000)
+        checks["drop_guide_clamped_to_jar"] = (scene.guideLine?.position.x ?? 0) >= scene.jarLeft + BlobTier.spark.radius
         for tier in BlobTier.allCases {
             scene.reset()
             let a = BlobNode(tier: tier, theme: .classic)
@@ -539,6 +621,9 @@ extension MergeScene {
             scene.mergeIfEligible(a, b)
         }
         checks["combo_multiplier"] = scene.score == 90
+        testTime += MergeGame.comboWindow + 0.1
+        scene.update(10)
+        checks["combo_expires_after_window"] = scene.comboCount == 0
         scene.reduceMotion = true
         scene.shake(intensity: 9)
         checks["reduced_motion_no_shake"] = scene.childNode(withName: "jar")?.action(forKey: "shake") == nil
@@ -550,6 +635,8 @@ extension MergeScene {
         scene.update(1)
         for i in 1...19 { scene.update(1 + Double(i) * 0.1) }
         checks["danger_requires_two_seconds"] = !scene.gameOver
+        checks["danger_countdown_shows_remaining"] = scene.dangerCountdownLabel?.isHidden == false
+            && scene.dangerCountdownLabel?.text == "0.1s"
         for i in 20...22 { scene.update(1 + Double(i) * 0.1) }
         checks["danger_ends_run"] = scene.gameOver && scene.isPaused
         scene.resumeByClearingTopRows()
