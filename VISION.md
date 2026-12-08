@@ -107,3 +107,4 @@ Versioned the previously missing release workflow with pinned actions, app-speci
 - Native execution exposed a wall-clock-dependent cooldown test; use a controlled clock for boundary assertions while retaining the production monotonic clock and real-physics test.
 - 2026-12-08: Prevent stale entitlement snapshots from overwriting newer per-product transaction updates; retain known revoked transaction IDs and add five native race regressions. Clarify current release/privacy documentation.
 - 2026-12-08: Cache revoked transaction IDs across relaunch; add separate-process cache recovery and real ad early-exit callback checks without requesting ads.
+- 2026-12-08: Apply cached refund exclusions to verified transaction redelivery as well as snapshots; test that a distinct repurchase remains valid.

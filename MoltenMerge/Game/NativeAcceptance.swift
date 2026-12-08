@@ -92,6 +92,11 @@ enum NativeAcceptance {
             store.applyEntitlementSnapshot(removeAds: false, themes: [], refresh: beforeRepurchase)
             checks["old_refund_snapshot_cannot_erase_repurchase"] = store.removeAds
             store.applyEntitlement(productID: StoreManager.removeAdsID, active: false)
+            store.applyVerifiedEntitlement(productID: StoreManager.removeAdsID, transactionID: 102)
+            checks["revoked_transaction_redelivery_cannot_regrant"] = !store.removeAds
+            store.applyVerifiedEntitlement(productID: StoreManager.removeAdsID, transactionID: 103)
+            checks["distinct_repurchase_transaction_can_grant"] = store.removeAds
+            store.applyEntitlement(productID: StoreManager.removeAdsID, active: false)
 
             // Real SpriteKit contact callback: overlap two sparks in the rendered scene,
             // allow the actual physics loop to run, and inspect its resulting tier/score.

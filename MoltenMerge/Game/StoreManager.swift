@@ -159,9 +159,7 @@ final class StoreManager: ObservableObject {
             let active = transaction.revocationDate == nil && !transaction.isUpgraded
                 && (transaction.expirationDate.map { $0 > Date() } ?? true)
             if active {
-                await MainActor.run {
-                    self.applyEntitlement(productID: transaction.productID, active: true)
-                }
+                await applyVerifiedEntitlement(productID: transaction.productID, transactionID: transaction.id)
             } else {
                 // A refund for an older transaction must not revoke a later repurchase.
                 // Exclude that specific transaction even if Apple's snapshot still includes it.
@@ -172,6 +170,13 @@ final class StoreManager: ObservableObject {
         case .unverified:
             throw StoreError.failedVerification
         }
+    }
+
+    @MainActor
+    func applyVerifiedEntitlement(productID: String, transactionID: UInt64) {
+        loadRevocationCache()
+        guard !revokedTransactionIDs.contains(transactionID) else { return }
+        applyEntitlement(productID: productID, active: true)
     }
 
     @MainActor
