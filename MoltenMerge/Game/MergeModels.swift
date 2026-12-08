@@ -185,6 +185,18 @@ enum ScoreMilestone: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Embers (and the same Forge Rank XP) paid the first time this
+    /// milestone is achieved. Paid once, ever.
+    var emberReward: Int {
+        switch self {
+        case .firstPrism: return 50
+        case .firstSupernova: return 100
+        case .score10000: return 25
+        case .score25000: return 50
+        case .score50000: return 100
+        }
+    }
+
     var persistenceKey: String { "moltenmerge.milestone.\(rawValue)" }
 }
 
@@ -203,6 +215,18 @@ enum MergeGame {
     static let bestScoreKey = "moltenmerge.bestScore"
     static let hapticsEnabledKey = "moltenmerge.hapticsEnabled"
     static let soundEnabledKey = "moltenmerge.soundEnabled"
+
+    // Retention (MATCH 7-10): Forge Rank XP, Embers balance, Codex
+    // discoveries, active quests, lifetime quest stats, and the score
+    // already settled for Embers/XP this run (a Continued run settles
+    // twice, so only the score delta pays the second time).
+    static let embersKey = "moltenmerge.embers.balance"
+    static let lifetimeEmbersKey = "moltenmerge.embers.lifetimeEarned"
+    static let forgeXPKey = "moltenmerge.forge.xp"
+    static let codexKey = "moltenmerge.codex.discovered"
+    static let questsKey = "moltenmerge.quests.active"
+    static let lifetimeQuestStatsKey = "moltenmerge.quests.lifetime"
+    static let settledScoreKey = "moltenmerge.run.settledScore"
 }
 
 

@@ -51,6 +51,37 @@ struct GameOverView: View {
                     .font(.subheadline)
                     .foregroundColor(.white.opacity(0.7))
 
+                // What this run earned: Embers, rank-up, completed quests,
+                // new Codex discoveries. Shown between runs, never mid-run.
+                if viewModel.lastRunEmbersEarned > 0 || viewModel.rankUpThisRun != nil
+                    || !viewModel.lastRunCompletedQuests.isEmpty || !viewModel.newlyDiscoveredThisRun.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "flame.fill")
+                                .foregroundColor(Palette.best.swiftUIColor)
+                            Text("+\(viewModel.lastRunEmbersEarned) Embers earned")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundColor(.white)
+                        }
+                        if let rankUp = viewModel.rankUpThisRun {
+                            Text("Forge Rank up! \(ForgeRank.title(for: rankUp.from)) → \(ForgeRank.title(for: rankUp.to))")
+                                .font(.caption.weight(.bold))
+                                .foregroundColor(Palette.best.swiftUIColor)
+                        }
+                        ForEach(viewModel.lastRunCompletedQuests) { quest in
+                            Text("Quest complete: \(quest.title) (+\(quest.emberReward) Embers)")
+                                .font(.caption)
+                                .foregroundColor(.white.opacity(0.85))
+                        }
+                        ForEach(viewModel.newlyDiscoveredThisRun) { entry in
+                            Text("New in Codex: \(entry.name) (+\(entry.discoveryEmbers) Embers)")
+                                .font(.caption)
+                                .foregroundColor(.white.opacity(0.85))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
                 // Named score targets (MATCH 6): what to chase next run.
                 VStack(alignment: .leading, spacing: 6) {
                     Text("TARGETS")
@@ -130,6 +161,21 @@ struct GameOverView: View {
                         .frame(maxWidth: .infinity)
                         .padding()
                         .background(Palette.score.swiftUIColor)
+                        .cornerRadius(14)
+                }
+                .disabled(awaitingAd)
+
+                Button {
+                    SoundManager.shared.play(.click)
+                    Haptics.selection()
+                    viewModel.showForge = true
+                } label: {
+                    Label("Forge — Rank, Quests & Codex", systemImage: "flame.fill")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(.white.opacity(0.12))
                         .cornerRadius(14)
                 }
                 .disabled(awaitingAd)

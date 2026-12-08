@@ -12,6 +12,9 @@ protocol MergeSceneDelegate: AnyObject {
     /// A named milestone feat happened in this run (first Prism / Supernova).
     /// Score milestones are checked by the view model from the score itself.
     func mergeScene(_ scene: MergeScene, didReachMilestone milestone: ScoreMilestone)
+    /// A merge produced a new orb (or a supernova). Drives Forge Rank XP,
+    /// quests, and Codex discovery. Called once per merge, on the main thread.
+    func mergeScene(_ scene: MergeScene, didMerge outcome: MergeOutcome)
     func mergeSceneCheckpoint(_ scene: MergeScene)
     func mergeSceneDidEnd(_ scene: MergeScene)
 }
@@ -282,6 +285,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // Two Prisms annihilate: there is no tier 7, just a supernova.
         if tier == .prism {
             gameDelegate?.mergeScene(self, didReachMilestone: .firstSupernova)
+            gameDelegate?.mergeScene(self, didMerge: .supernova)
             world.addChild(GlassRenderer.burst(at: mid, color: .white))
             world.addChild(GlassRenderer.burst(at: mid, color: theme.skColor(for: .prism)))
             addScore(MergeGame.supernovaBonus, at: mid, label: "SUPERNOVA!")
@@ -295,6 +299,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let blob = BlobNode(tier: next, theme: theme)
         blob.position = mid
         world.addChild(blob)
+        gameDelegate?.mergeScene(self, didMerge: .tier(next))
         if !reduceMotion, let visual = blob.childNode(withName: "visual") {
             visual.setScale(0.55)
             visual.run(.sequence([

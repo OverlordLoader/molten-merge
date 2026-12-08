@@ -84,6 +84,75 @@ enum NativeAcceptance {
             let milestoneReloaded = GameViewModel(defaults: milestoneDefaults)
             checks["milestone_persists"] = milestoneReloaded.achievedMilestones == milestoneVM.achievedMilestones
                 && milestoneReloaded.nextMilestone == .score25000
+            // MATCH 7-10: Forge Rank, Embers, quests, Codex. Fresh suites
+            // keep this from polluting the best-score checks above.
+            checks["forge_rank_thresholds"] = ForgeRank.rank(forLifetimeXP: 0) == 1
+                && ForgeRank.rank(forLifetimeXP: 99) == 1
+                && ForgeRank.rank(forLifetimeXP: 100) == 2
+                && ForgeRank.rank(forLifetimeXP: 299) == 2
+                && ForgeRank.rank(forLifetimeXP: 300) == 3
+            let rankProgress = ForgeRank.progress(forLifetimeXP: 150)
+            checks["forge_rank_progress"] = rankProgress.rank == 2 && rankProgress.intoRank == 50 && rankProgress.needed == 200
+            checks["forge_rank_titles"] = ForgeRank.title(for: 1) == "Copper" && ForgeRank.title(for: 7) == "Prism"
+            let emberJar = ForgeUnlock.all.first { $0.id == "jar-ember" }
+            checks["forge_unlock_gating"] = emberJar?.requiredRank == 2
+                && emberJar?.isUnlocked(atRank: 1) == false
+                && emberJar?.isUnlocked(atRank: 2) == true
+                && ForgeUnlock.all.map(\.requiredRank).max() == 7
+            // Run-score Embers: a 2,500-point run pays 25 Embers + 25 XP
+            // on top of the 10-Ember Spark discovery from first launch.
+            let scoreSuite = "moltenmerge.acceptance.retention.score.\(UUID().uuidString)"
+            let scoreDefaults = UserDefaults(suiteName: scoreSuite)!
+            defer { scoreDefaults.removePersistentDomain(forName: scoreSuite) }
+            let scoreVM = GameViewModel(defaults: scoreDefaults)
+            let scoreScene = scoreVM.scene(for: CGSize(width: 393, height: 759))
+            checks["embers_start_with_spark_discovery"] = scoreVM.embers == CodexEntry.spark.discoveryEmbers
+                && scoreVM.discoveredCodex.contains(CodexEntry.spark.rawValue)
+            scoreVM.mergeScene(scoreScene, didChangeScore: 2500)
+            scoreVM.mergeSceneDidEnd(scoreScene)
+            checks["embers_run_score_payout"] = scoreVM.embers == CodexEntry.spark.discoveryEmbers + 25
+                && scoreVM.forgeXP == CodexEntry.spark.discoveryEmbers + 25
+                && scoreVM.isGameOver
+            checks["embers_persist_across_view_models"] = GameViewModel(defaults: scoreDefaults).embers == scoreVM.embers
+                && GameViewModel(defaults: scoreDefaults).forgeXP == scoreVM.forgeXP
+            // Merges pay Forge Rank XP, discover Codex entries, and drive
+            // quests; settling pays the quest and rolls a replacement.
+            let questSuite = "moltenmerge.acceptance.retention.quests.\(UUID().uuidString)"
+            let questDefaults = UserDefaults(suiteName: questSuite)!
+            defer { questDefaults.removePersistentDomain(forName: questSuite) }
+            let questVM = GameViewModel(defaults: questDefaults)
+            let questScene = questVM.scene(for: CGSize(width: 393, height: 759))
+            checks["quests_start_with_spec_examples"] = questVM.activeQuests.map(\.definitionID) == QuestDefinition.initialIDs
+            for _ in 0..<10 {
+                questVM.mergeScene(questScene, didMerge: .tier(.droplet))
+            }
+            checks["forge_xp_from_merges"] = questVM.forgeXP == CodexEntry.spark.discoveryEmbers + 10 * Retention.xpForMerge(creating: .droplet)
+            checks["codex_discovers_merged_tier"] = questVM.discoveredCodex.contains(CodexEntry.droplet.rawValue)
+                && !questVM.discoveredCodex.contains(CodexEntry.prism.rawValue)
+            checks["codex_silhouette_state"] = CodexEntry.allCases.filter { !questVM.discoveredCodex.contains($0.rawValue) }.count == 5
+            questVM.mergeScene(questScene, didMerge: .supernova)
+            checks["codex_supernova_discovery_pays"] = questVM.discoveredCodex.contains(CodexEntry.supernova.rawValue)
+                && questVM.embers == CodexEntry.spark.discoveryEmbers + CodexEntry.droplet.discoveryEmbers + CodexEntry.supernova.discoveryEmbers
+            questVM.mergeSceneDidEnd(questScene)
+            checks["quest_completes_pays_and_refreshes"] = questVM.lastRunCompletedQuests.map(\.id).contains("merge-5-flames")
+                && questVM.activeQuests.count == 3
+                && !questVM.activeQuests.map(\.definitionID).contains("merge-5-flames")
+                && Set(questVM.activeQuests.map(\.definitionID)).count == 3
+            checks["quest_payout_adds_embers_and_xp"] = questVM.embers == 130 + 5 + 25 && questVM.forgeXP == 160 + 25
+            checks["forge_rank_up_recorded"] = questVM.rankUpThisRun?.from == 1 && questVM.rankUpThisRun?.to == 2
+            let embersBeforeMilestone = questVM.embers
+            questVM.markMilestone(.firstPrism)
+            questVM.markMilestone(.firstPrism)
+            checks["milestone_pays_embers_once"] = questVM.embers == embersBeforeMilestone + ScoreMilestone.firstPrism.emberReward
+                && questVM.achievedMilestones.contains(.firstPrism)
+            // Settling the same game over twice (Continue path, no new
+            // score or merges) pays nothing new.
+            questVM.mergeSceneDidEnd(questScene)
+            checks["second_settlement_pays_nothing_new"] = questVM.embers == embersBeforeMilestone + ScoreMilestone.firstPrism.emberReward
+            let questReloaded = GameViewModel(defaults: questDefaults)
+            checks["retention_state_persists"] = questReloaded.activeQuests.map(\.definitionID) == questVM.activeQuests.map(\.definitionID)
+                && questReloaded.embers == questVM.embers
+                && questReloaded.discoveredCodex == questVM.discoveredCodex
             defaults.set(Data("broken".utf8), forKey: "moltenmerge.run.v1")
             let recovered = GameViewModel(defaults: defaults)
             checks["corrupt_run_keeps_best"] = recovered.score == 0 && recovered.best == 500
@@ -146,6 +215,7 @@ enum NativeAcceptance {
             live.saveRun()
         }
         if ProcessInfo.processInfo.arguments.contains("--show-settings") { live.showSettings = true }
+        if ProcessInfo.processInfo.arguments.contains("--show-forge") { live.showForge = true }
         if ProcessInfo.processInfo.arguments.contains("--show-gameover") {
             var ended = liveScene.snapshot(continueUsed: false, isNewBest: true)
             ended.gameOver = true

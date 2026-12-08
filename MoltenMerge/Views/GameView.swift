@@ -15,6 +15,47 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// Lifetime named milestones (first Prism / Supernova / score targets).
     /// Never resets on restart; persists one boolean per milestone.
     @Published var achievedMilestones: Set<ScoreMilestone> = []
+    /// Embers balance: soft currency earned by play only, never bought.
+    @Published var embers = 0
+    @Published var lifetimeEmbersEarned = 0
+    /// Lifetime Forge Rank XP.
+    @Published var forgeXP = 0
+    /// Discovered Codex entries, by CodexEntry raw value.
+    @Published var discoveredCodex: Set<String> = []
+    /// The three always-active quests.
+    @Published var activeQuests: [QuestInstance] = []
+    /// Embers earned during the current run, for the game-over screen.
+    @Published var lastRunEmbersEarned = 0
+    /// Quests completed when this run ended, for the game-over screen.
+    @Published var lastRunCompletedQuests: [QuestDefinition] = []
+    /// Codex entries first discovered during this run, for game-over.
+    @Published var newlyDiscoveredThisRun: [CodexEntry] = []
+    /// Forge Rank-up during this run: (from, to), for the game-over screen.
+    @Published var rankUpThisRun: (from: Int, to: Int)?
+    /// Forge sheet (the between-runs surface). Pauses the scene like
+    /// Settings; never opens unprompted, never during a run's play.
+    @Published var showForge = false {
+        didSet { updateSuspension(); saveRun() }
+    }
+    /// Current Forge Rank from lifetime XP.
+    var forgeRank: Int { ForgeRank.rank(forLifetimeXP: forgeXP) }
+    var forgeRankProgress: (rank: Int, intoRank: Int, needed: Int) {
+        ForgeRank.progress(forLifetimeXP: forgeXP)
+    }
+    /// This run's merge stats, for quest progress. Reset on restart.
+    private var runMerges = 0
+    private var runMergesByTier: [BlobTier: Int] = [:]
+    private var runPrisms = 0
+    private var runSupernovas = 0
+    private var runMaxChain = 0
+    /// Score already settled for Embers/XP this run; a Continued run
+    /// settles twice, so only the score delta pays the second time.
+    private var lastSettledScore = 0
+    private var settledThisRun = false
+    /// Settle-once guard per game over; cleared by Continue.
+    private var settledForCurrentGameOver = false
+    private var rankAtRunStart = 1
+    private var lifetimeQuestStats = LifetimeQuestStats()
     @Published var isGameOver = false
     @Published var isNewBest = false
     @Published var showSettings = false {
@@ -33,6 +74,28 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         self.defaults = defaults
         best = defaults.integer(forKey: MergeGame.bestScoreKey)
         achievedMilestones = Set(ScoreMilestone.allCases.filter { defaults.bool(forKey: $0.persistenceKey) })
+        embers = defaults.integer(forKey: MergeGame.embersKey)
+        lifetimeEmbersEarned = defaults.integer(forKey: MergeGame.lifetimeEmbersKey)
+        forgeXP = defaults.integer(forKey: MergeGame.forgeXPKey)
+        if let data = defaults.data(forKey: MergeGame.codexKey),
+           let saved = try? JSONDecoder().decode([String].self, from: data) {
+            discoveredCodex = Set(saved)
+        }
+        if let data = defaults.data(forKey: MergeGame.questsKey),
+           let saved = try? JSONDecoder().decode([QuestInstance].self, from: data), !saved.isEmpty {
+            activeQuests = saved
+        } else {
+            activeQuests = QuestDefinition.initialIDs.map { QuestInstance(definitionID: $0) }
+            persistQuests()
+        }
+        if let data = defaults.data(forKey: MergeGame.lifetimeQuestStatsKey),
+           let saved = try? JSONDecoder().decode(LifetimeQuestStats.self, from: data) {
+            lifetimeQuestStats = saved
+        }
+        lastSettledScore = defaults.integer(forKey: MergeGame.settledScoreKey)
+        rankAtRunStart = ForgeRank.rank(forLifetimeXP: forgeXP)
+        // Spark is the drop orb from the first run: discovered on arrival.
+        discover(.spark)
         if let data = defaults.data(forKey: saveKey),
            let saved = try? JSONDecoder().decode(RunSnapshot.self, from: data), saved.isValid {
             pendingSnapshot = saved
@@ -55,7 +118,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     }
 
     private func updateSuspension() {
-        scene?.setSuspended(showSettings || !appActive)
+        scene?.setSuspended(showSettings || showForge || !appActive)
     }
 
     func saveRun() {
@@ -93,27 +156,136 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     /// Drops a blob at a SwiftUI view point (origin top-left).
     func drop(at point: CGPoint, in size: CGSize) {
-        guard !isGameOver, !showSettings, appActive else { return }
+        guard !isGameOver, !showSettings, !showForge, appActive else { return }
         scene?.dropBlob(atX: point.x)
     }
 
     /// Moves the drop guide line without dropping (drag-aim).
     func aim(at point: CGPoint, in size: CGSize) {
-        guard !isGameOver, !showSettings, appActive else { return }
+        guard !isGameOver, !showSettings, !showForge, appActive else { return }
         scene?.setAimX(point.x)
     }
 
     /// Records a lifetime milestone the first time it happens. Persists
-    /// immediately; restart never clears it.
+    /// immediately; restart never clears it. First achievement pays Embers
+    /// (and the same Forge Rank XP) once, ever.
     func markMilestone(_ milestone: ScoreMilestone) {
         guard !achievedMilestones.contains(milestone) else { return }
         achievedMilestones.insert(milestone)
         defaults.set(true, forKey: milestone.persistenceKey)
+        grant(embers: milestone.emberReward, xp: milestone.emberReward)
     }
 
     /// Next unachieved target, in spec order, or nil when all are cleared.
     var nextMilestone: ScoreMilestone? {
         ScoreMilestone.allCases.first { !achievedMilestones.contains($0) }
+    }
+
+    // MARK: - Retention: Embers, Forge Rank, quests, Codex (MATCH 7-10)
+
+    /// Awards Embers and/or Forge Rank XP, persisting immediately. Every
+    /// award also counts toward this run's game-over total.
+    private func grant(embers amount: Int, xp: Int) {
+        guard amount > 0 || xp > 0 else { return }
+        embers += amount
+        lifetimeEmbersEarned += amount
+        forgeXP += xp
+        lastRunEmbersEarned += amount
+        defaults.set(embers, forKey: MergeGame.embersKey)
+        defaults.set(lifetimeEmbersEarned, forKey: MergeGame.lifetimeEmbersKey)
+        defaults.set(forgeXP, forKey: MergeGame.forgeXPKey)
+    }
+
+    /// First discovery of a Codex entry pays Embers + the same XP, once ever.
+    private func discover(_ entry: CodexEntry) {
+        guard !discoveredCodex.contains(entry.rawValue) else { return }
+        discoveredCodex.insert(entry.rawValue)
+        newlyDiscoveredThisRun.append(entry)
+        grant(embers: entry.discoveryEmbers, xp: entry.discoveryEmbers)
+        persistCodex()
+    }
+
+    private func persistCodex() {
+        if let data = try? JSONEncoder().encode(Array(discoveredCodex)) {
+            defaults.set(data, forKey: MergeGame.codexKey)
+        }
+    }
+
+    private func persistQuests() {
+        if let data = try? JSONEncoder().encode(activeQuests) {
+            defaults.set(data, forKey: MergeGame.questsKey)
+        }
+    }
+
+    private func persistLifetimeQuestStats() {
+        if let data = try? JSONEncoder().encode(lifetimeQuestStats) {
+            defaults.set(data, forKey: MergeGame.lifetimeQuestStatsKey)
+        }
+    }
+
+    /// Current progress toward a quest's target: this run's stats for
+    /// single-run quests, lifetime totals for lifetime quests.
+    func progress(for definition: QuestDefinition) -> Int {
+        switch definition.kind {
+        case .mergesInRun: return runMerges
+        case .mergesOfTierInRun(let tier, _): return runMergesByTier[tier] ?? 0
+        case .prismsInRun: return runPrisms
+        case .supernovasInRun: return runSupernovas
+        case .scoreInRun: return score
+        case .maxChainInRun: return runMaxChain
+        case .mergesOfTierTotal(let tier, _): return lifetimeQuestStats.mergesByTier[tier.rawValue] ?? 0
+        case .prismsTotal: return lifetimeQuestStats.prisms
+        }
+    }
+
+    /// Pays out everything a finished run earned: run-score Embers/XP and
+    /// quest completion (with a replacement rolled in so 3 stay active).
+    /// Runs once per game over; a Continued run settles again when it ends
+    /// a second time, but only the score delta pays twice.
+    private func settleRun() {
+        guard !settledForCurrentGameOver else { return }
+        settledForCurrentGameOver = true
+        let scoreEmbers = settledThisRun
+            ? max(0, Retention.embersForRunScore(score) - Retention.embersForRunScore(lastSettledScore))
+            : max(5, Retention.embersForRunScore(score))
+        let scoreXP = max(0, Retention.xpForRunScore(score) - Retention.xpForRunScore(lastSettledScore))
+        grant(embers: scoreEmbers, xp: scoreXP)
+        lastSettledScore = score
+        settledThisRun = true
+        defaults.set(lastSettledScore, forKey: MergeGame.settledScoreKey)
+        persistLifetimeQuestStats()
+
+        var completed: [QuestDefinition] = []
+        var completedIDs: [String] = []
+        var next: [QuestInstance] = []
+        for instance in activeQuests {
+            guard let definition = instance.definition else { continue }
+            let progress = progress(for: definition)
+            if progress >= definition.target {
+                completed.append(definition)
+                completedIDs.append(definition.id)
+                grant(embers: definition.emberReward, xp: definition.xpReward)
+            } else {
+                next.append(QuestInstance(definitionID: definition.id, progress: progress))
+            }
+        }
+        for _ in completed {
+            if let replacement = QuestDefinition.randomReplacement(
+                excluding: completedIDs + next.map(\.definitionID),
+                activeIDs: next.map(\.definitionID)) {
+                // A fresh single-run quest starts at zero; a lifetime
+                // quest keeps the lifetime total it genuinely has.
+                let initialProgress = replacement.kind.isLifetime ? progress(for: replacement) : 0
+                next.append(QuestInstance(definitionID: replacement.id,
+                                          progress: initialProgress))
+            }
+        }
+        lastRunCompletedQuests = completed
+        activeQuests = next
+        persistQuests()
+
+        let rank = forgeRank
+        if rank > rankAtRunStart { rankUpThisRun = (rankAtRunStart, rank) }
     }
 
     func applyTheme(_ theme: BlobTheme) {
@@ -125,6 +297,27 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         isNewBest = false
         isGameOver = false
         continueUsed = false
+        runMerges = 0
+        runMergesByTier = [:]
+        runPrisms = 0
+        runSupernovas = 0
+        runMaxChain = 0
+        lastSettledScore = 0
+        settledThisRun = false
+        settledForCurrentGameOver = false
+        lastRunEmbersEarned = 0
+        lastRunCompletedQuests = []
+        newlyDiscoveredThisRun = []
+        rankUpThisRun = nil
+        rankAtRunStart = forgeRank
+        defaults.set(0, forKey: MergeGame.settledScoreKey)
+        // Single-run quest progress resets with the run; lifetime
+        // quest progress carries across runs.
+        activeQuests = activeQuests.map { instance in
+            guard let definition = instance.definition, !definition.kind.isLifetime else { return instance }
+            return QuestInstance(definitionID: instance.definitionID, progress: 0)
+        }
+        persistQuests()
         SoundManager.shared.play(.click)
         Haptics.selection()
         scene?.reset()
@@ -136,6 +329,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         guard isGameOver, !continueUsed else { return }
         continueUsed = true
         isGameOver = false
+        settledForCurrentGameOver = false
         scene?.resumeByClearingTopRows()
         updateSuspension()
         saveRun()
@@ -165,6 +359,26 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     func mergeScene(_ scene: MergeScene, didChangeCombo combo: Int) {
         if self.combo != combo { self.combo = combo }
+        runMaxChain = max(runMaxChain, combo)
+    }
+
+    /// One merge happened: counts it for quests, pays Forge Rank XP, and
+    /// discovers the created tier (or the Supernova) in the Codex.
+    func mergeScene(_ scene: MergeScene, didMerge outcome: MergeOutcome) {
+        switch outcome {
+        case .tier(let tier):
+            runMerges += 1
+            runMergesByTier[tier, default: 0] += 1
+            lifetimeQuestStats.mergesByTier[tier.rawValue, default: 0] += 1
+            if tier == .prism { runPrisms += 1 }
+            grant(embers: 0, xp: Retention.xpForMerge(creating: tier))
+            if let entry = CodexEntry(tier: tier) { discover(entry) }
+        case .supernova:
+            runMerges += 1
+            runSupernovas += 1
+            grant(embers: 0, xp: Retention.supernovaXP)
+            discover(.supernova)
+        }
     }
 
     func mergeScene(_ scene: MergeScene, didReachMilestone milestone: ScoreMilestone) {
@@ -174,6 +388,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     func mergeSceneCheckpoint(_ scene: MergeScene) { saveRun() }
 
     func mergeSceneDidEnd(_ scene: MergeScene) {
+        settleRun()
         isGameOver = true
         if !AcceptanceMode.enabled {
             AdsManager.shared.recordGameOver()
@@ -269,6 +484,9 @@ struct GameView: View {
         .sheet(isPresented: $viewModel.showSettings) {
             SettingsView()
         }
+        .sheet(isPresented: $viewModel.showForge) {
+            ForgeView(viewModel: viewModel)
+        }
         .onChange(of: store.selectedThemeID) { _, newValue in
             if let theme = BlobTheme(rawValue: newValue) {
                 viewModel.applyTheme(theme)
@@ -341,6 +559,20 @@ private struct HUDView: View {
                                     theme: store.selectedTheme, size: 34).equatable()
                 }
             }
+            Button {
+                SoundManager.shared.play(.click)
+                Haptics.selection()
+                viewModel.showForge = true
+            } label: {
+                Image(systemName: "flame.fill")
+                    .font(.title2)
+                    .foregroundColor(.white.opacity(0.9))
+                    .padding(10)
+                    .background(.white.opacity(0.12))
+                    .clipShape(Circle())
+            }
+            .accessibilityLabel("Forge, rank \(viewModel.forgeRank), \(viewModel.embers) embers")
+            .padding(.top, 2)
             Button {
                 SoundManager.shared.play(.click)
                 Haptics.selection()
