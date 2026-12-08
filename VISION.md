@@ -108,3 +108,4 @@ Versioned the previously missing release workflow with pinned actions, app-speci
 - 2026-12-08: Prevent stale entitlement snapshots from overwriting newer per-product transaction updates; retain known revoked transaction IDs and add five native race regressions. Clarify current release/privacy documentation.
 - 2026-12-08: Cache revoked transaction IDs across relaunch; add separate-process cache recovery and real ad early-exit callback checks without requesting ads.
 - 2026-12-08: Apply cached refund exclusions to verified transaction redelivery as well as snapshots; test that a distinct repurchase remains valid.
+- 2026-12-08: Muse's final combined source review through 2b4687b closes the entitlement race and ad/refund test gaps with no hard blockers. Swift 6 delegate-isolation warnings remain migration debt under SWIFT_VERSION=5.0; tracked with external acceptance gates in `.ai/DISCOVERED_ISSUES.md`.
