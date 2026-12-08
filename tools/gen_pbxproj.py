@@ -37,6 +37,11 @@ SWIFT_SOURCES = [
     "Views/GameView.swift",
     "Views/GameOverView.swift",
     "Views/SettingsView.swift",
+    # Retention layer (Package B): appended at the end so existing object
+    # IDs stay stable and the generated diff is additions-only.
+    "Game/ForgeProgression.swift",
+    "Views/ForgeView.swift",
+    "Views/CodexView.swift",
 ]
 RESOURCE_FILES = [
     ("Assets.xcassets", "wrapper.assetcatalog"),
