@@ -5,37 +5,89 @@ import SpriteKit
 /// forwards taps into the scene. All scene callbacks arrive on the main thread.
 @MainActor
 final class GameViewModel: ObservableObject, MergeSceneDelegate {
+    @Published var recoveryNotice: String?
     @Published var score = 0
     @Published var best: Int
     @Published var currentTier: BlobTier = .spark
     @Published var nextTier: BlobTier = .droplet
     @Published var isGameOver = false
     @Published var isNewBest = false
-    @Published var showSettings = false
+    @Published var showSettings = false {
+        didSet { updateSuspension(); saveRun() }
+    }
+    @Published var appActive = true
+    private let defaults: UserDefaults
+    private let saveKey = "moltenmerge.run.v1"
+    private var pendingSnapshot: RunSnapshot?
     @Published var continueUsed = false
 
     private var scene: MergeScene?
     private var sceneSize: CGSize = .zero
 
-    init() {
-        best = UserDefaults.standard.integer(forKey: MergeGame.bestScoreKey)
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        best = defaults.integer(forKey: MergeGame.bestScoreKey)
+        if let data = defaults.data(forKey: saveKey),
+           let saved = try? JSONDecoder().decode(RunSnapshot.self, from: data), saved.isValid {
+            pendingSnapshot = saved
+            score = saved.score
+            isGameOver = saved.gameOver
+            continueUsed = saved.continueUsed
+            isNewBest = saved.isNewBest
+            currentTier = saved.current
+            nextTier = saved.next
+        } else if let data = defaults.data(forKey: saveKey) {
+            defaults.set(data, forKey: "moltenmerge.run.rejected")
+            recoveryNotice = "Your last run could not be restored. Your best score and preferences are safe. A new run is ready."
+        }
+    }
+
+    func setAppActive(_ active: Bool) {
+        appActive = active
+        updateSuspension()
+        if !active { saveRun() }
+    }
+
+    private func updateSuspension() {
+        scene?.setSuspended(showSettings || !appActive)
+    }
+
+    func saveRun() {
+        guard let scene else { return }
+        let saved = scene.snapshot(continueUsed: continueUsed, isNewBest: isNewBest)
+        if saved.isValid, let data = try? JSONEncoder().encode(saved) {
+            defaults.set(data, forKey: saveKey)
+        }
     }
 
     /// Returns the (cached) scene for this view size, creating it on first call.
     func scene(for size: CGSize) -> MergeScene {
-        if let scene, sceneSize == size { return scene }
+        if let scene {
+            if sceneSize != size {
+                scene.resizePreservingRun(to: size)
+                sceneSize = size
+            }
+            return scene
+        }
         let scene = MergeScene(size: size)
         scene.scaleMode = .resizeFill
-        scene.gameDelegate = self
         scene.theme = StoreManager.shared.selectedTheme
         self.scene = scene
         self.sceneSize = size
+        scene.prepareIfNeeded()
+        if let saved = pendingSnapshot {
+            scene.restore(saved)
+            isNewBest = saved.isNewBest
+            pendingSnapshot = nil
+        }
+        scene.gameDelegate = self
+        updateSuspension()
         return scene
     }
 
     /// Drops a blob at a SwiftUI view point (origin top-left).
     func drop(at point: CGPoint, in size: CGSize) {
-        guard !isGameOver else { return }
+        guard !isGameOver, !showSettings, appActive else { return }
         scene?.dropBlob(atX: point.x)
     }
 
@@ -51,12 +103,17 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         SoundManager.shared.play(.click)
         Haptics.selection()
         scene?.reset()
+        updateSuspension()
+        saveRun()
     }
 
     func continueAfterReward() {
+        guard isGameOver, !continueUsed else { return }
         continueUsed = true
         isGameOver = false
         scene?.resumeByClearingTopRows()
+        updateSuspension()
+        saveRun()
     }
 
     // MARK: - MergeSceneDelegate
@@ -66,7 +123,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         if score > best {
             best = score
             isNewBest = true
-            UserDefaults.standard.set(best, forKey: MergeGame.bestScoreKey)
+            defaults.set(best, forKey: MergeGame.bestScoreKey)
         }
     }
 
@@ -75,9 +132,12 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         nextTier = next
     }
 
+    func mergeSceneCheckpoint(_ scene: MergeScene) { saveRun() }
+
     func mergeSceneDidEnd(_ scene: MergeScene) {
         isGameOver = true
-        AdsManager.shared.recordGameOver()
+        if !AcceptanceMode.enabled { AdsManager.shared.recordGameOver() }
+        saveRun()
     }
 }
 
@@ -85,7 +145,10 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
 struct GameView: View {
     @StateObject var viewModel: GameViewModel
+    @State private var accessibleDropPosition: CGFloat = 0.5
     @EnvironmentObject var store: StoreManager
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
@@ -94,10 +157,58 @@ struct GameView: View {
                     .onTapGesture { location in
                         viewModel.drop(at: location, in: geo.size)
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Glass jar")
+                    .accessibilityValue("Drop \(viewModel.currentTier.name), next \(viewModel.nextTier.name), position \(Int(accessibleDropPosition * 100)) percent")
+                    .accessibilityHint("Swipe up or down to aim. Double tap to drop.")
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: accessibleDropPosition = min(1, accessibleDropPosition + 0.1)
+                        case .decrement: accessibleDropPosition = max(0, accessibleDropPosition - 0.1)
+                        @unknown default: break
+                        }
+                    }
+                    .accessibilityAction {
+                        viewModel.drop(at: CGPoint(x: geo.size.width * accessibleDropPosition, y: 0), in: geo.size)
+                    }
                 HUDView(viewModel: viewModel)
+                VStack {
+                    Spacer()
+                    Text("Tap to drop · Match two to merge")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .padding(.bottom, 24)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onAppear {
+                let scene = viewModel.scene(for: geo.size)
+                scene.reduceMotion = reduceMotion
+                let saved = scene.snapshot(continueUsed: viewModel.continueUsed, isNewBest: viewModel.isNewBest)
+                viewModel.currentTier = saved.current
+                viewModel.nextTier = saved.next
+            }
+            .onChange(of: reduceMotion) { _, value in
+                viewModel.scene(for: geo.size).reduceMotion = value
             }
         }
         .background(Color.black.ignoresSafeArea())
+        .onChange(of: scenePhase) { _, phase in
+            viewModel.setAppActive(phase == .active)
+        }
+        .task {
+            #if DEBUG
+            if AcceptanceMode.enabled { await NativeAcceptance.run(viewModel: viewModel) }
+            #endif
+        }
+        .alert("Run recovery", isPresented: Binding(
+            get: { viewModel.recoveryNotice != nil },
+            set: { if !$0 { viewModel.recoveryNotice = nil } }
+        )) {
+            Button("OK") { viewModel.recoveryNotice = nil }
+        } message: {
+            Text(viewModel.recoveryNotice ?? "")
+        }
         .sheet(isPresented: $viewModel.showSettings) {
             SettingsView()
         }
@@ -112,7 +223,7 @@ struct GameView: View {
                     .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: viewModel.isGameOver)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: viewModel.isGameOver)
     }
 }
 
@@ -121,7 +232,6 @@ struct GameView: View {
 private struct HUDView: View {
     @ObservedObject var viewModel: GameViewModel
     @EnvironmentObject var store: StoreManager
-
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
@@ -129,7 +239,9 @@ private struct HUDView: View {
                     .font(.caption2.weight(.semibold))
                     .foregroundColor(Palette.score.swiftUIColor)
                 Text("\(viewModel.score)")
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .foregroundColor(.white)
                     .contentTransition(.numericText())
                 HStack(spacing: 4) {
@@ -143,7 +255,7 @@ private struct HUDView: View {
             }
             Spacer()
             VStack(spacing: 4) {
-                Text("NEXT")
+                Text("DROP / NEXT")
                     .font(.caption2.weight(.semibold))
                     .foregroundColor(.white.opacity(0.55))
                 HStack(spacing: 6) {
@@ -165,6 +277,7 @@ private struct HUDView: View {
                     .background(.white.opacity(0.12))
                     .clipShape(Circle())
             }
+            .accessibilityLabel("Settings")
             .padding(.top, 2)
         }
         .padding(.horizontal, 16)

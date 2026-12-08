@@ -92,3 +92,10 @@ Versioned the previously missing release workflow with pinned actions, app-speci
 ## October 2, 2026 - Review PR #1 merged
 
 - 2026-10-02: PR #1 "fix: prepare native sources and privacy for launch review" merged to main - Launch review prep: native sources, privacy declarations, and official approved icons. Merge commit a82249cd6a3405070d981a27f6f42679c126b34e.
+## December 7, 2026 - Gameplay recovery and correctness review
+
+- Preserve a live run across geometry changes, pause Settings/background activity, and save a versioned local run for relaunch. Preserve best score when rejecting invalid run data.
+- Guard Continue and ad presentations, fix first-three-game-overs exemption, reset combo state on Continue, and keep visual shake separate from physics.
+- Revoke refunded StoreKit entitlements immediately, restore Classic selection, and disable unavailable store actions.
+- Add accessible aim/drop controls, Settings label, reduced-motion handling, and native in-app regression checks with separate-process recovery.
+- Preserve the approved icon master/catalog and the separate Catalyst branch. Native verification is pending; device, live billing/ads, signed privacy review, and store configuration remain external acceptance gates.

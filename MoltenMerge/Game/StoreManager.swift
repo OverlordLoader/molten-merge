@@ -49,7 +49,12 @@ final class StoreManager: ObservableObject {
                 await self?.handleUpdate(result)
             }
         }
-        Task { await refreshEntitlements() }
+        if !AcceptanceMode.enabled {
+            Task {
+                for await result in Transaction.unfinished { await handleUpdate(result) }
+                await refreshEntitlements()
+            }
+        }
     }
 
     var selectedTheme: BlobTheme {
@@ -73,6 +78,7 @@ final class StoreManager: ObservableObject {
     func requestProducts() async {
         do {
             products = try await Product.products(for: Self.allProductIDs)
+            lastError = products.isEmpty ? "The store is unavailable right now. You can keep playing and try again later." : nil
         } catch {
             lastError = "Couldn't load store products. Check your connection and try again."
         }
@@ -114,6 +120,10 @@ final class StoreManager: ObservableObject {
 
     @MainActor
     func restorePurchases() async {
+        guard !purchaseInProgress else { return }
+        purchaseInProgress = true
+        defer { purchaseInProgress = false }
+        lastError = nil
         do {
             try await AppStore.sync()
             await refreshEntitlements()
@@ -135,7 +145,11 @@ final class StoreManager: ObservableObject {
     private func handleVerified(_ verification: VerificationResult<Transaction>) async throws {
         switch verification {
         case .verified(let transaction):
-            await MainActor.run { self.apply(transaction) }
+            await MainActor.run {
+                self.applyEntitlement(productID: transaction.productID,
+                    active: transaction.revocationDate == nil && !transaction.isUpgraded
+                        && (transaction.expirationDate.map { $0 > Date() } ?? true))
+            }
             await transaction.finish()
         case .unverified:
             throw StoreError.failedVerification
@@ -143,20 +157,23 @@ final class StoreManager: ObservableObject {
     }
 
     @MainActor
-    private func apply(_ transaction: Transaction) {
-        switch transaction.productID {
+    func applyEntitlement(productID: String, active: Bool) {
+        switch productID {
         case Self.removeAdsID:
-            removeAds = true
-            UserDefaults.standard.set(true, forKey: Keys.removeAds)
+            removeAds = active
+            UserDefaults.standard.set(active, forKey: Keys.removeAds)
         case Self.sakuraThemeID:
-            ownedThemeIDs.insert(BlobTheme.sakura.rawValue)
+            if active { ownedThemeIDs.insert(BlobTheme.sakura.rawValue) }
+            else { ownedThemeIDs.remove(BlobTheme.sakura.rawValue) }
             UserDefaults.standard.set(Array(ownedThemeIDs), forKey: Keys.ownedThemes)
         case Self.nebulaThemeID:
-            ownedThemeIDs.insert(BlobTheme.nebula.rawValue)
+            if active { ownedThemeIDs.insert(BlobTheme.nebula.rawValue) }
+            else { ownedThemeIDs.remove(BlobTheme.nebula.rawValue) }
             UserDefaults.standard.set(Array(ownedThemeIDs), forKey: Keys.ownedThemes)
         default:
             break
         }
+        if !isThemeOwned(selectedTheme) { selectTheme(.classic) }
     }
 
     /// Re-reads current entitlements (covers restores and refunds).
@@ -167,7 +184,8 @@ final class StoreManager: ObservableObject {
         var entitledThemes = Set<String>()
         for await result in Transaction.currentEntitlements {
             if case .verified(let transaction) = result,
-               transaction.revocationDate == nil {
+               transaction.revocationDate == nil, !transaction.isUpgraded,
+               transaction.expirationDate.map({ $0 > Date() }) ?? true {
                 switch transaction.productID {
                 case Self.removeAdsID:
                     entitledRemoveAds = true

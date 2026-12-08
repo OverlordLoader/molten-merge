@@ -49,3 +49,11 @@ entries are added per change. The VISION.md changelog mirrors these.
 Declared the app-scoped UserDefaults required-reason API (CA92.1), based on the app's actual preferences and local save calls. This does not certify App Store privacy answers or third-party SDK behavior. Final signed archive privacy reports and actual-device/network behavior remain release gates.
 
 Versioned the previously missing release workflow with pinned actions, app-specific identity/environment, manual main-branch signing and upload disabled by default. Removed the incorrect requirement that workflows must stay outside GitHub. Signing environments/secrets, account budget and actual Mac builds remain unverified; nothing dispatched.
+
+## December 7, 2026 - Gameplay recovery and correctness review
+
+- Preserve a live run across geometry changes, pause Settings/background activity, and save a versioned local run for relaunch. Preserve best score when rejecting invalid run data.
+- Guard Continue and ad presentations, fix first-three-game-overs exemption, reset combo state on Continue, and keep visual shake separate from physics.
+- Revoke refunded StoreKit entitlements immediately, restore Classic selection, and disable unavailable store actions.
+- Add accessible aim/drop controls, Settings label, reduced-motion handling, and native in-app regression checks with separate-process recovery.
+- Preserve the approved icon master/catalog and the separate Catalyst branch. Native verification is pending; device, live billing/ads, signed privacy review, and store configuration remain external acceptance gates.

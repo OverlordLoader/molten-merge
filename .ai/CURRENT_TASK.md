@@ -1,3 +1,8 @@
-# GAME-PLAYTEST-20260930
+# MOLTEN-MERGE-COMPLETION-20261207
 
-Henry authorized testing the six existing games. IN_SCOPE: existing review branch, unsigned native compile and simulator startup, bounded compile fixes, shared Xcode scheme, MacBook handoff. Sole writer: launch Codex thread. No release/default merge, Apple upload, paid runner, purchase or visibility change. Preserve unrelated .ai files and approved art. Serial builds; two meaningful approaches per failure. Startup evidence is not gameplay or device acceptance.
+Henry requested Codex and Muse complete Molten Merge thoroughly on December 7.
+This supersedes the September compile/startup-only assignment for this repository.
+Intent: `.ai/contracts/molten-merge-completion-20261207-intent.md`.
+Source writer: dedicated Molten Merge Codex chat, branch `codex/molten-merge-completion-20261207` from main b798bf3.
+Muse: independent read-only product/source review and native-test coordination.
+No concurrent source writer. Preserve the separate Catalyst branch.

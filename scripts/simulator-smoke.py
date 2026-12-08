@@ -1,14 +1,14 @@
-"""Build the existing game and capture a real iOS Simulator startup.
+"""Build the game, execute native regressions, and verify process relaunch.
 
 No signing material, Apple upload, purchases, or deployment is used. The .app
 artifact runs on a compatible Mac simulator, not on an iPhone or Windows.
 """
 import json
 import os
-from pathlib import Path
 import plistlib
 import subprocess
 import time
+from pathlib import Path
 
 OUTPUT = Path("simulator-output")
 
@@ -19,7 +19,7 @@ def run(*args):
 
 def main():
     OUTPUT.mkdir(exist_ok=True)
-    proof = {"status": "started", "scope": "native compile and simulator startup only",
+    proof = {"status": "started", "scope": "native integration, physics and process relaunch",
              "signing": False, "purchases_tested": False, "full_playtest": False,
              "revision": os.environ.get("GITHUB_SHA", "local")}
     device_id = None
@@ -39,20 +39,40 @@ def main():
             raise RuntimeError("Unexpected application identity")
         run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app), str(OUTPUT / "MoltenMerge-Simulator.zip"))
         devices = json.loads(run("xcrun", "simctl", "list", "devices", "available", "--json"))
-        candidates = [d for runtime, entries in devices["devices"].items() if "iOS" in runtime
+        candidates = [(runtime, d) for runtime, entries in devices["devices"].items() if "iOS" in runtime
                       for d in entries if d.get("isAvailable") and d["name"].startswith("iPhone")]
         if not candidates:
             raise RuntimeError("No installed iPhone simulator runtime")
-        device = next((d for d in candidates if d["state"] == "Booted"), candidates[0])
-        device_id = device["udid"]
-        if device["state"] != "Booted":
-            run("xcrun", "simctl", "boot", device_id)
+        runtime, device = candidates[0]
+        device_id = run("xcrun", "simctl", "create", "MoltenMerge-Acceptance",
+                        device["deviceTypeIdentifier"], runtime).strip()
+        run("xcrun", "simctl", "boot", device_id)
         run("xcrun", "simctl", "bootstatus", device_id, "-b")
         run("xcrun", "simctl", "install", device_id, str(app))
-        proof["launch"] = run("xcrun", "simctl", "launch", device_id, bundle).strip()
-        time.sleep(8)
+        proof["launch"] = run("xcrun", "simctl", "launch", device_id, bundle, "--acceptance").strip()
+        container = Path(run("xcrun", "simctl", "get_app_container", device_id, bundle, "data").strip())
+        for filename, phase_args in [("acceptance.json", []),
+                                     ("acceptance-relaunch.json", ["--acceptance", "--acceptance-relaunch"])]:
+            if phase_args:
+                run("xcrun", "simctl", "terminate", device_id, bundle)
+                run("xcrun", "simctl", "launch", device_id, bundle, *phase_args)
+            report = container / "Documents" / filename
+            deadline = time.monotonic() + 45
+            while not report.exists() and time.monotonic() < deadline:
+                time.sleep(1)
+            if not report.exists():
+                raise RuntimeError(f"Native report missing: {filename}")
+            result = json.loads(report.read_text())
+            (OUTPUT / filename).write_text(json.dumps(result, indent=2))
+            if not result.get("passed") or not result.get("count"):
+                raise RuntimeError(f"Native regression failed: {result}")
+        time.sleep(3)
+        processes = run("xcrun", "simctl", "spawn", device_id, "launchctl", "list")
+        if bundle not in processes:
+            raise RuntimeError("Application did not survive acceptance/relaunch")
         run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / "startup.png"))
-        proof.update(status="startup_captured", bundle_id=bundle, simulator=device["name"])
+        proof.update(status="native_regressions_passed", bundle_id=bundle,
+                     simulator=device["name"], process_alive_after_relaunch=True)
         (OUTPUT / "INSTALL.txt").write_text(
             "Requires a Mac with Xcode and a compatible iOS Simulator. Unzip MoltenMerge-Simulator.zip.\n"
             "Boot an iPhone simulator, then run: xcrun simctl install booted /absolute/path/MoltenMerge.app\n"
@@ -65,6 +85,7 @@ def main():
         (OUTPUT / "evidence.json").write_text(json.dumps(proof, indent=2), encoding="utf-8")
         if device_id:
             subprocess.run(["xcrun", "simctl", "shutdown", device_id], check=False, capture_output=True)
+            subprocess.run(["xcrun", "simctl", "delete", device_id], check=False, capture_output=True)
 
 
 if __name__ == "__main__":

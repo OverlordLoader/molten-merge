@@ -50,6 +50,7 @@ final class AdsManager: NSObject, ObservableObject {
 
     /// Call once at app launch.
     func configure() {
+        guard !AcceptanceMode.enabled else { return }
         GADMobileAds.sharedInstance().start(completionHandler: nil)
         loadRewarded()
         loadInterstitial()
@@ -82,6 +83,10 @@ final class AdsManager: NSObject, ObservableObject {
     /// (offline, no fill, dismissed early, Remove Ads owned) — the caller
     /// just skips the reward and the game stays over.
     func showRewarded(completion: @escaping (Bool) -> Void) {
+        guard pendingRewardCompletion == nil, pendingInterstitialCompletion == nil else {
+            completion(false)
+            return
+        }
         guard !StoreManager.shared.removeAds,
               let ad = rewardedAd,
               let vc = topViewController() else {
@@ -89,6 +94,7 @@ final class AdsManager: NSObject, ObservableObject {
             loadRewarded()
             return
         }
+        rewardedAd = nil
         rewardEarned = false
         pendingRewardCompletion = completion
         rewardedReady = false
@@ -130,18 +136,23 @@ final class AdsManager: NSObject, ObservableObject {
     /// Presents an interstitial if one is due, then always calls completion
     /// (immediately when no ad shows). Call it when dismissing the
     /// game-over overlay (e.g. tapping Play Again), never mid-game.
+    static func interstitialDue(total: Int, since: Int) -> Bool {
+        total > 3 && since >= 3
+    }
+
     func showInterstitialIfDue(completion: @escaping () -> Void) {
+        guard pendingRewardCompletion == nil, pendingInterstitialCompletion == nil else { return }
         let d = UserDefaults.standard
         let total = d.integer(forKey: Keys.totalGameOvers)
         let since = d.integer(forKey: Keys.gameOversSinceAd)
         guard !StoreManager.shared.removeAds,
-              total >= 3, since >= 3,
+              Self.interstitialDue(total: total, since: since),
               let ad = interstitialAd,
               let vc = topViewController() else {
             completion()
             return
         }
-        d.set(0, forKey: Keys.gameOversSinceAd)
+        interstitialAd = nil
         pendingInterstitialCompletion = completion
         interstitialReady = false
         ad.present(fromRootViewController: vc)
@@ -165,6 +176,12 @@ final class AdsManager: NSObject, ObservableObject {
 // MARK: - GADFullScreenContentDelegate
 
 extension AdsManager: GADFullScreenContentDelegate {
+    func adWillPresentFullScreenContent(_ ad: GADFullScreenPresentingAd) {
+        if ad is GADInterstitialAd {
+            UserDefaults.standard.set(0, forKey: Keys.gameOversSinceAd)
+        }
+    }
+
     func adDidDismissFullScreenContent(_ ad: GADFullScreenPresentingAd) {
         if ad as? GADRewardedAd != nil {
             rewardedAd = nil

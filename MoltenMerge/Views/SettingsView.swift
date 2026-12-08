@@ -12,13 +12,13 @@ struct SettingsView: View {
             List {
                 Section {
                     removeAdsRow
-                    ForEach([BlobTheme.sakura, BlobTheme.nebula]) { theme in
+                    ForEach(BlobTheme.allCases) { theme in
                         themeRow(theme)
                     }
                 } header: {
                     Text("Premium")
                 } footer: {
-                    Text("Purchases are one-time, yours forever, and sync via your Apple ID.")
+                    Text("One-time purchases restore through your Apple ID. Refunded purchases are removed.")
                 }
 
                 Section("Preferences") {
@@ -48,13 +48,9 @@ struct SettingsView: View {
                         Text("1.0")
                             .foregroundColor(.secondary)
                     }
-                    HStack {
-                        Text("Bundle ID")
-                        Spacer()
-                        Text("app.moltenmerge.game")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
+                    Text("Match two glass orbs to grow through Spark, Droplet, Orb, Bloom, Star and Prism. Merge two Prisms for a Supernova. Keep the pile below the danger line.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Settings")
@@ -109,13 +105,13 @@ struct SettingsView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(Palette.premium.swiftUIColor)
                 } else {
-                    Text("Loading…")
+                    Text("Unavailable")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
             }
         }
-        .disabled(store.removeAds || store.purchaseInProgress)
+        .disabled(store.removeAds || store.purchaseInProgress || store.removeAdsProduct == nil)
     }
 
     private func themeRow(_ theme: BlobTheme) -> some View {
@@ -161,13 +157,13 @@ struct SettingsView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(Palette.premium.swiftUIColor)
                 } else {
-                    Text(theme.fallbackPrice)
+                    Text("Unavailable")
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(.secondary)
                 }
             }
             .contentShape(Rectangle())
         }
-        .disabled(store.purchaseInProgress && !owned)
+        .disabled(!owned && (store.purchaseInProgress || store.themeProduct(theme) == nil))
     }
 }

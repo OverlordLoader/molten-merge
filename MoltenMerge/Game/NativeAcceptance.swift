@@ -1,0 +1,106 @@
+#if DEBUG
+import Foundation
+import SpriteKit
+
+/// Debug-only integration checks run inside the real iOS application.
+/// The simulator script also kills/relaunches the process and checks the saved run.
+@MainActor
+enum NativeAcceptance {
+    private static var ran = false
+
+    static func run(viewModel live: GameViewModel) async {
+        guard !ran else { return }
+        ran = true
+        var checks: [String: Bool] = [:]
+        let relaunch = ProcessInfo.processInfo.arguments.contains("--acceptance-relaunch")
+        let liveScene = live.scene(for: CGSize(width: 393, height: 759))
+        if relaunch {
+            let saved = liveScene.snapshot(continueUsed: live.continueUsed, isNewBest: live.isNewBest)
+            checks["process_relaunch_preserves_score"] = saved.score == 2500
+            checks["process_relaunch_preserves_pile"] = saved.blobs.count == 3
+            checks["process_relaunch_preserves_continue"] = saved.continueUsed
+        } else {
+            checks.merge(MergeScene.regressionChecks()) { _, new in new }
+            let suite = "moltenmerge.acceptance.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let vm = GameViewModel(defaults: defaults)
+            let scene = vm.scene(for: CGSize(width: 393, height: 759))
+            scene.dropBlob(atX: 170)
+            vm.showSettings = true
+            checks["settings_pauses_scene"] = scene.isPaused
+            let count = scene.snapshot(continueUsed: false, isNewBest: false).blobs.count
+            vm.drop(at: CGPoint(x: 220, y: 200), in: scene.size)
+            checks["settings_blocks_drop"] = scene.snapshot(continueUsed: false, isNewBest: false).blobs.count == count
+            vm.setAppActive(false)
+            vm.showSettings = false
+            checks["closing_settings_in_background_stays_paused"] = scene.isPaused
+            vm.setAppActive(true)
+            checks["foreground_resumes_scene"] = !scene.isPaused
+            let resized = vm.scene(for: CGSize(width: 375, height: 667))
+            checks["resize_keeps_scene_and_pile"] = resized === scene && scene.snapshot(continueUsed: false, isNewBest: false).blobs.count == count
+            var end = scene.snapshot(continueUsed: false, isNewBest: false)
+            end.gameOver = true
+            end.score = 500
+            scene.restore(end)
+            vm.isGameOver = true
+            vm.continueAfterReward()
+            let continued = scene.snapshot(continueUsed: vm.continueUsed, isNewBest: false)
+            vm.continueAfterReward()
+            checks["continue_exactly_once"] = vm.continueUsed && !vm.isGameOver && scene.snapshot(continueUsed: true, isNewBest: false).blobs.count == continued.blobs.count
+            vm.saveRun()
+            let restored = GameViewModel(defaults: defaults)
+            _ = restored.scene(for: scene.size)
+            checks["run_round_trip"] = restored.score == 500 && restored.continueUsed
+            vm.restart()
+            checks["restart_resets_run_preserves_best"] = vm.score == 0 && !vm.continueUsed && vm.best == 500
+            defaults.set(Data("broken".utf8), forKey: "moltenmerge.run.v1")
+            let recovered = GameViewModel(defaults: defaults)
+            checks["corrupt_run_keeps_best"] = recovered.score == 0 && recovered.best == 500
+            checks["first_three_gameovers_have_no_interstitial"] = (0...3).allSatisfy { !AdsManager.interstitialDue(total: $0, since: 9) }
+            checks["interstitial_cadence"] = AdsManager.interstitialDue(total: 4, since: 4) && !AdsManager.interstitialDue(total: 5, since: 1)
+            let store = StoreManager.shared
+            store.applyEntitlement(productID: StoreManager.sakuraThemeID, active: true)
+            store.selectTheme(.sakura)
+            checks["verified_theme_selectable"] = store.selectedTheme == .sakura
+            store.applyEntitlement(productID: StoreManager.sakuraThemeID, active: false)
+            checks["refund_revokes_and_returns_to_classic"] = !store.isThemeOwned(.sakura) && store.selectedTheme == .classic
+            store.applyEntitlement(productID: StoreManager.removeAdsID, active: true)
+            store.applyEntitlement(productID: StoreManager.removeAdsID, active: false)
+            checks["remove_ads_refund_revoked"] = !store.removeAds
+
+            // Real SpriteKit contact callback: overlap two sparks in the rendered scene,
+            // allow the actual physics loop to run, and inspect its resulting tier/score.
+            liveScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .spark, x: 0.48, y: 0.4, vx: 0, vy: 0),
+                        .init(tier: .spark, x: 0.52, y: 0.4, vx: 0, vy: 0)]))
+            live.setAppActive(true)
+            try? await Task.sleep(for: .seconds(3))
+            let physics = liveScene.snapshot(continueUsed: false, isNewBest: false)
+            checks["live_physics_contact_merges_sparks"] = physics.score == 30 && physics.blobs.count == 1 && physics.blobs.first?.tier == .droplet
+
+            // Representative stable pile for screenshot and separate-process recovery.
+            liveScene.restore(RunSnapshot(score: 2500, current: .orb, next: .bloom,
+                gameOver: false, continueUsed: true, isNewBest: true,
+                blobs: [.init(tier: .prism, x: 0.23, y: 0.12, vx: 0, vy: 0),
+                        .init(tier: .star, x: 0.72, y: 0.11, vx: 0, vy: 0),
+                        .init(tier: .bloom, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
+            live.continueUsed = true
+            live.isNewBest = true
+            live.saveRun()
+        }
+        let report: [String: Any] = ["passed": checks.values.allSatisfy { $0 },
+            "checks": checks, "count": checks.count, "phase": relaunch ? "relaunch" : "integration",
+            "scope": "native integration and simulator physics; excludes live ads, real purchases and device acceptance"]
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let name = relaunch ? "acceptance-relaunch.json" : "acceptance.json"
+        do {
+            let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: folder.appendingPathComponent(name), options: .atomic)
+        } catch {
+            assertionFailure("Acceptance report could not be written: \(error)")
+        }
+    }
+}
+#endif

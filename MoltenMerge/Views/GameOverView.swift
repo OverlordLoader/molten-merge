@@ -7,6 +7,7 @@ struct GameOverView: View {
     @EnvironmentObject var ads: AdsManager
     @EnvironmentObject var store: StoreManager
     @State private var adUnavailable = false
+    @State private var awaitingAd = false
 
     var body: some View {
         ZStack {
@@ -35,7 +36,9 @@ struct GameOverView: View {
                 if !store.removeAds && !viewModel.continueUsed {
                     Button {
                         SoundManager.shared.play(.click)
+                        awaitingAd = true
                         ads.showRewarded { earned in
+                            awaitingAd = false
                             if earned {
                                 viewModel.continueAfterReward()
                             } else {
@@ -51,14 +54,14 @@ struct GameOverView: View {
                             .background(ads.rewardedReady ? Palette.premium.swiftUIColor : .gray.opacity(0.5))
                             .cornerRadius(14)
                     }
-                    .disabled(!ads.rewardedReady)
+                    .disabled(!ads.rewardedReady || awaitingAd)
 
                     if adUnavailable {
                         Text("No ad available right now — check your connection.")
                             .font(.caption)
                             .foregroundColor(.white.opacity(0.7))
                     } else if !ads.rewardedReady {
-                        Text("Loading reward ad…")
+                        Text("Reward ad unavailable. You can play again now.")
                             .font(.caption)
                             .foregroundColor(.white.opacity(0.6))
                     } else {
@@ -69,7 +72,9 @@ struct GameOverView: View {
                 }
 
                 Button {
+                    awaitingAd = true
                     ads.showInterstitialIfDue {
+                        awaitingAd = false
                         viewModel.restart()
                     }
                 } label: {
@@ -81,6 +86,7 @@ struct GameOverView: View {
                         .background(Palette.score.swiftUIColor)
                         .cornerRadius(14)
                 }
+                .disabled(awaitingAd)
             }
             .padding(28)
             .background(Color(white: 0.12))

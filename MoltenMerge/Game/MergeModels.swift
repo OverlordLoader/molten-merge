@@ -6,7 +6,7 @@ import SpriteKit
 /// One of the six merge tiers. Two identical blobs that touch merge into the
 /// next tier. Tier sizes (and therefore mass) grow roughly quadratically, so
 /// big blobs settle while small ones roll into gaps.
-enum BlobTier: Int, CaseIterable, Identifiable {
+enum BlobTier: Int, CaseIterable, Identifiable, Codable {
     case spark = 0   // ember orange
     case droplet     // ocean blue
     case orb         // violet
@@ -163,4 +163,45 @@ enum MergeGame {
     static let bestScoreKey = "moltenmerge.bestScore"
     static let hapticsEnabledKey = "moltenmerge.hapticsEnabled"
     static let soundEnabledKey = "moltenmerge.soundEnabled"
+}
+
+
+/// Versioned local run state. Coordinates are normalized so a run survives resizing.
+struct RunSnapshot: Codable {
+    struct Blob: Codable {
+        var tier: BlobTier
+        var x: Double
+        var y: Double
+        var vx: Double
+        var vy: Double
+    }
+    var version = 1
+    var score: Int
+    var current: BlobTier
+    var next: BlobTier
+    var gameOver: Bool
+    var continueUsed: Bool
+    var isNewBest: Bool
+    var blobs: [Blob]
+
+    var isValid: Bool {
+        version == 1 && score >= 0 && score <= 1_000_000_000 && blobs.count <= 500
+            && current.rawValue <= BlobTier.bloom.rawValue
+            && next.rawValue <= BlobTier.bloom.rawValue
+            && blobs.allSatisfy {
+                $0.x.isFinite && $0.y.isFinite && $0.vx.isFinite && $0.vy.isFinite
+                    && (-0.2...1.2).contains($0.x) && (-0.2...1.5).contains($0.y)
+                    && abs($0.vx) <= 10_000 && abs($0.vy) <= 10_000
+            }
+    }
+}
+
+enum AcceptanceMode {
+    static var enabled: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("--acceptance")
+        #else
+        return false
+        #endif
+    }
 }
