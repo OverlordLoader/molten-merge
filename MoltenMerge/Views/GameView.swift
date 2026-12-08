@@ -119,7 +119,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     // MARK: - MergeSceneDelegate
 
     func mergeScene(_ scene: MergeScene, didChangeScore score: Int) {
-        self.score = score
+        if self.score != score { self.score = score }
         if score > best {
             best = score
             isNewBest = true
@@ -128,8 +128,8 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     }
 
     func mergeScene(_ scene: MergeScene, didChangeTiers current: BlobTier, next: BlobTier) {
-        currentTier = current
-        nextTier = next
+        if currentTier != current { currentTier = current }
+        if nextTier != next { nextTier = next }
     }
 
     func mergeSceneCheckpoint(_ scene: MergeScene) { saveRun() }

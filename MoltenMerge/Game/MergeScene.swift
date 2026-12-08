@@ -75,6 +75,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
     }
     private var prepared = false
+    private var layoutSize: CGSize = .zero
 
     // Layout (computed in didMove from the scene size).
     private var world = SKNode()      // blobs, bursts, popups — cleared on reset
@@ -127,6 +128,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func layoutJar() {
+        layoutSize = size
         let sideMargin: CGFloat = 24
         jarLeft = sideMargin
         jarRight = size.width - sideMargin
@@ -466,7 +468,7 @@ extension MergeScene {
     }
 
     func resizePreservingRun(to newSize: CGSize) {
-        guard newSize != size, newSize.width > 100, newSize.height > 300 else { return }
+        guard newSize != layoutSize, newSize.width > 100, newSize.height > 300 else { return }
         let saved = snapshot(continueUsed: false, isNewBest: false)
         let wasPaused = isPaused
         size = newSize
@@ -492,6 +494,9 @@ extension MergeScene {
         let children = scene.children.count
         scene.prepareIfNeeded()
         checks["scene_setup_idempotent"] = scene.children.count == children
+        scene.size = CGSize(width: 375, height: 667)
+        scene.resizePreservingRun(to: scene.size)
+        checks["spriteview_resize_rebuilds_jar"] = scene.jarRight == 351 && scene.layoutSize == scene.size
         scene.dropBlob(atX: -1000)
         let first = scene.world.children.compactMap { $0 as? BlobNode }.first!
         checks["drop_clamped_to_jar"] = first.position.x >= scene.jarLeft + first.tier.radius
