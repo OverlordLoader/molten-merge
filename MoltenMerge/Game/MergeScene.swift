@@ -62,10 +62,16 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     var reduceMotion = false {
         didSet {
             guard reduceMotion else { return }
-            enumerateChildNodes(withName: "//*") { node, _ in
-                node.removeAllActions()
-                (node as? SKEmitterNode)?.particleBirthRate = 0
+            // Keep transient popup/burst cleanup actions alive.
+            let visuals = world.children.compactMap { ($0 as? BlobNode)?.childNode(withName: "visual") }
+            for root in visuals + [childNode(withName: "background")].compactMap({ $0 }) {
+                root.enumerateChildNodes(withName: "//*") { node, _ in
+                    node.removeAllActions()
+                    (node as? SKEmitterNode)?.particleBirthRate = 0
+                }
             }
+            childNode(withName: "jar")?.removeAllActions()
+            childNode(withName: "jar")?.position = .zero
         }
     }
     private var prepared = false

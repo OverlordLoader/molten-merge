@@ -260,9 +260,9 @@ private struct HUDView: View {
                     .foregroundColor(.white.opacity(0.55))
                 HStack(spacing: 6) {
                     BlobPreviewView(tier: viewModel.currentTier,
-                                    theme: store.selectedTheme, size: 54)
+                                    theme: store.selectedTheme, size: 54).equatable()
                     BlobPreviewView(tier: viewModel.nextTier,
-                                    theme: store.selectedTheme, size: 34)
+                                    theme: store.selectedTheme, size: 34).equatable()
                 }
             }
             Button {
@@ -287,7 +287,7 @@ private struct HUDView: View {
 
 // MARK: - Blob preview (tiny SpriteKit scene reusing the real renderer)
 
-struct BlobPreviewView: View {
+struct BlobPreviewView: View, Equatable {
     let tier: BlobTier
     let theme: BlobTheme
     let size: CGFloat
