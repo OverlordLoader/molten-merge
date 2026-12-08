@@ -61,3 +61,4 @@ Versioned the previously missing release workflow with pinned actions, app-speci
 - Remove Ads retains the same once-per-run Continue, without an ad. This preserves the free core mechanic for owners; it does not add extra continues.
 - Enforce production AdMob configuration before signing; source checks explicitly exclude device/billing/privacy acceptance.
 - Harden overlapping interstitial callbacks and reconcile refunds by transaction identity so an old refund does not revoke a later repurchase.
+- Native execution exposed a wall-clock-dependent cooldown test; use a controlled clock for boundary assertions while retaining the production monotonic clock and real-physics test.

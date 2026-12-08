@@ -75,6 +75,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
     }
     private var prepared = false
+    private var clock: () -> TimeInterval = { CACurrentMediaTime() }
     private var layoutSize: CGSize = .zero
 
     // Layout (computed in didMove from the scene size).
@@ -178,7 +179,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// Drops the current blob at a scene-space x (clamped to the jar).
     func dropBlob(atX x: CGFloat) {
         guard prepared, !gameOver, !isPaused else { return }
-        let now = CACurrentMediaTime()
+        let now = clock()
         guard now - lastDropAt >= MergeGame.dropCooldown else { return }
         lastDropAt = now
 
@@ -225,7 +226,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         a.removeFromParent()
         b.removeFromParent()
 
-        let now = CACurrentMediaTime()
+        let now = clock()
         if now - lastMergeAt < MergeGame.comboWindow {
             comboCount += 1
         } else {
@@ -341,7 +342,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     override func didSimulatePhysics() {
         guard !gameOver, !isPaused else { return }
-        let now = CACurrentMediaTime()
+        let now = clock()
         if now - lastCheckpoint >= 2 {
             lastCheckpoint = now
             gameDelegate?.mergeSceneCheckpoint(self)
@@ -490,6 +491,8 @@ extension MergeScene {
     static func regressionChecks() -> [String: Bool] {
         var checks: [String: Bool] = [:]
         let scene = MergeScene(size: CGSize(width: 393, height: 759))
+        var testTime: TimeInterval = 100
+        scene.clock = { testTime }
         scene.prepareIfNeeded()
         let children = scene.children.count
         scene.prepareIfNeeded()
@@ -502,6 +505,9 @@ extension MergeScene {
         checks["drop_clamped_to_jar"] = first.position.x >= scene.jarLeft + first.tier.radius
         scene.dropBlob(atX: 1000)
         checks["drop_cooldown"] = scene.world.children.compactMap { $0 as? BlobNode }.count == 1
+        testTime += MergeGame.dropCooldown
+        scene.dropBlob(atX: 1000)
+        checks["drop_allowed_at_cooldown_boundary"] = scene.world.children.compactMap { $0 as? BlobNode }.count == 2
         for tier in BlobTier.allCases {
             scene.reset()
             let a = BlobNode(tier: tier, theme: .classic)
