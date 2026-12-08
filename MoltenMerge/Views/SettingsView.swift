@@ -126,44 +126,65 @@ struct SettingsView: View {
                 Task { await store.purchase(product) }
             }
         } label: {
-            HStack(spacing: 12) {
-                // Skin preview: the six tier colors for this theme.
-                HStack(spacing: -8) {
-                    ForEach(BlobTier.allCases) { tier in
-                        Circle()
-                            .fill(theme.swiftUIColor(for: tier))
-                            .frame(width: 24, height: 24)
-                            .overlay(Circle().stroke(.white.opacity(0.5), lineWidth: 1))
+            VStack(alignment: .leading, spacing: 8) {
+                Text("\(theme.displayName) Theme")
+                    .font(.headline)
+                    .foregroundColor(.primary)
+                // Name and description get the full row width. A separate
+                // status line avoids compressing "Selected" into fragments.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        themeSwatches(theme)
+                        Spacer(minLength: 8)
+                        themeStatus(theme, owned: owned, selected: selected)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        themeSwatches(theme)
+                        themeStatus(theme, owned: owned, selected: selected)
                     }
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(theme.displayName) Theme")
-                        .foregroundColor(.primary)
-                    Text(theme.tagline)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-                Spacer()
-                if selected {
-                    Label("Selected", systemImage: "checkmark.circle.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(.green)
-                } else if owned {
-                    Text("Select")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(Palette.score.swiftUIColor)
-                } else if let product = store.themeProduct(theme) {
-                    Text(product.displayPrice)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(Palette.premium.swiftUIColor)
-                } else {
-                    Text("Unavailable")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(.secondary)
-                }
+                Text(theme.tagline)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .padding(.vertical, 4)
             .contentShape(Rectangle())
         }
         .disabled(!owned && (store.purchaseInProgress || store.themeProduct(theme) == nil))
+    }
+
+    @ViewBuilder
+    private func themeStatus(_ theme: BlobTheme, owned: Bool, selected: Bool) -> some View {
+        if selected {
+            Label("Selected", systemImage: "checkmark.circle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(.green)
+        } else if owned {
+            Text("Select")
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(Palette.score.swiftUIColor)
+        } else if let product = store.themeProduct(theme) {
+            Text(product.displayPrice)
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(Palette.premium.swiftUIColor)
+        } else {
+            Text("Unavailable")
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(.secondary)
+        }
+    }
+
+    private func themeSwatches(_ theme: BlobTheme) -> some View {
+        HStack(spacing: -8) {
+            ForEach(BlobTier.allCases) { tier in
+                Circle()
+                    .fill(theme.swiftUIColor(for: tier))
+                    .frame(width: 24, height: 24)
+                    .overlay(Circle().stroke(.white.opacity(0.5), lineWidth: 1))
+            }
+        }
+        .fixedSize()
     }
 }

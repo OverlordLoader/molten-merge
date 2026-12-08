@@ -109,3 +109,4 @@ Versioned the previously missing release workflow with pinned actions, app-speci
 - 2026-12-08: Cache revoked transaction IDs across relaunch; add separate-process cache recovery and real ad early-exit callback checks without requesting ads.
 - 2026-12-08: Apply cached refund exclusions to verified transaction redelivery as well as snapshots; test that a distinct repurchase remains valid.
 - 2026-12-08: Muse's final combined source review through 2b4687b closes the entitlement race and ad/refund test gaps with no hard blockers. Swift 6 delegate-isolation warnings remain migration debt under SWIFT_VERSION=5.0; tracked with external acceptance gates in `.ai/DISCOVERED_ISSUES.md`.
+- 2026-12-08: Native run48032674407 passed51 integration+4 relaunch checks. Screenshot review exposed wrapped Settings status and square preview edges; give theme text full row width with adaptive status layout and clip orb previews circularly. Visual recheck pending.

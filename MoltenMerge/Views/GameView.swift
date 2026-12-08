@@ -295,6 +295,7 @@ struct BlobPreviewView: View, Equatable {
     var body: some View {
         SpriteView(scene: makeScene(), options: [.allowsTransparency])
             .frame(width: size, height: size)
+            .clipShape(Circle())
     }
 
     private func makeScene() -> SKScene {
