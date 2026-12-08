@@ -6,6 +6,7 @@ import UIKit
 protocol MergeSceneDelegate: AnyObject {
     func mergeScene(_ scene: MergeScene, didChangeScore score: Int)
     func mergeScene(_ scene: MergeScene, didChangeTiers current: BlobTier, next: BlobTier)
+    func mergeSceneCheckpoint(_ scene: MergeScene)
     func mergeSceneDidEnd(_ scene: MergeScene)
 }
 
@@ -58,6 +59,24 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     weak var gameDelegate: MergeSceneDelegate?
     var theme: BlobTheme = .classic
+    var reduceMotion = false {
+        didSet {
+            guard reduceMotion else { return }
+            // Keep transient popup/burst cleanup actions alive.
+            let visuals = world.children.compactMap { ($0 as? BlobNode)?.childNode(withName: "visual") }
+            for root in visuals + [childNode(withName: "background")].compactMap({ $0 }) {
+                root.enumerateChildNodes(withName: "//*") { node, _ in
+                    node.removeAllActions()
+                    (node as? SKEmitterNode)?.particleBirthRate = 0
+                }
+            }
+            childNode(withName: "jar")?.removeAllActions()
+            childNode(withName: "jar")?.position = .zero
+        }
+    }
+    private var prepared = false
+    private var clock: () -> TimeInterval = { CACurrentMediaTime() }
+    private var layoutSize: CGSize = .zero
 
     // Layout (computed in didMove from the scene size).
     private var world = SKNode()      // blobs, bursts, popups — cleared on reset
@@ -80,10 +99,17 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private var comboCount = 0
     private var lastMergeAt: TimeInterval = -10
     private var gameOver = false
+    private var lastCheckpoint: TimeInterval = 0
 
     // MARK: - Setup
 
     override func didMove(to view: SKView) {
+        prepareIfNeeded()
+    }
+
+    func prepareIfNeeded() {
+        guard !prepared else { return }
+        prepared = true
         physicsWorld.contactDelegate = self
         physicsWorld.gravity = CGVector(dx: 0, dy: -12)
 
@@ -91,6 +117,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         addChild(world)
 
         let bg = GlassRenderer.studioBackground(size: size)
+        bg.name = "background"
         bg.position = CGPoint(x: size.width / 2, y: size.height / 2)
         addChild(bg)
 
@@ -102,6 +129,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func layoutJar() {
+        layoutSize = size
         let sideMargin: CGFloat = 24
         jarLeft = sideMargin
         jarRight = size.width - sideMargin
@@ -116,6 +144,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // Frosted-glass jar outline.
         let jar = GlassRenderer.jarNode(rect: CGRect(x: jarLeft - 12, y: floorY - 12,
                                                      width: jarW + 24, height: mouthY + 24 - floorY + 12))
+        jar.name = "jar"
         addChild(jar)
 
         // Physics walls: floor + two sides, ending at the mouth so blobs can
@@ -149,8 +178,8 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     /// Drops the current blob at a scene-space x (clamped to the jar).
     func dropBlob(atX x: CGFloat) {
-        guard !gameOver else { return }
-        let now = CACurrentMediaTime()
+        guard prepared, !gameOver, !isPaused else { return }
+        let now = clock()
         guard now - lastDropAt >= MergeGame.dropCooldown else { return }
         lastDropAt = now
 
@@ -159,7 +188,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let blob = BlobNode(tier: currentTier, theme: theme)
         blob.position = CGPoint(x: cx, y: dropY)
         world.addChild(blob)
-        if let visual = blob.childNode(withName: "visual") {
+        if !reduceMotion, let visual = blob.childNode(withName: "visual") {
             visual.setScale(0.6)
             visual.run(.scale(to: 1.0, duration: 0.18))
         }
@@ -175,10 +204,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     // MARK: - Merging
 
     func didBegin(_ contact: SKPhysicsContact) {
-        guard !gameOver,
-              let a = contact.bodyA.node as? BlobNode,
-              let b = contact.bodyB.node as? BlobNode,
-              a.parent != nil, b.parent != nil,
+        guard let a = contact.bodyA.node as? BlobNode,
+              let b = contact.bodyB.node as? BlobNode else { return }
+        mergeIfEligible(a, b)
+    }
+
+    private func mergeIfEligible(_ a: BlobNode, _ b: BlobNode) {
+        guard !gameOver, !isPaused, a !== b,
+              a.parent === world, b.parent === world,
               a.tier == b.tier, !a.merging, !b.merging
         else { return }
         a.merging = true
@@ -193,7 +226,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         a.removeFromParent()
         b.removeFromParent()
 
-        let now = CACurrentMediaTime()
+        let now = clock()
         if now - lastMergeAt < MergeGame.comboWindow {
             comboCount += 1
         } else {
@@ -216,7 +249,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let blob = BlobNode(tier: next, theme: theme)
         blob.position = mid
         world.addChild(blob)
-        if let visual = blob.childNode(withName: "visual") {
+        if !reduceMotion, let visual = blob.childNode(withName: "visual") {
             visual.setScale(0.55)
             visual.run(.sequence([
                 .scale(to: 1.12, duration: 0.12),
@@ -262,7 +295,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     /// Gentle shake-lite on big merges: a quick jitter of the world node.
     private func shake(intensity: CGFloat) {
-        world.removeAction(forKey: "shake")
+        guard !reduceMotion else { return }
+        // Animate decoration only: moving the physics world changes collision positions.
+        guard let decoration = childNode(withName: "jar") else { return }
+        decoration.removeAction(forKey: "shake")
         var moves: [SKAction] = []
         for _ in 0..<4 {
             moves.append(.moveBy(x: CGFloat.random(in: -intensity...intensity),
@@ -270,7 +306,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
                                  duration: 0.04))
         }
         moves.append(.move(to: .zero, duration: 0.05))
-        world.run(.sequence(moves), withKey: "shake")
+        decoration.run(.sequence(moves), withKey: "shake")
     }
 
     // MARK: - Danger line & game over
@@ -278,7 +314,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     override func update(_ currentTime: TimeInterval) {
         let dt = lastUpdate > 0 ? min(currentTime - lastUpdate, 0.1) : 0
         lastUpdate = currentTime
-        guard !gameOver else { return }
+        guard !gameOver, !isPaused else { return }
 
         let blobs = world.children.compactMap { $0 as? BlobNode }
         for blob in blobs where blob.position.y > size.height + 120 {
@@ -294,13 +330,22 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
         if crowded {
             dangerTime += dt
-            dangerLine?.alpha = 0.55 + 0.45 * abs(sin(dangerTime * 9))
+            dangerLine?.alpha = reduceMotion ? 0.85 : 0.55 + 0.45 * abs(sin(dangerTime * 9))
         } else {
             dangerTime = 0
             dangerLine?.alpha = 0.85
         }
         if dangerTime >= MergeGame.dangerHoldTime {
             triggerGameOver()
+        }
+    }
+
+    override func didSimulatePhysics() {
+        guard !gameOver, !isPaused else { return }
+        let now = clock()
+        if now - lastCheckpoint >= 2 {
+            lastCheckpoint = now
+            gameDelegate?.mergeSceneCheckpoint(self)
         }
     }
 
@@ -316,7 +361,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     func reset() {
         isPaused = false
+        world.removeAllActions()
+        world.position = .zero
         world.removeAllChildren()
+        childNode(withName: "jar")?.removeAllActions()
+        childNode(withName: "jar")?.position = .zero
+        lastUpdate = 0
         score = 0
         comboCount = 0
         dangerTime = 0
@@ -333,6 +383,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// Rewarded-ad Continue: clears the top 3 rows of blobs and resumes.
     /// Rows are 72pt horizontal bands, counted from the highest blob down.
     func resumeByClearingTopRows() {
+        guard gameOver else { return }
         let blobs = world.children.compactMap { $0 as? BlobNode }
             .sorted { $0.position.y > $1.position.y }
         let band: CGFloat = 72
@@ -351,6 +402,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             blob.removeFromParent()
         }
         dangerTime = 0
+        lastUpdate = 0
+        lastMergeAt = -10
+        comboCount = 0
+        dangerLine?.alpha = 0.85
         gameOver = false
         isPaused = false
         SoundManager.shared.play(.resume)
@@ -364,3 +419,147 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
     }
 }
+
+
+extension MergeScene {
+    func setSuspended(_ suspended: Bool) {
+        isPaused = suspended || gameOver
+        lastUpdate = 0
+        lastMergeAt = -10
+        comboCount = 0
+    }
+
+    func snapshot(continueUsed: Bool, isNewBest: Bool) -> RunSnapshot {
+        RunSnapshot(score: score, current: currentTier, next: nextTier,
+                    gameOver: gameOver, continueUsed: continueUsed, isNewBest: isNewBest,
+                    blobs: world.children.compactMap { node in
+            guard let blob = node as? BlobNode else { return nil }
+            let velocity = blob.physicsBody?.velocity ?? .zero
+            return RunSnapshot.Blob(tier: blob.tier,
+                x: Double((blob.position.x - jarLeft) / (jarRight - jarLeft)),
+                y: Double((blob.position.y - floorY) / (mouthY - floorY)),
+                vx: Double(velocity.dx), vy: Double(velocity.dy))
+        })
+    }
+
+    func restore(_ saved: RunSnapshot) {
+        guard saved.isValid else { return }
+        prepareIfNeeded()
+        world.removeAllChildren()
+        score = saved.score
+        currentTier = saved.current
+        nextTier = saved.next
+        gameOver = saved.gameOver
+        dangerTime = 0
+        lastUpdate = 0
+        lastDropAt = -10
+        lastMergeAt = -10
+        comboCount = 0
+        for item in saved.blobs {
+            let blob = BlobNode(tier: item.tier, theme: theme)
+            blob.position = CGPoint(
+                x: min(max(jarLeft + CGFloat(item.x) * (jarRight - jarLeft), jarLeft + item.tier.radius), jarRight - item.tier.radius),
+                y: max(floorY + item.tier.radius, floorY + CGFloat(item.y) * (mouthY - floorY)))
+            blob.physicsBody?.velocity = CGVector(dx: item.vx, dy: item.vy)
+            world.addChild(blob)
+        }
+        isPaused = gameOver
+        gameDelegate?.mergeScene(self, didChangeScore: score)
+        gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
+    }
+
+    func resizePreservingRun(to newSize: CGSize) {
+        guard newSize != layoutSize, newSize.width > 100, newSize.height > 300 else { return }
+        let saved = snapshot(continueUsed: false, isNewBest: false)
+        let wasPaused = isPaused
+        size = newSize
+        statics.removeAllChildren()
+        childNode(withName: "jar")?.removeFromParent()
+        dangerLine?.removeFromParent()
+        childNode(withName: "background")?.removeFromParent()
+        let bg = GlassRenderer.studioBackground(size: size)
+        bg.name = "background"
+        bg.position = CGPoint(x: size.width / 2, y: size.height / 2)
+        addChild(bg)
+        layoutJar()
+        restore(saved)
+        setSuspended(wasPaused)
+    }
+}
+#if DEBUG
+extension MergeScene {
+    static func regressionChecks() -> [String: Bool] {
+        var checks: [String: Bool] = [:]
+        let scene = MergeScene(size: CGSize(width: 393, height: 759))
+        var testTime: TimeInterval = 100
+        scene.clock = { testTime }
+        scene.prepareIfNeeded()
+        let children = scene.children.count
+        scene.prepareIfNeeded()
+        checks["scene_setup_idempotent"] = scene.children.count == children
+        scene.size = CGSize(width: 375, height: 667)
+        scene.resizePreservingRun(to: scene.size)
+        checks["spriteview_resize_rebuilds_jar"] = scene.jarRight == 351 && scene.layoutSize == scene.size
+        scene.dropBlob(atX: -1000)
+        let first = scene.world.children.compactMap { $0 as? BlobNode }.first!
+        checks["drop_clamped_to_jar"] = first.position.x >= scene.jarLeft + first.tier.radius
+        scene.dropBlob(atX: 1000)
+        checks["drop_cooldown"] = scene.world.children.compactMap { $0 as? BlobNode }.count == 1
+        testTime += MergeGame.dropCooldown
+        scene.dropBlob(atX: 1000)
+        checks["drop_allowed_at_cooldown_boundary"] = scene.world.children.compactMap { $0 as? BlobNode }.count == 2
+        for tier in BlobTier.allCases {
+            scene.reset()
+            let a = BlobNode(tier: tier, theme: .classic)
+            let b = BlobNode(tier: tier, theme: .classic)
+            a.position = CGPoint(x: 170, y: 180)
+            b.position = CGPoint(x: 210, y: 180)
+            scene.world.addChild(a)
+            scene.world.addChild(b)
+            scene.mergeIfEligible(a, b)
+            let blobs = scene.world.children.compactMap { $0 as? BlobNode }
+            let expected = tier == .prism ? 2500 : BlobTier(rawValue: tier.rawValue + 1)!.scoreValue
+            checks["merge_\(tier.name)"] = scene.score == expected && (tier == .prism ? blobs.isEmpty : blobs.count == 1 && blobs[0].tier.rawValue == tier.rawValue + 1)
+            scene.mergeIfEligible(a, b)
+            checks["duplicate_contact_\(tier.name)_ignored"] = scene.score == expected
+        }
+        scene.reset()
+        let mismatchA = BlobNode(tier: .spark, theme: .classic)
+        let mismatchB = BlobNode(tier: .orb, theme: .classic)
+        scene.world.addChild(mismatchA)
+        scene.world.addChild(mismatchB)
+        scene.mergeIfEligible(mismatchA, mismatchB)
+        checks["different_tiers_do_not_merge"] = scene.score == 0 && scene.world.children.count == 2
+        scene.reset()
+        for _ in 0..<2 {
+            let a = BlobNode(tier: .spark, theme: .classic)
+            let b = BlobNode(tier: .spark, theme: .classic)
+            scene.world.addChild(a)
+            scene.world.addChild(b)
+            scene.mergeIfEligible(a, b)
+        }
+        checks["combo_multiplier"] = scene.score == 90
+        scene.reduceMotion = true
+        scene.shake(intensity: 9)
+        checks["reduced_motion_no_shake"] = scene.childNode(withName: "jar")?.action(forKey: "shake") == nil
+        checks["physics_world_never_shakes"] = scene.world.action(forKey: "shake") == nil
+        scene.reset()
+        let high = BlobNode(tier: .bloom, theme: .classic)
+        high.position = CGPoint(x: 200, y: scene.dangerY + 10)
+        scene.world.addChild(high)
+        scene.update(1)
+        for i in 1...19 { scene.update(1 + Double(i) * 0.1) }
+        checks["danger_requires_two_seconds"] = !scene.gameOver
+        for i in 20...22 { scene.update(1 + Double(i) * 0.1) }
+        checks["danger_ends_run"] = scene.gameOver && scene.isPaused
+        scene.resumeByClearingTopRows()
+        checks["continue_clears_and_resumes"] = !scene.gameOver && !scene.isPaused && scene.world.children.compactMap { $0 as? BlobNode }.isEmpty && scene.comboCount == 0
+        scene.reset()
+        let valid = scene.snapshot(continueUsed: false, isNewBest: false)
+        var invalid = valid
+        invalid.blobs = [.init(tier: .spark, x: 9, y: 0, vx: 0, vy: 0)]
+        checks["invalid_save_rejected"] = valid.isValid && !invalid.isValid
+        return checks
+    }
+}
+#endif

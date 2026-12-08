@@ -9,6 +9,7 @@ non-exempt-encryption declaration. Fails loudly on any violation.
 The release workflow is versioned in this repository; signing remains manual.
 """
 
+import argparse
 import plistlib
 import re
 import sys
@@ -47,6 +48,10 @@ def check(condition, message):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--production", action="store_true",
+                        help="Reject sample/placeholder AdMob identifiers before signing")
+    production = parser.parse_args().production
     info_path = ROOT / "MoltenMerge" / "Info.plist"
     check(info_path.exists(), "MoltenMerge/Info.plist exists")
     if info_path.exists():
@@ -59,9 +64,20 @@ def main():
         orientations = info.get("UISupportedInterfaceOrientations", [])
         check(orientations == ["UIInterfaceOrientationPortrait"],
               "portrait-only orientations declared")
-        check(info.get("GADApplicationIdentifier") == ADMOB_TEST_APP_ID,
-              "GADApplicationIdentifier present (AdMob test ID — Henry must "
-              "replace with the real AdMob App ID before release; see README)")
+        app_id = info.get("GADApplicationIdentifier", "")
+        check(bool(re.fullmatch(r"ca-app-pub-\d{16}~\d{10}", app_id)),
+              "AdMob app identifier has the required format")
+        if production:
+            check(app_id != ADMOB_TEST_APP_ID and "3940256099942544" not in app_id,
+                  "Production AdMob app identifier is not Google's sample")
+            ads = (ROOT / "MoltenMerge/Game/AdsManager.swift").read_text()
+            release_block = ads.split("#else", 1)[1].split("#endif", 1)[0]
+            for key in ("rewardedAdUnitID", "interstitialAdUnitID"):
+                match = re.search(rf'{key}\s*=\s*"([^"]+)"', release_block)
+                unit = match.group(1) if match else ""
+                check(bool(re.fullmatch(r"ca-app-pub-\d{16}/\d{10}", unit))
+                      and "3940256099942544" not in unit,
+                      f"Production {key} is configured without placeholders/test IDs")
 
     pbx = ROOT / "MoltenMerge.xcodeproj" / "project.pbxproj"
     check(pbx.exists(), "MoltenMerge.xcodeproj/project.pbxproj exists")
@@ -86,7 +102,7 @@ def main():
         rel = path.relative_to(ROOT)
         src = path.read_text()
         for banned in BANNED_IMPORTS:
-            if re.search(rf"^\s*import\s+{re.escape(banned)}\b", src, re.M):
+            if re.search(rf"^\s*import\s+{re.escape(banned)}\b", src, re.MULTILINE):
                 check(False, f"{rel}: banned import {banned}")
         for match in re.finditer(r"https?://[^\s\"']+", src):
             url = match.group(0)
@@ -109,6 +125,7 @@ def main():
         print(f"\nMOLTENMERGE-RELEASE-CHECK: {len(failures)} FAILURE(S)")
         sys.exit(1)
     print("\nMOLTENMERGE-RELEASE-CHECK: PASS")
+    print("Scope: source/configuration only; not device, SDK privacy, billing or store acceptance.")
 
 
 if __name__ == "__main__":

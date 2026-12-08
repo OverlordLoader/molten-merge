@@ -7,6 +7,7 @@ struct GameOverView: View {
     @EnvironmentObject var ads: AdsManager
     @EnvironmentObject var store: StoreManager
     @State private var adUnavailable = false
+    @State private var awaitingAd = false
 
     var body: some View {
         ZStack {
@@ -30,12 +31,18 @@ struct GameOverView: View {
                     .font(.subheadline)
                     .foregroundColor(.white.opacity(0.7))
 
-                // Rewarded Continue: once per run, hidden for Remove-Ads owners
-                // (there is no ad to watch) and after it has been used.
-                if !store.removeAds && !viewModel.continueUsed {
+                // Everyone retains the same once-per-run Continue mechanic.
+                // Remove Ads owners skip the ad, not the gameplay option.
+                if !viewModel.continueUsed {
                     Button {
                         SoundManager.shared.play(.click)
+                        if store.removeAds {
+                            viewModel.continueAfterReward()
+                            return
+                        }
+                        awaitingAd = true
                         ads.showRewarded { earned in
+                            awaitingAd = false
                             if earned {
                                 viewModel.continueAfterReward()
                             } else {
@@ -43,22 +50,22 @@ struct GameOverView: View {
                             }
                         }
                     } label: {
-                        Label("Continue — Watch Ad", systemImage: "play.rectangle.fill")
+                        Label(store.removeAds ? "Continue" : "Continue — Watch Ad", systemImage: "play.rectangle.fill")
                             .font(.headline)
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
                             .padding()
-                            .background(ads.rewardedReady ? Palette.premium.swiftUIColor : .gray.opacity(0.5))
+                            .background((store.removeAds || ads.rewardedReady) ? Palette.premium.swiftUIColor : .gray.opacity(0.5))
                             .cornerRadius(14)
                     }
-                    .disabled(!ads.rewardedReady)
+                    .disabled((!store.removeAds && !ads.rewardedReady) || awaitingAd)
 
-                    if adUnavailable {
+                    if adUnavailable && !store.removeAds {
                         Text("No ad available right now — check your connection.")
                             .font(.caption)
                             .foregroundColor(.white.opacity(0.7))
-                    } else if !ads.rewardedReady {
-                        Text("Loading reward ad…")
+                    } else if !store.removeAds && !ads.rewardedReady {
+                        Text("Reward ad unavailable. You can play again now.")
                             .font(.caption)
                             .foregroundColor(.white.opacity(0.6))
                     } else {
@@ -69,7 +76,9 @@ struct GameOverView: View {
                 }
 
                 Button {
+                    awaitingAd = true
                     ads.showInterstitialIfDue {
+                        awaitingAd = false
                         viewModel.restart()
                     }
                 } label: {
@@ -81,6 +90,7 @@ struct GameOverView: View {
                         .background(Palette.score.swiftUIColor)
                         .cornerRadius(14)
                 }
+                .disabled(awaitingAd)
             }
             .padding(28)
             .background(Color(white: 0.12))

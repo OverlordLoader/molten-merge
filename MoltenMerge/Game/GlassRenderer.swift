@@ -128,6 +128,12 @@ enum GlassRenderer {
             root.addChild(emitter)
         }
 
+        if UIAccessibility.isReduceMotionEnabled {
+            root.enumerateChildNodes(withName: "//*") { node, _ in
+                node.removeAllActions()
+                (node as? SKEmitterNode)?.particleBirthRate = 0
+            }
+        }
         return root
     }
 
@@ -254,6 +260,12 @@ enum GlassRenderer {
             root.addChild(sparks)
         }
 
+        if UIAccessibility.isReduceMotionEnabled {
+            root.enumerateChildNodes(withName: "//*") { node, _ in
+                node.removeAllActions()
+                (node as? SKEmitterNode)?.particleBirthRate = 0
+            }
+        }
         return root
     }
 
@@ -291,6 +303,12 @@ enum GlassRenderer {
         fill.zPosition = -1
         root.addChild(fill)
 
+        if UIAccessibility.isReduceMotionEnabled {
+            root.enumerateChildNodes(withName: "//*") { node, _ in
+                node.removeAllActions()
+                (node as? SKEmitterNode)?.particleBirthRate = 0
+            }
+        }
         return root
     }
 
@@ -319,6 +337,10 @@ enum GlassRenderer {
         label.fontColor = color
         label.verticalAlignmentMode = .center
         label.zPosition = 20
+        if UIAccessibility.isReduceMotionEnabled {
+            label.run(.sequence([.wait(forDuration: 0.6), .fadeOut(withDuration: 0.2), .removeFromParent()]))
+            return label
+        }
         label.setScale(0.6)
         label.run(.sequence([
             .group([
@@ -365,11 +387,11 @@ enum GlassRenderer {
         let e = SKEmitterNode()
         e.position = point
         e.particleTexture = softDotTexture
-        e.numParticlesToEmit = 42
+        e.numParticlesToEmit = UIAccessibility.isReduceMotionEnabled ? 1 : 42
         e.particleBirthRate = 300
         e.emissionAngleRange = .pi * 2
-        e.particleSpeed = 130
-        e.particleSpeedRange = 130
+        e.particleSpeed = UIAccessibility.isReduceMotionEnabled ? 0 : 130
+        e.particleSpeedRange = UIAccessibility.isReduceMotionEnabled ? 0 : 130
         e.particleLifetime = 0.9
         e.particleScale = 0.1
         e.particleScaleSpeed = -0.09
