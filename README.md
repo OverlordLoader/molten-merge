@@ -136,7 +136,7 @@ App Store Connect privacy answers. A source declaration is not a privacy audit.
 
 
 
-## Current launch-review status (September 30, 2026)
+## Historical launch-review status (September 30, 2026)
 
 The source and manual release workflow are now versioned in this repository. Earlier instructions to create the repository or manually upload a workflow from Muse's separate workspace are superseded. Signing stays manual, upload defaults to off, and no App Store submission has occurred.
 
@@ -148,7 +148,7 @@ The approved artwork is stored in artwork/app-icon.png (1024 x 1024, opaque RGB 
 
 Install Pillow and run python scripts/generate_icons.py to regenerate the icon sizes from the approved master. The generator preserves the artwork. A new app build is needed for the change to appear on devices or the App Store.
 
-## Completion verification (December 7, 2026)
+## Completion verification (December 8, 2026)
 
 The current review branch adds local run recovery and pauses play while Settings or another app is active. A run is checkpointed after physics every two seconds and on background/settings/game-over transitions. Best scores and preferences remain separate; an invalid save is retained under a recovery key and the player receives a notice. A sudden process kill may lose the last two seconds. Relaunch resets combo and danger timing, not the pile or earned score.
 
@@ -159,3 +159,7 @@ Native verification: `python3 scripts/simulator-smoke.py` on macOS/Xcode compile
 Source checks: `python scripts/apple-release-check.py`. Production configuration check: `python scripts/apple-release-check.py --production`. The production check currently fails on the sample AdMob app ID and placeholder release units. The signing workflow enforces it before touching signing material. Passing source checks never establishes production readiness.
 
 The approved icon master, generator and catalog are unchanged. Current real App Store Connect products, AdMob setup, provisioning, signed-archive privacy behavior, sandbox purchase/restore/refund flows, and physical-device visual/audio/haptic acceptance still require direct verification. Earlier README references to manually uploading a workflow and an uncompiled first version are historical; both workflows are already versioned and older unsigned builds passed.
+
+The original VISION remains an endless, offline-first glass-orb puzzle. The approved revision-2 icon is preserved. A gameplay concept was not recorded as approved: HEAT, Guild, Discovery Tome, crafting, levels and boosts from generated mockups are not accepted requirements. The current native checks do not certify broader artistic polish, animated effects, largest-font layouts or physical-device play.
+
+Latest native evidence: [run 48044384723](https://github.com/OverlordLoader/molten-merge/actions/runs/48044384723), head `c20d13e`, app source `ee1760d`, built successfully and preserved all 51 integration + 4 relaunch checks as true. Its native step hit the 25-minute limit before screenshots/final evidence. Settings status wrapping and square orb-preview fixes therefore remain visually unverified. The simulator archive contains both arm64 and x86_64 slices; the latest execution used the standard Intel pool. The earlier [run 48032674407](https://github.com/OverlordLoader/molten-merge/actions/runs/48032674407) at `b51b15b` is the complete baseline with three reviewed screenshots. Neither result establishes full product or release completion.

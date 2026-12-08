@@ -9,3 +9,6 @@ These are explicit limits, not verified release readiness. Source changes are in
 - Physical-device play/performance/audio/haptics/VoiceOver/largest Dynamic Type, live ad callbacks, actual StoreKit purchase/restore/refund flows, signed-archive privacy review and provider configuration remain unverified.
 - Production AdMob IDs are unfinished; the signing workflow deliberately fails its production check. GitHub currently lists no release environments for the repository. App Store Connect/AdMob authenticated read-only access is unavailable through Codex/Muse. No credentials were accessed and no signing/upload occurred.
 
+
+- Final visual recheck blocked: ee1760d UI fixes compile and all 55 native assertions pass in run 48044384723, but the 25-minute native step timed out before screenshots/evidence.json. Preserve partial results without calling the workflow successful. ARM run 48040616626 had zero steps due runner-capacity failure; one coordinated standard Intel fallback was used.
+- Artistic acceptance: no approved gameplay mockup was found in Muse history. The richer proposed forge backdrop and animated merge spectacle remain unaccepted; generated HEAT/Guild/crafting/level systems are not existing VISION requirements.
