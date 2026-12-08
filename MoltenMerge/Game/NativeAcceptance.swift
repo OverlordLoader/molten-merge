@@ -19,8 +19,10 @@ enum NativeAcceptance {
             checks["process_relaunch_preserves_score"] = saved.score == 2500
             checks["process_relaunch_preserves_pile"] = saved.blobs.count == 3
             checks["process_relaunch_preserves_continue"] = saved.continueUsed
+            checks["process_relaunch_preserves_revocation_cache"] = StoreManager.shared.beginEntitlementRefresh().revokedIDs.isSuperset(of: [101, 102])
         } else {
             checks.merge(MergeScene.regressionChecks()) { _, new in new }
+            checks.merge(AdsManager.regressionChecks()) { _, new in new }
             let suite = "moltenmerge.acceptance.\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
             defer { defaults.removePersistentDomain(forName: suite) }

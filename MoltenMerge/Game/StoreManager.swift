@@ -42,6 +42,7 @@ final class StoreManager: ObservableObject {
         static let removeAds = "moltenmerge.store.removeAds"
         static let ownedThemes = "moltenmerge.store.ownedThemes"
         static let selectedTheme = "moltenmerge.store.selectedTheme"
+        static let revokedTransactions = "moltenmerge.store.revokedTransactions"
     }
 
     private init() {
@@ -199,12 +200,21 @@ final class StoreManager: ObservableObject {
     /// un-owned and un-selected.
     @MainActor
     func recordRevocation(productID: String, transactionID: UInt64) {
+        loadRevocationCache()
         revokedTransactionIDs.insert(transactionID)
+        UserDefaults.standard.set(revokedTransactionIDs.map(String.init), forKey: Keys.revokedTransactions)
         entitlementRevisions[productID, default: 0] += 1
     }
 
     @MainActor
+    private func loadRevocationCache() {
+        let saved = UserDefaults.standard.stringArray(forKey: Keys.revokedTransactions) ?? []
+        revokedTransactionIDs.formUnion(saved.compactMap { UInt64($0) })
+    }
+
+    @MainActor
     func beginEntitlementRefresh() -> EntitlementRefresh {
+        loadRevocationCache()
         refreshRequest += 1
         return EntitlementRefresh(request: refreshRequest, revisions: entitlementRevisions,
                                   revokedIDs: revokedTransactionIDs)

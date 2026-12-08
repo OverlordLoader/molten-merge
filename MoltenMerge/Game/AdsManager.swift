@@ -218,3 +218,27 @@ extension AdsManager: GADFullScreenContentDelegate {
         }
     }
 }
+
+#if DEBUG
+extension AdsManager {
+    /// Exercises real early-exit methods without loading or presenting SDK ads.
+    static func regressionChecks() -> [String: Bool] {
+        let ads = AdsManager()
+        var checks: [String: Bool] = [:]
+        var originalRewardCalls = 0
+        ads.pendingRewardCompletion = { _ in originalRewardCalls += 1 }
+        var interstitialCalls = 0
+        ads.showInterstitialIfDue { interstitialCalls += 1 }
+        checks["busy_interstitial_completes_once"] = interstitialCalls == 1
+        var rewardRejected = false
+        ads.showRewarded { rewardRejected = !$0 }
+        ads.pendingRewardCompletion?(true)
+        checks["overlapping_reward_rejected_preserves_original"] = rewardRejected && originalRewardCalls == 1
+        ads.pendingRewardCompletion = nil
+        interstitialCalls = 0
+        ads.showInterstitialIfDue { interstitialCalls += 1 }
+        checks["unavailable_interstitial_completes_once"] = interstitialCalls == 1
+        return checks
+    }
+}
+#endif
