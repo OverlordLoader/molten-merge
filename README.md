@@ -143,3 +143,15 @@ Privacy declarations must be reconciled with the signed archive and actual SDK/s
 The approved artwork is stored in artwork/app-icon.png (1024 x 1024, opaque RGB PNG). The AppIcon catalog includes all eight iPhone size/scale entries and the App Store marketing icon. iOS applies the rounded corners.
 
 Install Pillow and run python scripts/generate_icons.py to regenerate the icon sizes from the approved master. The generator preserves the artwork. A new app build is needed for the change to appear on devices or the App Store.
+
+## Completion verification (December 7, 2026)
+
+The current review branch adds local run recovery and pauses play while Settings or another app is active. A run is checkpointed after physics every two seconds and on background/settings/game-over transitions. Best scores and preferences remain separate; an invalid save is retained under a recovery key and the player receives a notice. A sudden process kill may lose the last two seconds. Relaunch resets combo and danger timing, not the pile or earned score.
+
+Remove Ads owners retain the same one Continue per run without watching an ad. Other players can Continue once after earning an available rewarded ad. Play Again remains available when offline or ads fail.
+
+Native verification: `python3 scripts/simulator-smoke.py` on macOS/Xcode compiles the real app, runs debug-only Swift/SpriteKit regression checks, terminates/relaunches the process, validates reports and survival, and captures the running game. It creates its own disposable simulator. Reports are in `simulator-output/`; this does not prove physical-device behavior, live ads or real purchases.
+
+Source checks: `python scripts/apple-release-check.py`. Production configuration check: `python scripts/apple-release-check.py --production`. The production check currently fails on the sample AdMob app ID and placeholder release units. The signing workflow enforces it before touching signing material. Passing source checks never establishes production readiness.
+
+The approved icon master, generator and catalog are unchanged. Current real App Store Connect products, AdMob setup, provisioning, signed-archive privacy behavior, sandbox purchase/restore/refund flows, and physical-device visual/audio/haptic acceptance still require direct verification. Earlier README references to manually uploading a workflow and an uncompiled first version are historical; both workflows are already versioned and older unsigned builds passed.
