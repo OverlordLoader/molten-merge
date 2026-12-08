@@ -50,7 +50,7 @@ struct GameOverView: View {
                             }
                         }
                     } label: {
-                        Label("Continue — Watch Ad", systemImage: "play.rectangle.fill")
+                        Label(store.removeAds ? "Continue" : "Continue — Watch Ad", systemImage: "play.rectangle.fill")
                             .font(.headline)
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
