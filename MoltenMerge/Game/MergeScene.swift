@@ -2001,10 +2001,14 @@ extension MergeScene {
             && quenchOthers[0].position == CGPoint(x: 150, y: 200)
             && quenchOthers[1].position == CGPoint(x: 290, y: 200)
         checks["quench_no_score"] = scene.score == scoreBeforeQuench
-        // dt is capped at 0.1s per update call, so 31 frames of 0.1s
-        // drain the 3.0s timer. lastUpdate carries over from the
-        // earlier update calls, so the times here just need to advance.
-        for i in 1...31 { scene.update(1000 + Double(i) * 0.1) }
+        // dt is capped at 0.1s per update call, and the FIRST call after
+        // a reset drains 0 (lastUpdate is 0, so dt = 0) — so 31 calls
+        // drain only 3.0s, and floating-point error leaves the 3.0s
+        // timer a hair above zero (3.0 - 30 x 0.1 = ~4e-16, not 0).
+        // 35 calls drain 3.4s, which expires the timer with margin.
+        // lastUpdate carries over from the earlier update calls, so
+        // the times here just need to advance.
+        for i in 1...35 { scene.update(1000 + Double(i) * 0.1) }
         checks["quench_expires_after_three_seconds"] = !scene.quenchActive
             && scene.physicsWorld.speed == 1
         scene.reset()
