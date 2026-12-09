@@ -918,21 +918,25 @@ enum NativeAcceptance {
             // EXCEED 2: the merge pop is real physics, not just a visual.
             // Two overlapping sparks merge, and the shockwave shoves a
             // Spark standing 60pt to the right (inside 2.6x the newborn
-            // Droplet's radius) — sampled 0.5s in, it is still travelling
-            // right from the impulse. The neighbour is a Spark, not a
-            // Bloom: a Bloom's radius would put its edge on the pair and
-            // the contact push would confound the measurement. The
-            // neighbour cannot merge with the pair first: it stands 53pt
-            // from the nearest parent (clear of the 40pt touch distance),
-            // and the pair overlaps each other, so their contact fires
-            // on the first step.
+            // Droplet's radius) — sampled 0.15s in, while it is still
+            // airborne and travelling right from the impulse. (A 0.5s
+            // sample failed in CI: by then the neighbour has fallen to
+            // the floor and floor friction has eaten the ~10 pt/s shove.
+            // The merge itself fires on the first physics step, so 0.15s
+            // is ~9 frames of margin, not a race.) The neighbour is a
+            // Spark, not a Bloom: a Bloom's radius would put its edge on
+            // the pair and the contact push would confound the
+            // measurement. The neighbour cannot merge with the pair
+            // first: it stands 53pt from the nearest parent (clear of
+            // the 40pt touch distance), and the pair overlaps each other,
+            // so their contact fires on the first step.
             liveScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
                 gameOver: false, continueUsed: false, isNewBest: false,
                 blobs: [.init(tier: .spark, x: 0.48, y: 0.4, vx: 0, vy: 0),
                         .init(tier: .spark, x: 0.52, y: 0.4, vx: 0, vy: 0),
                         .init(tier: .spark, x: 0.674, y: 0.4, vx: 0, vy: 0)]))
             live.setAppActive(true)
-            try? await Task.sleep(for: .milliseconds(500))
+            try? await Task.sleep(for: .milliseconds(150))
             let shoved = liveScene.snapshot(continueUsed: false, isNewBest: false)
             let neighbourVelocity = shoved.blobs.first { $0.tier == .spark }?.vx ?? 0
             checks["live_shockwave_shoves_neighbour_right"] = neighbourVelocity > 3

@@ -1127,7 +1127,10 @@ extension MergeScene {
         // chain (the old 0.9s window dropped them); merges 1.5s apart
         // reset it, so chains are earnable, not free.
         checks["combo_window_is_1.4"] = MergeGame.comboWindow == 1.4
-        checks["restitution_is_0.1"] = BlobNode(tier: .spark, theme: .classic).physicsBody?.restitution == 0.1
+        // Pinned with a tolerance, not ==: SpriteKit stores restitution
+        // through the physics engine's float32, so 0.1 reads back as
+        // 0.10000000149... — exactly equal in float, never in Double.
+        checks["restitution_is_0.1"] = abs((BlobNode(tier: .spark, theme: .classic).physicsBody?.restitution ?? 1) - 0.1) < 0.001
         scene.reset()
         let mergeSparks: () -> Void = {
             let a = BlobNode(tier: .spark, theme: .classic)
