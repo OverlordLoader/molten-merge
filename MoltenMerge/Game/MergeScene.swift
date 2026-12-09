@@ -1234,9 +1234,12 @@ extension MergeScene {
         // Look fix: the dropper claw holds the current orb and tracks
         // the aim column; the foreground glass frame exists over the
         // orbs (z 5), at less than full opacity so it never covers them.
+        // "//heldOrb": the held orb is a grandchild of the dropper (the
+        // dropperContents root sits between them), so the search must
+        // be recursive — a direct-child lookup finds nothing.
         let dropper = scene.childNode(withName: "dropper")
         checks["lookfix_dropper_holds_current_orb"] =
-            dropper?.childNode(withName: "heldOrb") != nil
+            dropper?.childNode(withName: "//heldOrb") != nil
         scene.setAimX(120)
         checks["lookfix_dropper_follows_aim"] = dropper?.position.x == 120
         let jarFrame = scene.childNode(withName: "jarForeground")?.childNode(withName: "jarFrame") as? SKSpriteNode

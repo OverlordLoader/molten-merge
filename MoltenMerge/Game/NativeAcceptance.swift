@@ -980,10 +980,16 @@ enum NativeAcceptance {
             lookfixVM.mergeScene(liveScene, didReachMilestone: .firstPrism)
             checks["lookfix_lower_priority_notification_does_not_replace_supernova"] =
                 (lookfixVM.activeNotification ?? "").contains("SUPERNOVA")
+            // shakeBefore + 3, not + 2: the Prism in the step above still
+            // shakes even though its pill was suppressed — the priority
+            // system governs the single notification SLOT, not the juice:
+            // a real Prism creation is an exceptional event and shakes
+            // whether or not its pill won the slot. What Reduce Motion
+            // must block is the shake itself, which the next step pins.
             lookfixVM.reduceMotion = true
             lookfixVM.mergeScene(liveScene, didMerge: .supernova)
             checks["reduced_motion_no_shake"] =
-                lookfixVM.shakeNonce == shakeBefore + 2 && (lookfixVM.activeNotification ?? "").contains("SUPERNOVA")
+                lookfixVM.shakeNonce == shakeBefore + 3 && (lookfixVM.activeNotification ?? "").contains("SUPERNOVA")
             lookfixVM.reduceMotion = false
 
             // Look fix, end to end: a real Prism merge on the live scene
