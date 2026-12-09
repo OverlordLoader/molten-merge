@@ -1090,11 +1090,18 @@ enum NativeAcceptance {
             // (2.6 x 52 = 135pt) reaches NO heap orb — at y 0.60 the
             // shockwave cascaded the heap 23 -> 15 (CI 48298832195,
             // score 8,450 -> 16,500), so the full-jar shot read as a
-            // single sparse row. They still touch (99–102pt apart;
-            // two Prism diameters is 104) and merge on contact before
-            // they can fall. Their centers sit at 0.70, below the
-            // danger line at 0.76 (only their tops cross it, and they
-            // are gone in the first physics step), so the danger
+            // single sparse row. The pair overlaps DEEPLY (57pt apart,
+            // the same 1.1 x r spacing debugAddTouchingPair uses — the
+            // spacing the live Supernova check proves fires didBegin
+            // reliably). A barely-touching pair (99–102pt apart) did
+            // NOT merge in CI 48303676107: no didBegin fired, the Forge
+            // never fired (status stayed "TARGET FIRST PRISM", score
+            // 8,450 -> 10,180 with no Supernova bonus), and the two
+            // heavy Prisms fell 148pt onto the heap and caused ~6
+            // merges landing on it. They merge on contact in the first
+            // frame and never fall. Their centers sit at 0.70, below
+            // the danger line at 0.76 (only their tops cross it, and
+            // they are gone in the first physics step), so the danger
             // countdown never starts. Verified numerically for 393x759,
             // 390x844, and 402x874. The pair lives in the hook, not in
             // the pile: two r52 Prisms cannot touch on the heap's
@@ -1107,8 +1114,8 @@ enum NativeAcceptance {
                 blobs: MergeScene.lookfixTestPile.map {
                     .init(tier: $0.tier, x: Double($0.x), y: Double($0.y), vx: 0, vy: 0)
                 } + [
-                    .init(tier: .prism, x: 0.365, y: 0.70, vx: 0, vy: 0),
-                    .init(tier: .prism, x: 0.635, y: 0.70, vx: 0, vy: 0),
+                    .init(tier: .prism, x: 0.423, y: 0.70, vx: 0, vy: 0),
+                    .init(tier: .prism, x: 0.577, y: 0.70, vx: 0, vy: 0),
                 ]))
             live.setAppActive(true)
             try? await Task.sleep(for: .seconds(3))
