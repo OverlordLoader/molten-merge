@@ -135,7 +135,11 @@ enum BlobTheme: String, CaseIterable, Identifiable {
                 (0.55, 0.30, 0.95), // Orb — violet
                 (0.20, 0.70, 0.35), // Bloom — forest green
                 (0.98, 0.38, 0.55), // Star — rose
-                (0.96, 0.97, 1.00), // Prism — radiant white
+                // Prism — pale periwinkle, NOT near-white: the old
+                // (0.96, 0.97, 1.00) body plus a white core plus additive
+                // glow read as one blown-out white mass (Job Zero). Still
+                // the lightest tier, now with a hue and a darkened edge.
+                (0.70, 0.76, 1.00),
             ]
         case .sakura:
             return [
@@ -144,7 +148,7 @@ enum BlobTheme: String, CaseIterable, Identifiable {
                 (0.98, 0.48, 0.66),
                 (1.00, 0.75, 0.82),
                 (0.96, 0.38, 0.58),
-                (1.00, 0.93, 0.96),
+                (0.98, 0.80, 0.88),
             ]
         case .nebula:
             return [
@@ -153,7 +157,7 @@ enum BlobTheme: String, CaseIterable, Identifiable {
                 (0.58, 0.28, 0.95),
                 (0.30, 0.62, 1.00),
                 (0.72, 0.38, 1.00),
-                (0.88, 0.92, 1.00),
+                (0.72, 0.80, 1.00),
             ]
         case .moltenGold:
             return [
@@ -162,7 +166,7 @@ enum BlobTheme: String, CaseIterable, Identifiable {
                 (0.95, 0.65, 0.20),
                 (1.00, 0.85, 0.45),
                 (0.90, 0.60, 0.15),
-                (1.00, 0.95, 0.75),
+                (1.00, 0.88, 0.55),
             ]
         case .emberflare:
             return [
@@ -171,7 +175,7 @@ enum BlobTheme: String, CaseIterable, Identifiable {
                 (0.95, 0.25, 0.30),
                 (1.00, 0.55, 0.20),
                 (0.90, 0.20, 0.40),
-                (1.00, 0.90, 0.80),
+                (1.00, 0.78, 0.55),
             ]
         case .frostbite:
             return [
@@ -180,7 +184,7 @@ enum BlobTheme: String, CaseIterable, Identifiable {
                 (0.60, 0.85, 1.00),
                 (0.40, 0.70, 0.95),
                 (0.70, 0.90, 1.00),
-                (0.95, 0.98, 1.00),
+                (0.72, 0.86, 1.00),
             ]
         }
     }

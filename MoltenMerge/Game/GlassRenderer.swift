@@ -168,41 +168,60 @@ enum GlassRenderer {
 
     // MARK: - Merge blob
 
-    /// A glowing glass blob: white-hot core, theme-colored body, baked-in
-    /// rim-light crescent, specular dot, additive glow layers with a gentle
-    /// heat-shimmer, plus per-theme dressing (sakura petals, nebula
-    /// starfield, prism heat sparks).
+    /// A glowing glass blob: small hot point, saturated theme-colored body
+    /// with a dark outline and a thin rim-light crescent, a tight colored
+    /// glow haze, a specular dot, plus per-theme dressing (sakura petals,
+    /// nebula starfield, prism heat sparks).
+    ///
+    /// Readability (Job Zero): the old build reused the core texture for
+    /// the glow layers, so the white core and the rim crescent were drawn
+    /// three times at 1x/1.7x/2.6x — the white flood and the giant floating
+    /// arcs in the Package D screenshots. The glow now uses a separate
+    /// plain-color texture, the white core is a small point, and the edge
+    /// is opaque with a baked-in dark outline, so each tier reads as a
+    /// distinct hue + edge at a glance instead of a glowing blob.
     static func mergeBlobNode(radius: CGFloat, tier: BlobTier, theme: BlobTheme) -> SKNode {
         let root = SKNode()
         let base: UIColor = theme.uiColor(for: tier)
         let d = radius * 2
         let box = CGSize(width: d, height: d)
 
-        // Core sprite: white-hot center -> theme color -> transparent edge,
-        // with a rim-light crescent on the upper-left and (for Nebula) a
-        // baked-in starfield.
+        // Core sprite: small white-hot point -> saturated body -> darkened
+        // rim, opaque all the way to the edge. The old gradient faded to
+        // transparent at the rim, so the orb dissolved into its own glow
+        // and neighboring tiers blurred into one mass.
         let coreTexture: SKTexture = {
             let image = UIGraphicsImageRenderer(size: box).image { ctx in
                 let c = ctx.cgContext
                 let center = CGPoint(x: d / 2, y: d / 2)
                 let colors = [
                     UIColor(white: 1, alpha: 1).cgColor,
+                    base.lightened(0.35).cgColor,
                     base.cgColor,
-                    base.withAlphaComponent(0.55).cgColor,
-                    base.withAlphaComponent(0).cgColor,
+                    base.cgColor,
+                    base.darkened(0.30).cgColor,
                 ] as CFArray
                 let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
                                           colors: colors,
-                                          locations: [0, 0.28, 0.68, 1])!
+                                          locations: [0, 0.12, 0.45, 0.80, 1])!
                 c.drawRadialGradient(gradient,
                                      startCenter: center, startRadius: 0,
                                      endCenter: center, endRadius: radius,
                                      options: [])
+                // Dark outline: the readability edge, baked into the
+                // texture so the glow layers below can never smear it.
+                c.saveGState()
+                c.setStrokeColor(UIColor(white: 0, alpha: 0.55).cgColor)
+                c.setLineWidth(max(2, radius * 0.055))
+                c.addArc(center: center, radius: radius * 0.97,
+                         startAngle: 0, endAngle: CGFloat.pi * 2, clockwise: false)
+                c.strokePath()
+                c.restoreGState()
                 // Rim light: thin white crescent along the upper-left edge.
                 // (Angles are in image space, y-down: 0.75pi..1.35pi is upper-left.)
                 c.saveGState()
-                c.setStrokeColor(UIColor(white: 1, alpha: 0.55).cgColor)
-                c.setLineWidth(max(2, radius * 0.09))
+                c.setStrokeColor(UIColor(white: 1, alpha: 0.5).cgColor)
+                c.setLineWidth(max(1.5, radius * 0.06))
                 c.setLineCap(.round)
                 c.addArc(center: center, radius: radius * 0.80,
                          startAngle: CGFloat.pi * 0.75, endAngle: CGFloat.pi * 1.35,
@@ -225,46 +244,71 @@ enum GlassRenderer {
             return SKTexture(image: image)
         }()
 
+        // Glow haze: a SEPARATE texture — plain base color fading to
+        // transparent, no white core, no rim crescent. Reusing the core
+        // texture here tripled the white core and blew the crescent up to
+        // 1.7x/2.6x arcs floating outside the orb.
+        let glowTexture: SKTexture = {
+            let image = UIGraphicsImageRenderer(size: box).image { ctx in
+                let c = ctx.cgContext
+                let center = CGPoint(x: d / 2, y: d / 2)
+                let colors = [
+                    base.withAlphaComponent(0.55).cgColor,
+                    base.withAlphaComponent(0.18).cgColor,
+                    base.withAlphaComponent(0).cgColor,
+                ] as CFArray
+                let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                          colors: colors,
+                                          locations: [0, 0.55, 1])!
+                c.drawRadialGradient(gradient,
+                                     startCenter: center, startRadius: 0,
+                                     endCenter: center, endRadius: radius,
+                                     options: [])
+            }
+            return SKTexture(image: image)
+        }()
+
         let core = SKSpriteNode(texture: coreTexture)
         core.zPosition = 2
 
-        let mid = SKSpriteNode(texture: coreTexture)
-        mid.setScale(1.7)
+        let mid = SKSpriteNode(texture: glowTexture)
+        mid.setScale(1.3)
         mid.blendMode = .add
-        mid.alpha = 0.45
+        mid.alpha = 0.22
         mid.zPosition = 1
 
-        let halo = SKSpriteNode(texture: coreTexture)
-        halo.setScale(2.6)
+        let halo = SKSpriteNode(texture: glowTexture)
+        halo.setScale(1.65)
         halo.blendMode = .add
-        halo.alpha = 0.18
+        halo.alpha = 0.09
         halo.zPosition = 0
 
         root.addChild(halo)
         root.addChild(mid)
         root.addChild(core)
 
-        // Specular highlight dot, upper-left.
+        // Specular highlight dot, upper-left — smaller and dimmer than
+        // before (it was a second white-hot core at 0.85 alpha).
         let spec = SKSpriteNode(texture: softDotTexture)
-        spec.setScale((radius * 0.45) / 32.0)
+        spec.setScale((radius * 0.34) / 32.0)
         spec.position = CGPoint(x: -radius * 0.30, y: radius * 0.34)
         spec.blendMode = .add
-        spec.alpha = 0.85
+        spec.alpha = 0.55
         spec.zPosition = 3
         root.addChild(spec)
 
         // Heat shimmer: glow layers breathe on slightly different periods.
         mid.run(.repeatForever(.sequence([
-            SKAction.scale(to: 1.7 * 1.06, duration: 0.45),
-            SKAction.scale(to: 1.7, duration: 0.45),
+            SKAction.scale(to: 1.3 * 1.06, duration: 0.45),
+            SKAction.scale(to: 1.3, duration: 0.45),
         ])))
         halo.run(.repeatForever(.sequence([
-            SKAction.scale(to: 2.6 * 1.06, duration: 0.7),
-            SKAction.scale(to: 2.6, duration: 0.7),
+            SKAction.scale(to: 1.65 * 1.06, duration: 0.7),
+            SKAction.scale(to: 1.65, duration: 0.7),
         ])))
         mid.run(.repeatForever(.sequence([
-            SKAction.fadeAlpha(to: 0.58, duration: 0.55),
-            SKAction.fadeAlpha(to: 0.42, duration: 0.55),
+            SKAction.fadeAlpha(to: 0.28, duration: 0.55),
+            SKAction.fadeAlpha(to: 0.17, duration: 0.55),
         ])))
 
         // Theme dressing.
