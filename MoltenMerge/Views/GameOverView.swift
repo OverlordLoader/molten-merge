@@ -220,7 +220,7 @@ struct GameOverView: View {
                 // is disabled (it is already selected); a locked mode's
                 // chip is disabled with its threshold. Every enabled chip
                 // starts a run in that mode immediately.
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     ForEach(GameMode.allCases) { mode in
                         let unlocked = mode.isUnlocked(bestClassicScore: viewModel.best)
                         let isCurrent = viewModel.mode == mode
@@ -233,16 +233,16 @@ struct GameOverView: View {
                                 Image(systemName: unlocked ? mode.systemImage : "lock.fill")
                                 Text(mode.name)
                                     // The three chips + spacing are wider
-                                    // than the overlay at subheadline size,
-                                    // so the names wrapped mid-word
-                                    // ("Cla/ssic", "Res/cue"). Never wrap;
-                                    // shrink slightly instead.
+                                    // than the overlay at subheadline size:
+                                    // the names wrapped mid-word, then
+                                    // truncated ("Clas…"). Footnote + tight
+                                    // padding fits all three names whole.
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
+                                    .minimumScaleFactor(0.85)
                             }
-                            .font(.subheadline.weight(.bold))
+                            .font(.footnote.weight(.bold))
                             .foregroundColor(.white)
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, 8)
                             .padding(.vertical, 10)
                             .background(isCurrent ? Palette.best.swiftUIColor : .white.opacity(0.12))
                             .cornerRadius(10)
@@ -259,7 +259,7 @@ struct GameOverView: View {
                     Haptics.selection()
                     viewModel.showForge = true
                 } label: {
-                    Label("Forge — Rank, Shop, Daily & More", systemImage: "flame.fill")
+                    Label("Forge — Rank, Shop, Daily", systemImage: "flame.fill")
                         .font(.headline)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
