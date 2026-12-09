@@ -96,7 +96,7 @@ final class GameCenterManager: NSObject, ObservableObject {
                 Task { @MainActor [weak self] in self?.isLoadingFriends = false }
                 return
             }
-            leaderboard.loadEntries(for: .friends, timeScope: .week,
+            leaderboard.loadEntries(for: .friendsOnly, timeScope: .week,
                                     range: NSRange(location: 1, length: 25)) { [weak self] _, entries, _, _ in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
