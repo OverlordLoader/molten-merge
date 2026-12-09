@@ -1186,23 +1186,34 @@ enum NativeAcceptance {
                 } else {
                     // Eight cycles of three pairs (max x3 staged — no
                     // heat) + a 1.8s gap after each cycle's 3rd pair.
-                    // The gap is longer than the 1.4s chain window, so
-                    // the chain resets between cycles. The pair x
-                    // positions rotate across cycles so the newborns
-                    // don't stack on their predecessors: droplet slots
-                    // (0.20/0.45/0.70/0.90) are >1 droplet diameter
-                    // apart, orb slots (0.25/0.50/0.75) >1 orb
-                    // diameter, bloom slots (0.30/0.58/0.86) >1 bloom
-                    // diameter. Together with the all-spark pile, a
-                    // spontaneous merge needs two newborns to find
-                    // each other — the low chain stays low.
-                    let sparkX: [CGFloat] = [0.20, 0.45, 0.70, 0.90]
-                    let dropletX: [CGFloat] = [0.25, 0.50, 0.75]
-                    let orbX: [CGFloat] = [0.30, 0.58, 0.86]
+                    // The three pairs in a cycle sit FAR apart and the
+                    // triplets rotate: run 48274107618's low screen hit
+                    // x9 HOT because the old cycles put the pairs 0.05
+                    // apart, so each pair's orbs touched the previous
+                    // pair's newborn of the same tier — three orbs, one
+                    // merge, one leftover — and the leftovers kept
+                    // merging, walking the chain past x5 inside the
+                    // cycle. Far-apart pairs (0.30+ between pair
+                    // positions) merge cleanly, 2 -> 1 with no third
+                    // orb and no leftover, and each tier's newborn
+                    // slots are >1 diameter apart across the first
+                    // three cycles, so no newborn lands on its
+                    // predecessor (the bloom slot repeats at cycle 3,
+                    // one safe stacking merge to x4; the full repeat
+                    // only comes at cycle 4, past the usual capture).
+                    // The all-spark pile still guarantees the pile
+                    // itself contributes no merge. The gap is longer
+                    // than the 1.4s chain window, so the chain resets
+                    // between cycles.
+                    let triplets: [(CGFloat, CGFloat, CGFloat)] = [
+                        (0.15, 0.45, 0.85), (0.35, 0.70, 0.25),
+                        (0.80, 0.20, 0.55), (0.55, 0.90, 0.25),
+                    ]
                     for c in 0..<8 {
-                        pairs.append((.spark, sparkX[c % sparkX.count], 0.7))
-                        pairs.append((.droplet, dropletX[c % dropletX.count], 0.7))
-                        pairs.append((.orb, orbX[c % orbX.count], 1.8))
+                        let t = triplets[c % triplets.count]
+                        pairs.append((.spark, t.0, 0.7))
+                        pairs.append((.droplet, t.1, 0.7))
+                        pairs.append((.orb, t.2, 1.8))
                     }
                 }
                 try? await Task.sleep(for: .seconds(hot ? 1.2 : 1.9))

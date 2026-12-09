@@ -111,6 +111,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     // Layout (computed in didMove from the scene size).
     private var world = SKNode()      // blobs, bursts, popups — cleared on reset
+    /// The currently visible chain popup, if any. Chain popups spawn
+    /// every merge (~0.7s apart) but live ~1.15s, so three of them
+    /// (x8/x9/x10) stacked and overlapped in one frame in run
+    /// 48274107618. Only the latest chain multiplier is news — the
+    /// previous one is retired when the next lands (see addScore).
+    private var lastChainPopup: SKLabelNode?
     private var statics = SKNode()    // jar walls/floor — survive reset
     private var jarLeft: CGFloat = 0
     private var jarRight: CGFloat = 0
@@ -585,7 +591,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             forgeFired = true
             forgeHeat = 1.0
             refreshForgePresentation()
-            let firedLabel = GlassRenderer.popupLabel(text: "FORGE FIRED · ×2", color: .white, fontSize: 40)
+            // 32pt, not 40: at 40 the text is ~341pt wide, nearly the
+            // whole 402pt scene — even centred (clamped) it sat flush
+            // against both edges and read as cut in run 48274107618
+            // ("ORGE FIRED"). At 32pt it fits with real margin.
+            let firedLabel = GlassRenderer.popupLabel(text: "FORGE FIRED · ×2", color: .white, fontSize: 32)
             firedLabel.position = CGPoint(x: mid.x, y: mid.y + 44)
             world.addChild(firedLabel)
             clampPopupX(firedLabel)
@@ -662,6 +672,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         popup.position = point
         world.addChild(popup)
         clampPopupX(popup)
+        // EXCEED 2: only one chain popup is ever news. A new chain
+        // label retires the previous one, so x8/x9/x10 never stack.
+        // Event labels (SUPERNOVA!, PRISM!, FORGE FIRED) are not chain
+        // labels and still show alongside the current one.
+        if let label, label.hasPrefix("CHAIN") || label.hasPrefix("MERGE") {
+            lastChainPopup?.removeFromParent()
+            lastChainPopup = popup
+        }
     }
 
     /// Keeps a popup label fully on screen: a long label centred on a
@@ -887,6 +905,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         world.removeAllActions()
         world.position = .zero
         world.removeAllChildren()
+        lastChainPopup = nil
         childNode(withName: "jar")?.removeAllActions()
         childNode(withName: "jar")?.position = .zero
         lastUpdate = 0
@@ -1244,16 +1263,50 @@ extension MergeScene {
         // wall stays on screen — the "CHAIN x12 · HOT" label ran off
         // the edge in the first screenshots that caught a live chain
         // (cut at the left edge in one shot, the right in the other).
-        // Both edges, same label, straight through addScore. Measured
-        // at the pop-in's largest scale (1.15x): the first version of
-        // the clamp measured at the 0.6 creation scale and the label
-        // still grew off the edge mid-pop in run 48269803754.
+        // Measured at the pop-in's largest scale (1.15x): the first
+        // version of the clamp measured at the 0.6 creation scale and
+        // the label still grew off the edge mid-pop in run 48269803754.
+        // Each edge is measured separately: addScore retires the
+        // previous chain popup, so only the latest one is in the world.
         scene.addScore(100, at: CGPoint(x: 10, y: 300), label: "CHAIN x12 · HOT")
+        let leftPopup = scene.world.children.compactMap { $0 as? SKLabelNode }.last
+        leftPopup?.setScale(1.15)
+        let leftOK = leftPopup != nil
+            && leftPopup!.frame.minX >= 0 && leftPopup!.frame.maxX <= scene.size.width
         scene.addScore(100, at: CGPoint(x: scene.size.width - 10, y: 400), label: "CHAIN x12 · HOT")
-        let edgePopups = scene.world.children.compactMap { $0 as? SKLabelNode }.suffix(2)
-        for popup in edgePopups { popup.setScale(1.15) }
-        checks["score_popup_stays_on_screen"] = edgePopups.count == 2
-            && edgePopups.allSatisfy { $0.frame.minX >= 0 && $0.frame.maxX <= scene.size.width }
+        let rightPopup = scene.world.children.compactMap { $0 as? SKLabelNode }.last
+        rightPopup?.setScale(1.15)
+        let rightOK = rightPopup != nil
+            && rightPopup!.frame.minX >= 0 && rightPopup!.frame.maxX <= scene.size.width
+        checks["score_popup_stays_on_screen"] = leftOK && rightOK
+        // EXCEED 1/2: the Supernova banner (FORGE FIRED · x2 +
+        // SUPERNOVA!) stays on screen too. In run 48274107618 the
+        // FORGE FIRED label ran off the left edge even though the
+        // chain popup was clamped: at 40pt it is nearly as wide as
+        // the scene, so even centred it had no margin. It is 32pt
+        // now. Driven through a real prism merge at the jar's left
+        // edge, measured at the 1.15 pop scale.
+        scene.reset()
+        let prismA = BlobNode(tier: .prism, theme: .classic)
+        let prismB = BlobNode(tier: .prism, theme: .classic)
+        prismA.position = CGPoint(x: 30, y: 300)
+        prismB.position = CGPoint(x: 60, y: 300)
+        scene.world.addChild(prismA)
+        scene.world.addChild(prismB)
+        scene.mergeIfEligible(prismA, prismB) // Supernova: both labels added
+        let bannerLabels = scene.world.children.compactMap { $0 as? SKLabelNode }
+        for banner in bannerLabels { banner.setScale(1.15) }
+        checks["supernova_banner_stays_on_screen"] = bannerLabels.count == 2
+            && bannerLabels.allSatisfy { $0.frame.minX >= 0 && $0.frame.maxX <= scene.size.width }
+        // EXCEED 2: only one chain popup is ever visible — a new chain
+        // label retires the previous one, so x8/x9/x10 never stack
+        // (they did in run 48274107618). Two chain popups in a row
+        // leave exactly one in the world.
+        scene.reset()
+        scene.addScore(100, at: CGPoint(x: 200, y: 300), label: "CHAIN x8 · HOT")
+        scene.addScore(100, at: CGPoint(x: 200, y: 300), label: "CHAIN x9 · HOT")
+        checks["chain_popup_replaces_previous"] =
+            scene.world.children.compactMap { $0 as? SKLabelNode }.count == 1
         scene.reduceMotion = true
         scene.shake(intensity: 9)
         checks["reduced_motion_no_shake"] = scene.childNode(withName: "jar")?.action(forKey: "shake") == nil
