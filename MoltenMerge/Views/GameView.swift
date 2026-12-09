@@ -54,9 +54,11 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// Seed for the current daily run (0 when not a daily run).
     var dailySeed: UInt64 = 0
     /// This week's banked totals (merges / Supernovas / Prisms).
-    var weeklyTotals: WeeklyTotals
+    /// Defaulted here so init may call self methods (e.g. persistQuests)
+    /// before the saved totals are loaded below.
+    var weeklyTotals: WeeklyTotals = WeeklyTotals(weekKey: WeeklyEvent.weekKey(for: Date()))
     /// This week's event-quest completions and set-reward state.
-    private var eventCompletion: EventCompletionState
+    private var eventCompletion: EventCompletionState = EventCompletionState(weekKey: WeeklyEvent.weekKey(for: Date()))
     /// Weekly event sets completed, lifetime.
     @Published var eventSetsCompleted = 0
     /// Achievements unlocked, by achievement id.
