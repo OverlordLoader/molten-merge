@@ -144,7 +144,7 @@ def main():
         # launch races that: forge.png came out an empty dark frame and
         # gameover.png caught the live game without the overlay. So wait
         # until the report file is actually rewritten for this launch, then
-        # give the sheet/overlay 2s to present before screenshotting.
+        # give the sheet/overlay 4s to present before screenshotting.
         for screen in ("settings", "forge", "gameover"):
             terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
@@ -159,8 +159,17 @@ def main():
                 time.sleep(0.5)
             else:
                 raise RuntimeError(f"Acceptance report not rewritten for --show-{screen}")
-            time.sleep(2)
+            time.sleep(4)
             run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / f"{screen}.png"))
+            # The forge/gameover captures in the first green run were
+            # defective (forge: flat grey, no sheet; gameover: home
+            # screen, app gone) while the reports passed — so prove the
+            # app is still alive at screenshot time, and say so in the
+            # log. A dead app here means the overlay/sheet killed it.
+            alive = bundle in run("xcrun", "simctl", "spawn", device_id, "launchctl", "list")
+            print(f"[smoke] after --show-{screen}: app alive={alive}", flush=True)
+            if not alive:
+                raise RuntimeError(f"Application died before --show-{screen} screenshot")
         proof.update(status="native_regressions_passed", bundle_id=bundle,
                      simulator=device["name"], process_alive_after_relaunch=True)
         (OUTPUT / "INSTALL.txt").write_text(
@@ -173,6 +182,17 @@ def main():
         raise
     finally:
         (OUTPUT / "evidence.json").write_text(json.dumps(proof, indent=2), encoding="utf-8")
+        # Crash evidence: if the app died mid-run (the first green run's
+        # gameover.png caught the home screen), the .ips report on the
+        # runner host is the only ground truth. Best effort; a missing
+        # report does not prove the app survived.
+        try:
+            reports = Path.home() / "Library" / "Logs" / "DiagnosticReports"
+            for ips in sorted(reports.glob("MoltenMerge*.ips")):
+                (OUTPUT / ips.name).write_bytes(ips.read_bytes())
+                print(f"[smoke] saved crash report {ips.name}", flush=True)
+        except Exception as error:
+            print(f"[smoke] crash-report copy skipped: {error}", flush=True)
         if device_id:
             subprocess.run(["xcrun", "simctl", "shutdown", device_id], check=False, capture_output=True)
             subprocess.run(["xcrun", "simctl", "delete", device_id], check=False, capture_output=True)
