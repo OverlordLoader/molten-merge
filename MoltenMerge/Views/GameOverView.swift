@@ -232,10 +232,17 @@ struct GameOverView: View {
                             HStack(spacing: 4) {
                                 Image(systemName: unlocked ? mode.systemImage : "lock.fill")
                                 Text(mode.name)
+                                    // The three chips + spacing are wider
+                                    // than the overlay at subheadline size,
+                                    // so the names wrapped mid-word
+                                    // ("Cla/ssic", "Res/cue"). Never wrap;
+                                    // shrink slightly instead.
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
                             }
                             .font(.subheadline.weight(.bold))
                             .foregroundColor(.white)
-                            .padding(.horizontal, 12)
+                            .padding(.horizontal, 10)
                             .padding(.vertical, 10)
                             .background(isCurrent ? Palette.best.swiftUIColor : .white.opacity(0.12))
                             .cornerRadius(10)
@@ -254,6 +261,8 @@ struct GameOverView: View {
                 } label: {
                     Label("Forge — Rank, Shop, Daily & More", systemImage: "flame.fill")
                         .font(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding()
