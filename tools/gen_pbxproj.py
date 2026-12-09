@@ -51,6 +51,9 @@ SWIFT_SOURCES = [
     "Game/Cosmetics.swift",
     "Game/GameCenter.swift",
     "Views/RetentionViews.swift",
+    # Retention layer (Package D): appended at the end so existing object
+    # IDs stay stable and the generated diff is additions-only.
+    "Game/GameModes.swift",
 ]
 RESOURCE_FILES = [
     ("Assets.xcassets", "wrapper.assetcatalog"),

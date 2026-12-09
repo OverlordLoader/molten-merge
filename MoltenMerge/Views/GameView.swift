@@ -53,6 +53,27 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     @Published var isDailyRun = false
     /// Seed for the current daily run (0 when not a daily run).
     var dailySeed: UInt64 = 0
+    // MARK: - Package D state (MATCH 18: Rush + Rescue)
+    /// The mode this run is playing. Persists across relaunch.
+    @Published var mode: GameMode = .classic
+    /// Best Rush score ever (0 = no Rush run yet). Separate from the
+    /// Classic best: a 120-second score attack is not an endless run.
+    @Published var bestRushScore = 0
+    /// Best Rescue clear time in seconds (0 = never cleared). Lower wins.
+    @Published var bestRescueTime: TimeInterval = 0
+    /// Rush countdown: seconds left, reported by the scene once per second.
+    @Published var rushTimeRemaining: TimeInterval = GameMode.rushDuration
+    /// This Rescue run's clear time, when it was won (nil on a loss).
+    @Published var lastRescueTime: TimeInterval?
+    /// True when this run set a new Rush best / Rescue best time.
+    @Published var isNewBestRush = false
+    @Published var isNewBestRescue = false
+    /// True when this run ended as a Rescue WIN (pile cleared), not an
+    /// overflow. The game-over screen says so.
+    @Published var rescueWinThisRun = false
+    /// When the current Rescue run started (nil outside Rescue). The win
+    /// time is measured from here; tests override it for exact times.
+    var rescueRunStartDate: Date?
     /// This week's banked totals (merges / Supernovas / Prisms).
     /// Defaulted here so init may call self methods (e.g. persistQuests)
     /// before the saved totals are loaded below.
@@ -184,6 +205,14 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         }
         dailyStreak = defaults.integer(forKey: MergeGame.dailyStreakKey)
         dailyLastPlayedKey = defaults.string(forKey: MergeGame.dailyLastPlayedKey)
+        // Package D: selected mode + per-mode records. A missing mode key
+        // (saves from before this package) means Classic, as before.
+        if let savedMode = defaults.string(forKey: MergeGame.modeKey),
+           let parsed = GameMode(rawValue: savedMode) {
+            mode = parsed
+        }
+        bestRushScore = defaults.integer(forKey: MergeGame.bestRushScoreKey)
+        bestRescueTime = defaults.double(forKey: MergeGame.bestRescueTimeKey)
         if let data = defaults.data(forKey: MergeGame.achievementsKey),
            let saved = try? JSONDecoder().decode([String].self, from: data) {
             unlockedAchievements = Set(saved)
@@ -266,7 +295,11 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             scene.restore(saved)
             isNewBest = saved.isNewBest
             pendingSnapshot = nil
+        } else if mode == .rescue {
+            // A fresh Rescue launch (no run to restore) starts packed.
+            scene.dealRescuePile()
         }
+        scene.setRushDuration(mode == .rush ? GameMode.rushDuration : nil)
         scene.gameDelegate = self
         updateSuspension()
         return scene
@@ -389,6 +422,14 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         }
     }
 
+    // MARK: - Package D persistence
+
+    private func persistModes() {
+        defaults.set(mode.rawValue, forKey: MergeGame.modeKey)
+        defaults.set(bestRushScore, forKey: MergeGame.bestRushScoreKey)
+        defaults.set(bestRescueTime, forKey: MergeGame.bestRescueTimeKey)
+    }
+
     // MARK: - MATCH 11: Restore the Forge
 
     /// Buys a Forge piece with Embers. Returns false when the rank isn't
@@ -475,6 +516,8 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     func startDailyChallenge() {
         isDailyRun = true
         dailySeed = DailyChallenge.seed(for: Date())
+        mode = .classic
+        persistModes()
         showForge = false
         restart()
     }
@@ -483,8 +526,29 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     func startClassicRun() {
         isDailyRun = false
         dailySeed = 0
+        mode = .classic
+        persistModes()
         showForge = false
         restart()
+    }
+
+    // MARK: - MATCH 18: Rush + Rescue
+
+    /// Switches to a mode and starts a run in it. Returns false when the
+    /// mode is still locked (Classic best below the threshold) — the run
+    /// keeps playing in the current mode. A mode switch always leaves the
+    /// Daily Challenge: the daily's seeded run is a Classic run, and Rush
+    /// / Rescue scores never count toward it.
+    @discardableResult
+    func startMode(_ newMode: GameMode) -> Bool {
+        guard newMode.isUnlocked(bestClassicScore: best) else { return false }
+        mode = newMode
+        persistModes()
+        isDailyRun = false
+        dailySeed = 0
+        showForge = false
+        restart()
+        return true
     }
 
     /// Records a finished daily run: best score for the day, streak update,
@@ -590,7 +654,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             bombEarnedEver: toolsEarnedEver.contains(JarTool.bomb.rawValue),
             shopPurchases: shopPurchaseCount,
             forgePiecesOwned: forgePiecesOwned.count,
-            eventSetsCompleted: eventSetsCompleted)
+            eventSetsCompleted: eventSetsCompleted,
+            bestRushScore: bestRushScore,
+            bestRescueTime: bestRescueTime)
     }
 
     /// Unlocks newly satisfied achievements, paying Embers + XP once each.
@@ -624,7 +690,11 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     }
 
     /// Uses an earned, unused tool. Returns false when nothing is
-    /// available, the run is over, or a sheet is open.
+    /// available, the run is over, or a sheet is open. Tools work the same
+    /// in every mode — earned only by play in that run, max one of each,
+    /// never bought, never touching the score multiplier — and a Bomb that
+    /// clears the last Rescue orb can win the run (a merge is not the only
+    /// way the pile shrinks).
     @discardableResult
     func useTool(_ tool: JarTool) -> Bool {
         guard earnedTools.contains(tool), !usedTools.contains(tool),
@@ -636,18 +706,56 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         case .bomb: scene.bombLargestOrb()
         }
         usedTools.insert(tool)
+        checkRescueWin()
         return true
+    }
+
+    /// Rescue win check: the pile is at or under the win line. Runs after
+    /// every merge and every tool use in Rescue. Deliberately NOT run
+    /// after a rewarded Continue: clearing the top rows is a rescue from
+    /// overflow, not a merge-clear, and must not itself win the run.
+    private func checkRescueWin() {
+        guard mode == .rescue, !isGameOver, let scene,
+              RescueRules.isWin(blobCount: scene.blobCount()) else { return }
+        rescueWin()
+    }
+
+    /// Records a Rescue win: the clear time (rounded to tenths) and the
+    /// best time when it improves, then ends the run as a win. The run
+    /// still settles normally (Embers + XP + quests) via mergeSceneDidEnd.
+    private func rescueWin() {
+        let elapsed = rescueRunStartDate.map { Date().timeIntervalSince($0) } ?? 0
+        let rounded = (elapsed * 10).rounded() / 10
+        lastRescueTime = rounded
+        rescueWinThisRun = true
+        if bestRescueTime == 0 || rounded < bestRescueTime {
+            bestRescueTime = rounded
+            isNewBestRescue = true
+            persistModes()
+        }
+        scene?.completeRescueWin()
     }
 
     // MARK: - MATCH 14 + 16: leaderboard + shareable results
 
     /// Shareable run result. A daily run shares the daily card (score,
     /// streak, best) instead; neither card ever includes the daily seed.
+    /// Rush shares its 120-second score and best; Rescue shares its clear
+    /// time and best (or the score when the jar overflowed instead).
     var runShareText: String {
         if isDailyRun {
             return "Molten Merge Daily \(DailyChallenge.todayKey()): \(score) pts · \(dailyStreak)-day streak · Best \(best) · Forge Rank \(forgeRank) \(ForgeRank.title(for: forgeRank))"
         }
-        return "Molten Merge — I scored \(score) (Best \(best)) · Forge Rank \(forgeRank) \(ForgeRank.title(for: forgeRank)) · Can you beat it?"
+        switch mode {
+        case .rush:
+            return "Molten Merge Rush — I scored \(score) in 120 seconds (Best Rush \(bestRushScore)) · Forge Rank \(forgeRank) \(ForgeRank.title(for: forgeRank)) · Can you beat it?"
+        case .rescue where rescueWinThisRun:
+            return "Molten Merge Rescue — I cleared the jar in \(formatRescueTime(lastRescueTime ?? 0)) (Best \(formatRescueTime(bestRescueTime))) · Forge Rank \(forgeRank) \(ForgeRank.title(for: forgeRank)) · Can you beat it?"
+        case .rescue:
+            return "Molten Merge Rescue — I scored \(score) before the jar overflowed · Forge Rank \(forgeRank) \(ForgeRank.title(for: forgeRank)) · Can you clear it?"
+        case .classic:
+            return "Molten Merge — I scored \(score) (Best \(best)) · Forge Rank \(forgeRank) \(ForgeRank.title(for: forgeRank)) · Can you beat it?"
+        }
     }
 
     /// Shareable daily card: today's best, streak, best score, rank.
@@ -725,8 +833,22 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         maxChainEver = max(maxChainEver, runMaxChain)
         defaults.set(maxChainEver, forKey: MergeGame.maxChainEverKey)
         persistWeeklyTotals()
+        // Package D settlement rule: Rush / Rescue settle EXACTLY like
+        // Classic — same run-score Embers (score/100, min 5) + Forge XP +
+        // quest progress — EXCEPT the Daily Challenge stays Classic-only
+        // (a Rush/Rescue run is never a daily run, so recordDailyResult
+        // above never fires for it) and the per-mode record is kept
+        // separate: a Rush score is a Rush best, never the Classic best.
+        // The Rush best is recorded before achievements so Rush 5K can
+        // unlock on the run that earned it. (A Rescue best time is
+        // recorded at the win itself, not here — a loss has no time.)
+        if mode == .rush, score > bestRushScore {
+            bestRushScore = score
+            isNewBestRush = true
+            persistModes()
+        }
         checkAchievements()
-        if score > 0, score >= best {
+        if mode == .classic, score > 0, score >= best {
             GameCenterManager.shared.reportBestScore(score)
         }
 
@@ -759,6 +881,14 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         usedTools = []
         rankUpThisRun = nil
         rankAtRunStart = forgeRank
+        // Package D: a fresh run resets the mode clock and win state. The
+        // selected mode itself survives restart (and relaunch).
+        rushTimeRemaining = GameMode.rushDuration
+        lastRescueTime = nil
+        isNewBestRush = false
+        isNewBestRescue = false
+        rescueWinThisRun = false
+        rescueRunStartDate = mode == .rescue ? Date() : nil
         defaults.set(0, forKey: MergeGame.settledScoreKey)
         // Single-run quest progress resets with the run; lifetime
         // quest progress carries across runs.
@@ -771,7 +901,12 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         Haptics.selection()
         // A daily run re-deals the same seeded sequence after a restart.
         scene?.setDailySeed(isDailyRun ? dailySeed : nil)
+        // Package D: the mode configures the scene before reset — a Rush
+        // run gets a full 120s clock, a Rescue run gets a fresh deal after
+        // reset (reset clears the pile; the deal is the run).
+        scene?.setRushDuration(mode == .rush ? GameMode.rushDuration : nil)
         scene?.reset()
+        if mode == .rescue { scene?.dealRescuePile() }
         updateSuspension()
         saveRun()
     }
@@ -790,7 +925,14 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     func mergeScene(_ scene: MergeScene, didChangeScore score: Int) {
         if self.score != score { self.score = score }
-        if score > best {
+        // The Classic best is Classic-only: a Rush score (120s) or a
+        // Rescue score (a clearing run) must never overwrite it, and the
+        // Game Center board reports Classic best. (Daily runs are Classic
+        // runs, so they still count.) Rush keeps its own best, recorded
+        // at settle; Rescue keeps a best time, recorded at the win.
+        // Score milestones below stay active in every mode: a 10k Rush
+        // run is a genuine one-run score feat.
+        if mode == .classic, score > best {
             best = score
             isNewBest = true
             defaults.set(best, forKey: MergeGame.bestScoreKey)
@@ -811,6 +953,11 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     func mergeScene(_ scene: MergeScene, didChangeCombo combo: Int) {
         if self.combo != combo { self.combo = combo }
         runMaxChain = max(runMaxChain, combo)
+    }
+
+    /// Rush countdown, once per second from the scene. The HUD reads this.
+    func mergeScene(_ scene: MergeScene, didChangeRushTimeRemaining remaining: TimeInterval) {
+        if rushTimeRemaining != remaining { rushTimeRemaining = remaining }
     }
 
     /// One merge happened: counts it for quests, pays Forge Rank XP, and
@@ -845,6 +992,8 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         persistLifetimeQuestStats()
         persistWeeklyTotals()
         checkAchievements()
+        // A merge in Rescue can clear the pile to the win line.
+        checkRescueWin()
     }
 
     func mergeScene(_ scene: MergeScene, didReachMilestone milestone: ScoreMilestone) {
@@ -1054,6 +1203,22 @@ private struct HUDView: View {
                 // A daily run is seeded: same drops for everyone today.
                 if viewModel.isDailyRun {
                     Text("DAILY CHALLENGE")
+                        .font(.caption2.weight(.black))
+                        .foregroundColor(Palette.best.swiftUIColor)
+                }
+                // Rush countdown: the whole mode is a race against it.
+                // Rescue label: the run's job is clearing the packed jar.
+                // Status only — never a task list — so it belongs in the HUD.
+                if viewModel.mode == .rush {
+                    let remaining = viewModel.rushTimeRemaining
+                    HStack(spacing: 4) {
+                        Image(systemName: "timer")
+                        Text("\(Int(remaining) / 60):\(String(format: "%02d", Int(remaining) % 60))")
+                    }
+                    .font(.title3.weight(.black))
+                    .foregroundColor(remaining <= 30 ? Palette.danger.swiftUIColor : .white)
+                } else if viewModel.mode == .rescue {
+                    Text("RESCUE · CLEAR THE JAR")
                         .font(.caption2.weight(.black))
                         .foregroundColor(Palette.best.swiftUIColor)
                 }

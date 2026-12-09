@@ -15,6 +15,7 @@ struct ForgeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    modesSection
                     rankSection
                     embersSection
                     restorationSection
@@ -34,6 +35,84 @@ struct ForgeView: View {
                     Button("Done") { dismiss() }
                 }
             }
+        }
+    }
+
+    /// Mode select (MATCH 18): pick a run between runs, never inside one.
+    /// Locked modes show their unlock threshold and current progress; there
+    /// is no Play button on a locked mode, and every button here works —
+    /// Play starts a run in that mode and closes the sheet.
+    private var modesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("GAME MODES")
+                .font(.caption2.weight(.semibold))
+                .foregroundColor(.white.opacity(0.55))
+            ForEach(GameMode.allCases) { mode in
+                let unlocked = mode.isUnlocked(bestClassicScore: viewModel.best)
+                let isCurrent = viewModel.mode == mode
+                HStack(spacing: 10) {
+                    Image(systemName: unlocked ? mode.systemImage : "lock.fill")
+                        .foregroundColor(isCurrent ? Palette.best.swiftUIColor : .white.opacity(0.6))
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(mode.name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(.white)
+                            if isCurrent {
+                                Text("PLAYING")
+                                    .font(.caption2.weight(.black))
+                                    .foregroundColor(Palette.best.swiftUIColor)
+                            }
+                        }
+                        Text(mode.blurb)
+                            .font(.caption)
+                            .foregroundColor(.white.opacity(0.6))
+                        Text(modeBestLine(mode))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundColor(.white.opacity(0.55))
+                        if !unlocked {
+                            Text(mode.lockText(bestClassicScore: viewModel.best))
+                                .font(.caption2.weight(.bold))
+                                .foregroundColor(Palette.score.swiftUIColor)
+                        }
+                    }
+                    Spacer()
+                    if unlocked, !isCurrent {
+                        Button {
+                            SoundManager.shared.play(.click)
+                            Haptics.selection()
+                            _ = viewModel.startMode(mode)
+                        } label: {
+                            Text("Play")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(Palette.score.swiftUIColor)
+                                .cornerRadius(10)
+                        }
+                    }
+                }
+                .padding(12)
+                .background(Color(white: 0.08))
+                .cornerRadius(12)
+            }
+            Text("Modes unlock by playing Classic — never by purchase. Rush and Rescue settle exactly like Classic, and their scores never count toward the Daily Challenge.")
+                .font(.caption)
+                .foregroundColor(.white.opacity(0.6))
+        }
+    }
+
+    private func modeBestLine(_ mode: GameMode) -> String {
+        switch mode {
+        case .classic:
+            return "Best \(viewModel.best)"
+        case .rush:
+            return viewModel.bestRushScore > 0 ? "Best Rush \(viewModel.bestRushScore)" : "No Rush run yet"
+        case .rescue:
+            return viewModel.bestRescueTime > 0
+                ? "Best clear \(formatRescueTime(viewModel.bestRescueTime))"
+                : "Not cleared yet"
         }
     }
 

@@ -230,8 +230,13 @@ struct QuestDefinition: Identifiable, Equatable {
         all.first { $0.id == id }
     }
 
-    /// The three quests a new player starts with (the spec's examples).
-    static let initialIDs = ["merge-5-flames", "prism-3-in-run", "score-10000-in-run"]
+    /// The three quests a new player starts with. MATCH 19 audit
+    /// (Package D): "Reach Prism 3 times in one run" was the hardest
+    /// starter — three full tier ladders in a single run is an expert
+    /// run, not a first-session goal. It stays in the pool as a later
+    /// roll; the starter is now one Prism in a run, the natural
+    /// first-Prism goal, completable in one or two normal runs.
+    static let initialIDs = ["merge-5-flames", "prism-1-in-run", "score-10000-in-run"]
 
     static let all: [QuestDefinition] = [
         QuestDefinition(id: "merge-5-flames", title: "Merge 5 Flames",
@@ -258,9 +263,15 @@ struct QuestDefinition: Identifiable, Equatable {
         QuestDefinition(id: "score-5000-in-run", title: "Score 5,000 in one run",
                         detail: "Score 5,000 points before the jar overflows.",
                         kind: .scoreInRun(target: 5_000), emberReward: 50, xpReward: 50),
-        QuestDefinition(id: "score-25000-in-run", title: "Score 25,000 in one run",
-                        detail: "Score 25,000 points before the jar overflows.",
-                        kind: .scoreInRun(target: 25_000), emberReward: 100, xpReward: 100),
+        // MATCH 19 audit (Package D): this was "Score 25,000 in one run".
+        // 25,000 is the second-highest score milestone — an expert run of
+        // 10+ careful minutes near overflow, not a quest completable in
+        // one or two normal runs. 15,000 sits between the 10k starter and
+        // the 25k milestone and completes in one good ~5-minute run. The
+        // 25k target lives on as a milestone, not as a routine quest.
+        QuestDefinition(id: "score-15000-in-run", title: "Score 15,000 in one run",
+                        detail: "Score 15,000 points before the jar overflows.",
+                        kind: .scoreInRun(target: 15_000), emberReward: 100, xpReward: 100),
         QuestDefinition(id: "supernova-1-in-run", title: "Trigger a Supernova",
                         detail: "Merge two Prisms in a single run.",
                         kind: .supernovasInRun(count: 1), emberReward: 100, xpReward: 100),

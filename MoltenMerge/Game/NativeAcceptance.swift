@@ -522,6 +522,239 @@ enum NativeAcceptance {
                 && shareVM.dailyStreak == 1
                 && !shareVM.dailyShareText.contains(String(shareVM.dailySeed))
                 && shareVM.runShareText.contains("Daily")
+            // Package D (MATCH 18-19): Rush + Rescue modes, unlocks,
+            // settlement, and the short-session audit. Fresh suites keep
+            // every number independent of the blocks above.
+            // Unlock thresholds, grounded in the milestone ladder: Rush at
+            // a 1,000 Classic best (the 1k quest target), Rescue at 10,000
+            // (the first named score milestone). Classic is always open.
+            checks["modes_unlock_thresholds"] = GameMode.classic.isUnlocked(bestClassicScore: 0)
+                && !GameMode.rush.isUnlocked(bestClassicScore: 999)
+                && GameMode.rush.isUnlocked(bestClassicScore: 1_000)
+                && !GameMode.rescue.isUnlocked(bestClassicScore: 9_999)
+                && GameMode.rescue.isUnlocked(bestClassicScore: 10_000)
+                && GameMode.rush.unlockBestScore == 1_000
+                && GameMode.rescue.unlockBestScore == 10_000
+            let lockedSuite = "moltenmerge.acceptance.retention.modes.locked.\(UUID().uuidString)"
+            let lockedDefaults = UserDefaults(suiteName: lockedSuite)!
+            defer { lockedDefaults.removePersistentDomain(forName: lockedSuite) }
+            let lockedVM = GameViewModel(defaults: lockedDefaults)
+            _ = lockedVM.scene(for: CGSize(width: 393, height: 759))
+            checks["modes_start_locked_fails"] = lockedVM.startMode(.rush) == false
+                && lockedVM.startMode(.rescue) == false
+                && lockedVM.mode == .classic && !lockedVM.isGameOver && lockedVM.score == 0
+            // A 12,000 Classic best unlocks both modes. (The 12k score
+            // also pays the 10k milestone: Embers 10 + 25 = 35. That
+            // number is not asserted here — the Rush block below derives
+            // its own totals from it.)
+            let modeSuite = "moltenmerge.acceptance.retention.modes.\(UUID().uuidString)"
+            let modeDefaults = UserDefaults(suiteName: modeSuite)!
+            defer { modeDefaults.removePersistentDomain(forName: modeSuite) }
+            let modeVM = GameViewModel(defaults: modeDefaults)
+            let modeScene = modeVM.scene(for: CGSize(width: 393, height: 759))
+            modeVM.mergeScene(modeScene, didChangeScore: 12_000)
+            checks["modes_start_unlocked_switches"] = modeVM.startMode(.rush) == true
+                && modeVM.mode == .rush && !modeVM.isDailyRun
+                && modeVM.rushTimeRemaining == GameMode.rushDuration
+                && modeVM.startMode(.rescue) == true
+                && modeVM.mode == .rescue
+                && modeScene.blobCount() == RescueDeal.orbs.count
+            // Rush timer expiry: the clock, not the jar, ends the run, and
+            // the score is kept. Driven directly on the scene (the same
+            // tick update() calls every frame). The mode switch above
+            // already restarted into Rescue, so switch back to Rush first.
+            _ = modeVM.startMode(.rush)
+            modeScene.restore(RunSnapshot(score: 2500, current: .orb, next: .bloom,
+                gameOver: false, continueUsed: true, isNewBest: true,
+                blobs: [.init(tier: .prism, x: 0.23, y: 0.12, vx: 0, vy: 0),
+                        .init(tier: .star, x: 0.72, y: 0.11, vx: 0, vy: 0),
+                        .init(tier: .bloom, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
+            modeScene.tickRushTimer(dt: 60)
+            let rushMidRun = modeVM.rushTimeRemaining == 60 && !modeVM.isGameOver
+            modeScene.tickRushTimer(dt: 61)
+            // Settle, score 2,500: +25 Embers / +25 XP on top of the 10
+            // Spark discovery + 25 for the 10k milestone reached above.
+            // Embers 10 + 25 + 25 = 60, Forge XP 10 + 25 + 25 = 60. The
+            // Rush score is a Rush best (2,500), never the Classic best
+            // (12,000), and the clock reads 0 at expiry.
+            checks["rush_timer_expiry_ends_run_keeps_score"] = rushMidRun
+                && modeVM.isGameOver && modeVM.score == 2500 && modeVM.best == 12_000
+                && modeVM.bestRushScore == 2500 && modeVM.isNewBestRush
+                && modeVM.embers == 60 && modeVM.forgeXP == 60
+                && modeVM.rushTimeRemaining == 0
+            // A Rush run never touches the Daily Challenge: no result, no
+            // streak, no streak bonus — the daily stays Classic-only.
+            checks["rush_scores_do_not_count_toward_daily"] = modeVM.dailyResults.isEmpty
+                && modeVM.dailyStreak == 0
+            // The Rescue deal: 13 orbs, 64 Spark-equivalents of mass,
+            // every tier Spark...Star present, and — computed from the
+            // deal itself, in points on a 393-wide jar (345pt) with rows
+            // lifted 60/150/240pt above the floor — NO two orbs touch at
+            // spawn (any pair, not just same-tier), every bottom sits
+            // above the floor, and every top sits below the danger line
+            // (floorY 96, dangerY 471 on the 393x759 scene).
+            let deal = RescueDeal.orbs
+            let jarWidth: Double = 345
+            let dangerTop: Double = 471 - 96
+            var dealStable = deal.count == 13 && RescueDeal.totalMass == 64
+                && Set(deal.map(\.tier)).count == 5
+            for i in deal.indices {
+                let a = deal[i]
+                let aTop = a.lift + Double(a.tier.radius)
+                let aBottom = a.lift - Double(a.tier.radius)
+                if aTop >= dangerTop || aBottom <= 0 { dealStable = false }
+                for j in deal.indices where j > i {
+                    let b = deal[j]
+                    let dx = (a.x - b.x) * jarWidth
+                    let dy = a.lift - b.lift
+                    let gap = (dx * dx + dy * dy).squareRoot()
+                    if gap <= Double(a.tier.radius + b.tier.radius) { dealStable = false }
+                }
+            }
+            checks["rescue_deal_is_deterministic_and_stable"] = dealStable
+                && RescueRules.winBlobCount == 1
+            // Rescue win: two orbs left does NOT win; one orb does, and
+            // the clear time + best time are recorded. The win time is
+            // measured from rescueRunStartDate (overridden here to an
+            // exact 42.5s ago, so the recorded time is exact to a tenth).
+            let rescueSuite = "moltenmerge.acceptance.retention.modes.rescue.\(UUID().uuidString)"
+            let rescueDefaults = UserDefaults(suiteName: rescueSuite)!
+            defer { rescueDefaults.removePersistentDomain(forName: rescueSuite) }
+            let rescueVM = GameViewModel(defaults: rescueDefaults)
+            let rescueScene = rescueVM.scene(for: CGSize(width: 393, height: 759))
+            rescueVM.mergeScene(rescueScene, didChangeScore: 12_000)
+            _ = rescueVM.startMode(.rescue)
+            let rescueDealCount = rescueScene.blobCount() == 13
+            rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .spark, x: 0.30, y: 0.10, vx: 0, vy: 0),
+                        .init(tier: .spark, x: 0.70, y: 0.10, vx: 0, vy: 0)]))
+            rescueVM.mergeScene(rescueScene, didMerge: .tier(.droplet))
+            let twoOrbsDoNotWin = !rescueVM.isGameOver && rescueVM.lastRescueTime == nil
+            rescueVM.rescueRunStartDate = Date().addingTimeInterval(-42.5)
+            rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .spark, x: 0.50, y: 0.10, vx: 0, vy: 0)]))
+            rescueVM.mergeScene(rescueScene, didMerge: .tier(.droplet))
+            checks["rescue_win_condition_records_best_time"] = rescueDealCount && twoOrbsDoNotWin
+                && rescueVM.isGameOver && rescueVM.rescueWinThisRun
+                && abs((rescueVM.lastRescueTime ?? -1) - 42.5) < 0.2
+                && abs(rescueVM.bestRescueTime - 42.5) < 0.2
+                && rescueVM.isNewBestRescue
+            // A slower clear (90s) does NOT beat the 42.5s best; a faster
+            // one (30s) does — and the best time + the selected mode both
+            // survive a fresh view model on the same defaults (relaunch).
+            rescueVM.restart()
+            let modeSurvivesRestart = rescueVM.mode == .rescue
+            rescueVM.rescueRunStartDate = Date().addingTimeInterval(-90)
+            rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .spark, x: 0.50, y: 0.10, vx: 0, vy: 0)]))
+            rescueVM.mergeScene(rescueScene, didMerge: .tier(.droplet))
+            let slowerDoesNotBeatBest = rescueVM.isGameOver
+                && abs(rescueVM.bestRescueTime - 42.5) < 0.2
+                && !rescueVM.isNewBestRescue
+                && abs((rescueVM.lastRescueTime ?? -1) - 90) < 0.2
+            rescueVM.restart()
+            rescueVM.rescueRunStartDate = Date().addingTimeInterval(-30)
+            rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .spark, x: 0.50, y: 0.10, vx: 0, vy: 0)]))
+            rescueVM.mergeScene(rescueScene, didMerge: .tier(.droplet))
+            let fasterBeatsBest = abs(rescueVM.bestRescueTime - 30) < 0.2
+                && rescueVM.isNewBestRescue
+            let rescueReloaded = GameViewModel(defaults: rescueDefaults)
+            checks["rescue_best_time_only_improves"] = modeSurvivesRestart
+                && slowerDoesNotBeatBest && fasterBeatsBest
+                && rescueReloaded.mode == .rescue
+                && abs(rescueReloaded.bestRescueTime - 30) < 0.2
+            // Mode persistence across relaunch: Rescue selected, reloaded,
+            // still Rescue; switch to Rush, reloaded, still Rush.
+            let persistSuite = "moltenmerge.acceptance.retention.modes.persist.\(UUID().uuidString)"
+            let persistDefaults = UserDefaults(suiteName: persistSuite)!
+            defer { persistDefaults.removePersistentDomain(forName: persistSuite) }
+            let persistVM = GameViewModel(defaults: persistDefaults)
+            let persistScene = persistVM.scene(for: CGSize(width: 393, height: 759))
+            persistVM.mergeScene(persistScene, didChangeScore: 12_000)
+            _ = persistVM.startMode(.rescue)
+            let rescuePersisted = GameViewModel(defaults: persistDefaults).mode == .rescue
+            let persistReloaded = GameViewModel(defaults: persistDefaults)
+            _ = persistReloaded.startMode(.rush)
+            checks["modes_persist_across_relaunch"] = rescuePersisted
+                && persistReloaded.mode == .rush
+                && GameViewModel(defaults: persistDefaults).mode == .rush
+            // MATCH 19 short-session audit, pinned as data so a later
+            // grind quest fails the suite instead of shipping quietly:
+            // the starters are all completable in one or two normal runs
+            // (5 merges / 1 Prism / 10k), no single-run score target tops
+            // 15,000, no single-run quest needs more than 3 Prisms, 1
+            // Supernova, 20 merges, 10 of one tier, or a x5 chain, and
+            // the Daily Challenge completes on ANY finished run — a score
+            // of 0 still starts the streak, so there is no score bar to
+            // grind against. (Lifetime quests span runs by design and are
+            // exempt from the per-session bar.)
+            let starterIDs = QuestDefinition.initialIDs
+            var poolWithinSession = true
+            for definition in QuestDefinition.all {
+                switch definition.kind {
+                case .scoreInRun(let target): poolWithinSession = poolWithinSession && target <= 15_000
+                case .prismsInRun(let count): poolWithinSession = poolWithinSession && count <= 3
+                case .supernovasInRun(let count): poolWithinSession = poolWithinSession && count <= 1
+                case .mergesInRun(let count): poolWithinSession = poolWithinSession && count <= 20
+                case .mergesOfTierInRun(_, let count): poolWithinSession = poolWithinSession && count <= 10
+                case .maxChainInRun(let chain): poolWithinSession = poolWithinSession && chain <= 5
+                case .mergesOfTierTotal, .prismsTotal: break
+                }
+            }
+            let auditSuite = "moltenmerge.acceptance.retention.modes.audit.\(UUID().uuidString)"
+            let auditDefaults = UserDefaults(suiteName: auditSuite)!
+            defer { auditDefaults.removePersistentDomain(forName: auditSuite) }
+            let auditVM = GameViewModel(defaults: auditDefaults)
+            _ = auditVM.scene(for: CGSize(width: 393, height: 759))
+            auditVM.recordDailyResult(score: 0, on: dec8)
+            checks["short_session_audit_starters_and_pool_caps"] = starterIDs == ["merge-5-flames", "prism-1-in-run", "score-10000-in-run"]
+                && QuestDefinition.byID("score-25000-in-run") == nil
+                && QuestDefinition.byID("score-15000-in-run")?.target == 15_000
+                && poolWithinSession
+                && auditVM.dailyStreak == 1
+            // Jar tools in Rush: unusable before they are earned (never
+            // bought), earned by the same merges as Classic, usable once,
+            // and the use never touches the score.
+            let rushToolSuite = "moltenmerge.acceptance.retention.modes.tools.\(UUID().uuidString)"
+            let rushToolDefaults = UserDefaults(suiteName: rushToolSuite)!
+            defer { rushToolDefaults.removePersistentDomain(forName: rushToolSuite) }
+            let rushToolVM = GameViewModel(defaults: rushToolDefaults)
+            let rushToolScene = rushToolVM.scene(for: CGSize(width: 393, height: 759))
+            rushToolVM.mergeScene(rushToolScene, didChangeScore: 12_000)
+            _ = rushToolVM.startMode(.rush)
+            let toolUnearnedFails = rushToolVM.useTool(.swap) == false
+            rushToolVM.mergeScene(rushToolScene, didMerge: .tier(.bloom))
+            checks["modes_tools_earned_only_by_play"] = toolUnearnedFails
+                && rushToolVM.earnedTools.contains(.swap)
+                && rushToolVM.useTool(.swap) == true
+                && rushToolVM.usedTools == Set([JarTool.swap])
+                && rushToolVM.score == 0
+            // Time-based achievements: no time (0) never unlocks; 150s
+            // clears the 3-minute bar but not 90s; 75s clears both; Rush
+            // 5K needs a 5,000 Rush best. A 75s best pays both Rescue
+            // achievements on the explicit check: Embers 10 + 50 + 100
+            // = 160, same for Forge XP.
+            checks["rescue_rush_achievements_time_based"] = Achievement.byID("rescue-3min")!.isUnlocked(AchievementStats(bestRescueTime: 0)) == false
+                && Achievement.byID("rescue-3min")!.isUnlocked(AchievementStats(bestRescueTime: 150)) == true
+                && Achievement.byID("rescue-90s")!.isUnlocked(AchievementStats(bestRescueTime: 150)) == false
+                && Achievement.byID("rescue-90s")!.isUnlocked(AchievementStats(bestRescueTime: 75)) == true
+                && Achievement.byID("rush-5000")!.isUnlocked(AchievementStats(bestRushScore: 4_999)) == false
+                && Achievement.byID("rush-5000")!.isUnlocked(AchievementStats(bestRushScore: 5_000)) == true
+            let rescueAchieveSuite = "moltenmerge.acceptance.retention.modes.rachieve.\(UUID().uuidString)"
+            let rescueAchieveDefaults = UserDefaults(suiteName: rescueAchieveSuite)!
+            defer { rescueAchieveDefaults.removePersistentDomain(forName: rescueAchieveSuite) }
+            let rescueAchieveVM = GameViewModel(defaults: rescueAchieveDefaults)
+            _ = rescueAchieveVM.scene(for: CGSize(width: 393, height: 759))
+            rescueAchieveVM.bestRescueTime = 75
+            rescueAchieveVM.checkAchievements()
+            checks["rescue_achievements_pay_on_clear"] = rescueAchieveVM.unlockedAchievements.contains("rescue-3min")
+                && rescueAchieveVM.unlockedAchievements.contains("rescue-90s")
+                && rescueAchieveVM.embers == 160 && rescueAchieveVM.forgeXP == 160
             defaults.set(Data("broken".utf8), forKey: "moltenmerge.run.v1")
             let recovered = GameViewModel(defaults: defaults)
             checks["corrupt_run_keeps_best"] = recovered.score == 0 && recovered.best == 500
@@ -585,6 +818,31 @@ enum NativeAcceptance {
         }
         if ProcessInfo.processInfo.arguments.contains("--show-settings") { live.showSettings = true }
         if ProcessInfo.processInfo.arguments.contains("--show-forge") { live.showForge = true }
+        if ProcessInfo.processInfo.arguments.contains("--show-modes") {
+            // Mode select lives at the top of the Forge sheet.
+            live.showForge = true
+        }
+        if ProcessInfo.processInfo.arguments.contains("--show-rush") {
+            // A Rush run in progress: full 120s clock, a pile, Rush HUD.
+            // The live best is 2,500 from the representative pile above,
+            // which already clears the 1,000 Rush unlock.
+            if !live.startMode(.rush) {
+                live.mergeScene(liveScene, didChangeScore: 12_000)
+                _ = live.startMode(.rush)
+            }
+            liveScene.restore(RunSnapshot(score: 2500, current: .orb, next: .bloom,
+                gameOver: false, continueUsed: true, isNewBest: true,
+                blobs: [.init(tier: .prism, x: 0.23, y: 0.12, vx: 0, vy: 0),
+                        .init(tier: .star, x: 0.72, y: 0.11, vx: 0, vy: 0),
+                        .init(tier: .bloom, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
+        }
+        if ProcessInfo.processInfo.arguments.contains("--show-rescue") {
+            // A Rescue run in progress: the deterministic pre-packed jar.
+            if !live.startMode(.rescue) {
+                live.mergeScene(liveScene, didChangeScore: 12_000)
+                _ = live.startMode(.rescue)
+            }
+        }
         if ProcessInfo.processInfo.arguments.contains("--show-gameover") {
             var ended = liveScene.snapshot(continueUsed: false, isNewBest: true)
             ended.gameOver = true

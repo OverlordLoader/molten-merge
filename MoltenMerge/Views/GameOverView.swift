@@ -21,6 +21,12 @@ struct GameOverView: View {
         Self.numberFormatter.string(from: NSNumber(value: value)) ?? "\(value)"
     }
 
+    private var gameOverTitle: String {
+        if viewModel.rescueWinThisRun { return "RESCUE CLEAR!" }
+        if viewModel.mode == .rush, viewModel.rushTimeRemaining <= 0 { return "TIME'S UP!" }
+        return "GAME OVER"
+    }
+
     private func milestoneProgress(_ milestone: ScoreMilestone) -> String {
         if viewModel.achievedMilestones.contains(milestone) { return "Done" }
         if let target = milestone.scoreTarget {
@@ -33,12 +39,22 @@ struct GameOverView: View {
         ZStack {
             Color.black.opacity(0.55).ignoresSafeArea()
             VStack(spacing: 16) {
-                Text("GAME OVER")
+                Text(gameOverTitle)
                     .font(.system(size: 30, weight: .black, design: .rounded))
                     .foregroundColor(.white)
 
                 if viewModel.isNewBest {
                     Text("NEW BEST!")
+                        .font(.headline.weight(.bold))
+                        .foregroundColor(Palette.best.swiftUIColor)
+                }
+                if viewModel.isNewBestRush {
+                    Text("NEW RUSH BEST!")
+                        .font(.headline.weight(.bold))
+                        .foregroundColor(Palette.best.swiftUIColor)
+                }
+                if viewModel.isNewBestRescue {
+                    Text("NEW BEST CLEAR!")
                         .font(.headline.weight(.bold))
                         .foregroundColor(Palette.best.swiftUIColor)
                 }
@@ -50,6 +66,18 @@ struct GameOverView: View {
                 Text("Best \(viewModel.best)")
                     .font(.subheadline)
                     .foregroundColor(.white.opacity(0.7))
+
+                // Per-mode result: Rush best, Rescue clear time.
+                if viewModel.mode == .rush {
+                    Text("Best Rush \(viewModel.bestRushScore)")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(.white.opacity(0.85))
+                }
+                if viewModel.rescueWinThisRun, let clearTime = viewModel.lastRescueTime {
+                    Text("Cleared in \(formatRescueTime(clearTime)) · Best \(formatRescueTime(viewModel.bestRescueTime))")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(Palette.best.swiftUIColor)
+                }
 
                 // What this run earned: Embers, rank-up, completed quests,
                 // new Codex discoveries. Shown between runs, never mid-run.
@@ -187,6 +215,37 @@ struct GameOverView: View {
                         .cornerRadius(14)
                 }
                 .disabled(awaitingAd)
+
+                // Mode switch, between runs only. The current mode's chip
+                // is disabled (it is already selected); a locked mode's
+                // chip is disabled with its threshold. Every enabled chip
+                // starts a run in that mode immediately.
+                HStack(spacing: 8) {
+                    ForEach(GameMode.allCases) { mode in
+                        let unlocked = mode.isUnlocked(bestClassicScore: viewModel.best)
+                        let isCurrent = viewModel.mode == mode
+                        Button {
+                            SoundManager.shared.play(.click)
+                            Haptics.selection()
+                            _ = viewModel.startMode(mode)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: unlocked ? mode.systemImage : "lock.fill")
+                                Text(mode.name)
+                            }
+                            .font(.subheadline.weight(.bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(isCurrent ? Palette.best.swiftUIColor : .white.opacity(0.12))
+                            .cornerRadius(10)
+                        }
+                        .disabled(awaitingAd || isCurrent || !unlocked)
+                        .accessibilityLabel(unlocked
+                            ? "\(mode.name) mode"
+                            : "\(mode.name) mode, locked. \(mode.lockText(bestClassicScore: viewModel.best))")
+                    }
+                }
 
                 Button {
                     SoundManager.shared.play(.click)

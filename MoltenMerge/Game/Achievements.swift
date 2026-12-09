@@ -19,6 +19,10 @@ struct AchievementStats {
     var shopPurchases = 0
     var forgePiecesOwned = 0
     var eventSetsCompleted = 0
+    /// Best Rush score ever (0 = no Rush run yet) and best Rescue clear
+    /// time in seconds (0 = never cleared). Package D: MATCH 18.
+    var bestRushScore = 0
+    var bestRescueTime: TimeInterval = 0
 }
 
 /// One achievement: a named feat, its Ember + XP reward (paid once, ever,
@@ -118,6 +122,25 @@ struct Achievement: Identifiable {
                     emberReward: 50, xpReward: 50,
                     isUnlocked: { $0.dailyDaysPlayed >= 3 },
                     progressText: { "\($0.dailyDaysPlayed) / 3 days" }),
+        // Package D (MATCH 18): time-based Rescue achievements, in My
+        // Suika's lenient Rescue ladder (under 3/4/5 min) scaled to our
+        // 13-orb pile, plus a Rush score feat. A best time of 0 means the
+        // jar was never cleared — it must never unlock on "no time".
+        Achievement(id: "rescue-3min", title: "Rescue Crew",
+                    detail: "Clear the Rescue jar in under 3 minutes.",
+                    emberReward: 50, xpReward: 50,
+                    isUnlocked: { $0.bestRescueTime > 0 && $0.bestRescueTime < 180 },
+                    progressText: { $0.bestRescueTime > 0 ? "Best \(formatRescueTime($0.bestRescueTime))" : "Not cleared yet" }),
+        Achievement(id: "rescue-90s", title: "Rescue Ace",
+                    detail: "Clear the Rescue jar in under 90 seconds.",
+                    emberReward: 100, xpReward: 100,
+                    isUnlocked: { $0.bestRescueTime > 0 && $0.bestRescueTime < 90 },
+                    progressText: { $0.bestRescueTime > 0 ? "Best \(formatRescueTime($0.bestRescueTime))" : "Not cleared yet" }),
+        Achievement(id: "rush-5000", title: "Rush 5K",
+                    detail: "Score 5,000 in a single Rush run.",
+                    emberReward: 75, xpReward: 75,
+                    isUnlocked: { $0.bestRushScore >= 5_000 },
+                    progressText: { "\($0.bestRushScore) / 5,000" }),
     ]
 
     static func byID(_ id: String) -> Achievement? {

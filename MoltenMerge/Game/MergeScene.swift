@@ -15,6 +15,9 @@ protocol MergeSceneDelegate: AnyObject {
     /// A merge produced a new orb (or a supernova). Drives Forge Rank XP,
     /// quests, and Codex discovery. Called once per merge, on the main thread.
     func mergeScene(_ scene: MergeScene, didMerge outcome: MergeOutcome)
+    /// Rush countdown: seconds left in the run. Reported only when the
+    /// displayed whole second changes, so the HUD isn't redrawn every frame.
+    func mergeScene(_ scene: MergeScene, didChangeRushTimeRemaining remaining: TimeInterval)
     func mergeSceneCheckpoint(_ scene: MergeScene)
     func mergeSceneDidEnd(_ scene: MergeScene)
 }
@@ -117,6 +120,15 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     // sequence for everyone. Nil = Classic random drops.
     private var dailySeedValue: UInt64?
     private var seededRNG: SeededRNG?
+
+    // Rush timer (Package D): nil = no timer (Classic / Rescue). While set,
+    // update() accrues elapsed play time — paused scenes never accrue, so
+    // opening Settings or the Forge doesn't burn Rush time — and the run
+    // ends at the limit OR on jar overflow, whichever comes first. The
+    // danger-line grace is untouched: overflow still ends a Rush run.
+    private var rushDuration: TimeInterval?
+    private var rushElapsed: TimeInterval = 0
+    private var lastReportedRushSecond: Int = -1
 
     // Cosmetics + Forge restoration (Package C): applied to the backdrop
     // and jar outline. The physics walls never change with cosmetics.
@@ -243,6 +255,72 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let r = currentTier.radius
         aimX = min(max(x, jarLeft + r), jarRight - r)
         guideLine?.position.x = aimX
+    }
+
+    /// Rush timer setup. Nil clears the timer (Classic / Rescue). Called
+    /// by the view model when a run starts; reset() zeroes the elapsed time
+    /// but keeps the duration, so a restarted Rush run gets a full 120s.
+    func setRushDuration(_ duration: TimeInterval?) {
+        rushDuration = duration
+        rushElapsed = 0
+        lastReportedRushSecond = -1
+    }
+
+    /// Seconds left on the Rush clock (the full duration when unset).
+    var rushTimeRemaining: TimeInterval {
+        guard let duration = rushDuration else { return GameMode.rushDuration }
+        return max(0, duration - rushElapsed)
+    }
+
+    /// Advances the Rush clock by dt seconds of play. Called by update()
+    /// every frame; the acceptance suite drives it directly on an
+    /// unpresented scene, which exercises the same expiry path. A paused
+    /// scene never reaches here (update() returns early), so Settings, the
+    /// Forge sheet, and backgrounding never burn Rush time.
+    func tickRushTimer(dt: TimeInterval) {
+        guard let duration = rushDuration, !gameOver else { return }
+        rushElapsed += dt
+        let remaining = max(0, duration - rushElapsed)
+        let second = Int(ceil(remaining))
+        if second != lastReportedRushSecond {
+            lastReportedRushSecond = second
+            gameDelegate?.mergeScene(self, didChangeRushTimeRemaining: remaining)
+        }
+        if rushElapsed >= duration {
+            triggerGameOver()
+        }
+    }
+
+    /// Deals the deterministic Rescue pile (see RescueDeal). Called after
+    /// reset() when a Rescue run starts; the pile is the run, so there is
+    /// no random drop-in — the first orbs the player drops land on it.
+    func dealRescuePile() {
+        guard prepared else { return }
+        for spec in RescueDeal.orbs {
+            let blob = BlobNode(tier: spec.tier, theme: theme)
+            blob.position = CGPoint(
+                x: jarLeft + CGFloat(spec.x) * (jarRight - jarLeft),
+                y: floorY + CGFloat(spec.lift))
+            world.addChild(blob)
+        }
+    }
+
+    /// Live orb count, for the Rescue win check (pile reduced to ≤1).
+    func blobCount() -> Int {
+        world.children.compactMap { $0 as? BlobNode }.count
+    }
+
+    /// Ends a Rescue run as a WIN (pile cleared), freezing the jar like a
+    /// game over but with the success sound instead of the game-over sound.
+    /// The score still settles the same way (Embers + XP + quests) — the
+    /// win is recorded by the view model before this is called.
+    func completeRescueWin() {
+        guard !gameOver else { return }
+        gameOver = true
+        isPaused = true
+        SoundManager.shared.play(.combo)
+        Haptics.success()
+        gameDelegate?.mergeSceneDidEnd(self)
     }
 
     // MARK: - Dropping
@@ -471,6 +549,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             gameDelegate?.mergeScene(self, didChangeCombo: 0)
         }
 
+        // Rush clock: the run ends at the limit or on overflow, whichever
+        // comes first. dt is 0 on the first frame (lastUpdate was 0).
+        tickRushTimer(dt: dt)
+        guard !gameOver else { return }
+
         let blobs = world.children.compactMap { $0 as? BlobNode }
         for blob in blobs where blob.position.y > size.height + 120 {
             blob.removeFromParent() // safety: never lose a blob off-screen
@@ -538,6 +621,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         gameOver = false
         lastDropAt = -10
         lastMergeAt = -10
+        // A restarted Rush run gets a full clock; the duration itself is
+        // mode config and survives reset. A relaunched Rush run also
+        // restarts the clock at full (the snapshot carries no timer state)
+        // — generous to the player, never against them.
+        rushElapsed = 0
+        lastReportedRushSecond = -1
         // A seeded daily run re-deals the same sequence after a restart.
         if let seed = dailySeedValue { seededRNG = SeededRNG(seed: seed) }
         currentTier = .spark
@@ -745,6 +834,24 @@ extension MergeScene {
         scene.resumeByClearingTopRows()
         checks["continue_clears_and_resumes"] = !scene.gameOver && !scene.isPaused && scene.world.children.compactMap { $0 as? BlobNode }.isEmpty && scene.comboCount == 0
         scene.reset()
+        // Package D: the Rush clock ends the run at the limit (driven
+        // directly here — the same tick update() calls every frame), and
+        // the Rescue deal packs exactly 13 orbs, all below the danger line.
+        scene.setRushDuration(GameMode.rushDuration)
+        scene.tickRushTimer(dt: GameMode.rushDuration - 1)
+        checks["rush_timer_runs_to_last_second"] = !scene.gameOver
+            && scene.rushTimeRemaining == 1
+        scene.tickRushTimer(dt: 1.5)
+        checks["rush_timer_expires_at_120s"] = scene.gameOver && scene.isPaused
+            && scene.rushTimeRemaining == 0
+        scene.setRushDuration(nil)
+        scene.reset()
+        scene.dealRescuePile()
+        let rescueBlobs = scene.world.children.compactMap { $0 as? BlobNode }
+        checks["rescue_deal_packs_thirteen_below_danger_line"] = rescueBlobs.count == RescueDeal.orbs.count
+            && rescueBlobs.count == 13
+            && rescueBlobs.allSatisfy { $0.position.y + $0.tier.radius < scene.dangerY }
+            && scene.blobCount() == 13
         let valid = scene.snapshot(continueUsed: false, isNewBest: false)
         var invalid = valid
         invalid.blobs = [.init(tier: .spark, x: 9, y: 0, vx: 0, vy: 0)]

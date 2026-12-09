@@ -292,6 +292,13 @@ enum MergeGame {
     static let weeklyTotalsKey = "moltenmerge.weekly.totals"
     static let eventCompletedKey = "moltenmerge.weekly.eventCompleted"
     static let maxChainEverKey = "moltenmerge.run.maxChainEver"
+
+    // Package D: game modes (MATCH 18). The selected mode persists across
+    // relaunch; Rush best score and Rescue best time are per-mode records,
+    // separate from the Classic best score.
+    static let modeKey = "moltenmerge.mode.selected"
+    static let bestRushScoreKey = "moltenmerge.mode.rush.bestScore"
+    static let bestRescueTimeKey = "moltenmerge.mode.rescue.bestTime"
 }
 
 
