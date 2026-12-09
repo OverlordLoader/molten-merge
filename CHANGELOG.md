@@ -104,7 +104,12 @@ entries are added per change. The VISION.md changelog mirrors these.
       used an 8pt raise; the simultaneous 8pt drop jostled the dense
       pack into ~8 cascade merges (23 -> 13 visible, CI 48301450962),
       so the raise is 1pt — negligible energy, verified clean at
-      393x759, 390x844, and 402x874. The pile holds no
+      393x759, 390x844, and 402x874. The lattice runs at 60pt spacing
+      (same-tier gaps 12pt droplets / 24pt sparks): the 54pt lattice's
+      6pt droplet gaps still closed on settle, and the Supernova's
+      chain heat cascaded it 23 -> 12 in CI 48305271594 even with the
+      pair merging cleanly in frame 1 and the shockwave reaching no
+      heap orb. The pile holds no
       Prisms — two r52 Prisms cannot touch on the heap's surface (the
       nestled cap positions there are 110+pt apart) — so the
       --show-fired-forge hook adds the touching pair in mid-air above

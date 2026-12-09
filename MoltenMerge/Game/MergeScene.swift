@@ -147,11 +147,16 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// 8pt drop jostled the dense pack into ~8 cascade merges, 23 ->
     /// 13 visible, CI 48301450962; 1pt is negligible energy), and no
     /// two same-tier orbs touch — the only merge the pile can start is
-    /// the one the hook stages. The pile holds NO Prisms: two r52
-    /// Prisms cannot touch on this heap's surface (the nestled cap
+    /// the one the hook stages. The lattice runs at 60pt spacing, so
+    /// same-tier gaps are 12pt (droplets) and 24pt (sparks) — the
+    /// 54pt lattice's 6pt droplet gaps still closed on settle and the
+    /// Supernova's chain heat cascaded it 23 -> 12 (CI 48305271594),
+    /// even with the pair merging cleanly in frame 1 and the
+    /// shockwave reaching no heap orb. The pile holds NO Prisms: two
+    /// r52 Prisms cannot touch on this heap's surface (the nestled cap
     /// positions are 110+pt apart), so the --show-fired-forge hook adds
     /// the touching pair in mid-air above the heap (they merge on
-    /// contact before they can fall). Pile top 0.39–0.40, below the
+    /// contact before they can fall). Pile top 0.38–0.39, below the
     /// danger line at 0.76 — verified numerically for the 393x759,
     /// 390x844, and 402x874 scenes at the Dec 9 radii (18/24/30/36/
     /// 44/52). NOTE: a tight heap staged as fractions cannot survive
@@ -162,19 +167,19 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// across the jar width and y up from the floor.
     static let lookfixTestPile: [(x: CGFloat, y: CGFloat, tier: BlobTier)] = [
         // Floor row: six droplets resting on the floor (y 0.049).
-        (0.135, 0.049, .droplet), (0.281, 0.049, .droplet), (0.427, 0.049, .droplet),
-        (0.573, 0.049, .droplet), (0.719, 0.049, .droplet), (0.865, 0.049, .droplet),
-        // Second row: five sparks nestled in the gaps (y 0.116).
-        (0.208, 0.116, .spark), (0.354, 0.116, .spark), (0.500, 0.116, .spark),
-        (0.646, 0.116, .spark), (0.792, 0.116, .spark),
-        // Third row: four droplets (y 0.183) + a bloom cap on the right slope.
-        (0.281, 0.183, .droplet), (0.427, 0.183, .droplet), (0.573, 0.183, .droplet),
-        (0.719, 0.183, .droplet), (0.879, 0.206, .bloom),
-        // Fourth row: three sparks (y 0.250) + a star cap on the left slope.
-        (0.354, 0.250, .spark), (0.500, 0.250, .spark), (0.646, 0.250, .spark),
-        (0.205, 0.311, .star),
-        // Top row: two droplets (y 0.318) + an orb cap on the right.
-        (0.427, 0.318, .droplet), (0.573, 0.318, .droplet), (0.718, 0.333, .orb),
+        (0.094, 0.049, .droplet), (0.256, 0.049, .droplet), (0.419, 0.049, .droplet),
+        (0.581, 0.049, .droplet), (0.744, 0.049, .droplet), (0.906, 0.049, .droplet),
+        // Second row: five sparks nestled in the gaps (y 0.110).
+        (0.175, 0.110, .spark), (0.338, 0.110, .spark), (0.500, 0.110, .spark),
+        (0.662, 0.110, .spark), (0.825, 0.110, .spark),
+        // Third row: four droplets (y 0.172) + a bloom cap on the right slope.
+        (0.256, 0.172, .droplet), (0.419, 0.172, .droplet), (0.581, 0.172, .droplet),
+        (0.744, 0.172, .droplet), (0.900, 0.206, .bloom),
+        // Fourth row: three sparks (y 0.233).
+        (0.338, 0.233, .spark), (0.500, 0.233, .spark), (0.662, 0.233, .spark),
+        // Top row: two droplets (y 0.295) + a star cap on the left and an orb cap on the right.
+        (0.419, 0.295, .droplet), (0.581, 0.295, .droplet),
+        (0.197, 0.304, .star), (0.724, 0.321, .orb),
     ]
 
     // Run state.
