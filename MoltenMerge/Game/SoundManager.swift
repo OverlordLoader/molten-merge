@@ -56,9 +56,23 @@ final class SoundManager {
         player.prepareToPlay()
         player.play()
         players.append(player)
-        players = players.filter { $0.isPlaying }
-        if players.count > maxPlayers {
-            players.removeFirst(players.count - maxPlayers)
+        // Retire the oldest players past the cap, but release them on a
+        // delay, never immediately: AVAudioPlayer schedules a
+        // finishedPlaying: perform on the main run loop when a sound ends,
+        // and deallocating the player while that perform is still queued
+        // crashes (objc_msgSend to the freed player). The old eager
+        // `filter { $0.isPlaying }` did exactly that — the acceptance
+        // suite calls play() many times while the run loop is blocked, so
+        // finished players were freed with their performs still pending,
+        // and the run loop crashed firing them (two deterministic CI
+        // crashes, both finishedPlaying: to a freed player). Holding
+        // retired players 1s covers the perform, which fires on the next
+        // run-loop pass after the sound ends.
+        let overflow = players.count - maxPlayers
+        if overflow > 0 {
+            let retired = Array(players.prefix(overflow))
+            players.removeFirst(overflow)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { _ = retired }
         }
     }
 
