@@ -947,6 +947,8 @@ extension MergeScene {
         // a second Supernova while fired pays double too; the heat cools
         // toward its floor but the glow stays lit; reset cools the Forge;
         // and the fired state survives a snapshot round-trip.
+        // Points are for the CREATED tier: a Spark merge creates a Droplet
+        // (30), so the doubled spark merge pays 30 x 1 x 2 = 60.
         scene.reset()
         let novaA = BlobNode(tier: .prism, theme: .classic)
         let novaB = BlobNode(tier: .prism, theme: .classic)
@@ -965,7 +967,7 @@ extension MergeScene {
         scene.world.addChild(sparkA)
         scene.world.addChild(sparkB)
         scene.mergeIfEligible(sparkA, sparkB)
-        checks["fired_forge_doubles_merges"] = scene.score == 2520
+        checks["fired_forge_doubles_merges"] = scene.score == 2560
         testTime += MergeGame.comboWindow + 0.1
         let novaC = BlobNode(tier: .prism, theme: .classic)
         let novaD = BlobNode(tier: .prism, theme: .classic)
@@ -974,7 +976,7 @@ extension MergeScene {
         scene.world.addChild(novaC)
         scene.world.addChild(novaD)
         scene.mergeIfEligible(novaC, novaD)
-        checks["second_supernova_pays_double_while_fired"] = scene.score == 7520 && scene.forgeFired
+        checks["second_supernova_pays_double_while_fired"] = scene.score == 7560 && scene.forgeFired
         // Sixty 0.1s frames cool the heat 1.0 -> 0.55 floor; the glow
         // alpha at the floor is 0.35 + 0.5 * 0.55 = 0.625.
         for i in 1...60 { scene.update(10 + Double(i) * 0.1) }
