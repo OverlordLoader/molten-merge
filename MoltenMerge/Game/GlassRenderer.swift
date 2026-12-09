@@ -119,6 +119,145 @@ enum GlassRenderer {
 
     // MARK: - Studio background
 
+    /// Foreground glass: the Batch 1 jar art with its body interior cut
+    /// out at runtime, so orbs render BETWEEN the rear glass (z -2) and
+    /// this frame (z 5) — the review's "separate rear-glass + foreground-
+    /// glass layers" rule. A single opaque jar image over the physics
+    /// arena is forbidden; this is the split that makes it legal.
+    ///
+    /// The interior is cleared in image space (y-down), x 0.26..0.74,
+    /// y 0.20..0.81, which covers the measured transparent body
+    /// (x 0.279..0.723, y 0.217..0.798) and shaves the inner edges of
+    /// the bright wall columns. What remains is the rim, the outer wall
+    /// columns, and the base foot — the frame around the pile, never a
+    /// sheet over it. The frame is drawn at alpha 0.38: the Batch 1
+    /// columns are near-white, and at full opacity they would wash out
+    /// the wall-adjacent orbs (the wiring screenshot proved it). The
+    /// texture is built once and cached; the node is rebuilt per layout
+    /// like the rear jar, and takes the same shop tint.
+    private static let jarFrameTexture: SKTexture? = {
+        guard let image = UIImage(named: "jar-glass") else { return nil }
+        let size = image.size
+        let frame = UIGraphicsImageRenderer(size: size).image { ctx in
+            image.draw(at: .zero)
+            ctx.cgContext.setBlendMode(.clear)
+            ctx.cgContext.fill(CGRect(x: size.width * 0.26, y: size.height * 0.20,
+                                      width: size.width * 0.48, height: size.height * 0.61))
+        }
+        return SKTexture(image: frame)
+    }()
+
+    /// The foreground glass node. Uses jarSpriteGeometry, so the frame
+    /// aligns exactly with the rear jar. Returns an empty node when the
+    /// art is missing; the rear jar's procedural fallback covers it.
+    static func jarForegroundNode(rect: CGRect, tint: UIColor? = nil) -> SKNode {
+        let root = SKNode()
+        guard let frame = jarFrameTexture else { return root }
+        let geometry = jarSpriteGeometry(rect: rect)
+        let sprite = SKSpriteNode(texture: frame)
+        sprite.size = geometry.size
+        sprite.position = geometry.position
+        sprite.zPosition = 5
+        sprite.alpha = 0.38
+        sprite.name = "jarFrame"
+        if let tint {
+            sprite.color = tint
+            sprite.colorBlendFactor = 0.35
+        }
+        root.addChild(sprite)
+        return root
+    }
+
+    // MARK: - Dropper claw (look fix)
+
+    /// The mechanical brass/obsidian dropper claw: a brass mount bar, an
+    /// obsidian stem, a brass hub with an ember gem, and two brass prongs
+    /// that grip the held orb. Built procedurally (shapes, not a sprite):
+    /// no dropper art was supplied, and a mechanism should read as one.
+    ///
+    /// The prongs are sized once, for the largest droppable orb (Bloom,
+    /// radius 36) — the claw is a fixed mechanism that holds any tier,
+    /// so only the held orb swaps when the current tier changes. The
+    /// caller rebuilds the "heldOrb" child; the prongs and mount stay.
+    /// Local origin is the held orb's centre. Prong nodes are named
+    /// "prongL"/"prongR" and pivot at the hub, so the release animation
+    /// rotates them open around the hub point. `radius` is the tier's
+    /// physics radius; the held orb shows at 0.72 scale.
+    static func dropperContents(radius: CGFloat, tier: BlobTier, theme: BlobTheme) -> SKNode {
+        let root = SKNode()
+        let brass = UIColor(red: 0.72, green: 0.55, blue: 0.25, alpha: 1)
+        let brassDark = UIColor(red: 0.45, green: 0.33, blue: 0.13, alpha: 1)
+        let obsidian = UIColor(white: 0.13, alpha: 1)
+        let displayRadius = radius * 0.72
+        let hubY = displayRadius + 10
+        // Held orb, at 0.72 scale — art in Classic, procedural elsewhere.
+        let held = mergeBlobNode(radius: radius, tier: tier, theme: theme)
+        held.setScale(0.72)
+        held.name = "heldOrb"
+        root.addChild(held)
+        // Stem: hub up to the mount bar.
+        let stem = SKShapeNode(rectOf: CGSize(width: 6, height: 8))
+        stem.position = CGPoint(x: 0, y: hubY + 4)
+        stem.fillColor = obsidian
+        stem.strokeColor = .clear
+        stem.zPosition = 2
+        root.addChild(stem)
+        // Mount bar: brass, spans the prongs. At hubY + 12 so the whole
+        // assembly tops out inside the dropper zone (see layoutJar).
+        let mount = SKShapeNode(rectOf: CGSize(width: 36, height: 7), cornerRadius: 3)
+        mount.position = CGPoint(x: 0, y: hubY + 12)
+        mount.fillColor = brass
+        mount.strokeColor = brassDark
+        mount.lineWidth = 1
+        mount.zPosition = 2
+        root.addChild(mount)
+        // Hub: brass disc with an ember gem.
+        let hub = SKShapeNode(circleOfRadius: 9)
+        hub.position = CGPoint(x: 0, y: hubY)
+        hub.fillColor = brass
+        hub.strokeColor = brassDark
+        hub.lineWidth = 1.5
+        hub.zPosition = 2
+        root.addChild(hub)
+        let gem = SKShapeNode(circleOfRadius: 4)
+        gem.position = CGPoint(x: 0, y: hubY)
+        gem.fillColor = UIColor(red: 1.0, green: 0.45, blue: 0.1, alpha: 1)
+        gem.strokeColor = .clear
+        gem.zPosition = 3
+        root.addChild(gem)
+        // Prongs: from the hub, curving out then in to grip the orb's
+        // upper half. Paths are drawn relative to the prong node's
+        // position (the hub), so a rotation opens the claw around it.
+        // Sized for Bloom (radius 36, display 27): the tip lands just
+        // below the equator of a Bloom orb, higher on smaller tiers.
+        let prongPath = { (side: CGFloat) -> UIBezierPath in
+            let path = UIBezierPath()
+            path.move(to: .zero)
+            path.addQuadCurve(to: CGPoint(x: side * 33, y: -17), controlPoint: CGPoint(x: side * 38, y: -3))
+            path.addQuadCurve(to: CGPoint(x: side * 25, y: -40), controlPoint: CGPoint(x: side * 33, y: -28))
+            return path
+        }
+        let prongL = SKShapeNode(path: prongPath(-1).cgPath)
+        prongL.position = CGPoint(x: 0, y: hubY)
+        prongL.strokeColor = brass
+        prongL.lineWidth = 5
+        prongL.lineCap = .round
+        prongL.lineJoin = .round
+        prongL.name = "prongL"
+        prongL.zPosition = 3
+        root.addChild(prongL)
+        let prongR = SKShapeNode(path: prongPath(1).cgPath)
+        prongR.position = CGPoint(x: 0, y: hubY)
+        prongR.strokeColor = brass
+        prongR.lineWidth = 5
+        prongR.lineCap = .round
+        prongR.lineJoin = .round
+        prongR.name = "prongR"
+        prongR.zPosition = 3
+        root.addChild(prongR)
+        return root
+    }
+
     /// Backdrop: the Batch 1 forge image (opaque dark ember forge), dimmed
     /// so the furnace core never washes the orbs out, with a vignette and
     /// ambient ember emitters. Children are laid out around the node's
@@ -518,19 +657,27 @@ enum GlassRenderer {
     /// Job Zero fixed. The jar reads as the frame around the pile; the
     /// orbs stay fully readable. The base lands just below the floor
     /// line, so the bright glass foot never covers the bottom row.
+    ///
+    /// The sprite geometry (size + position) is shared with
+    /// jarForegroundNode so the rear and foreground glass align exactly.
+    static func jarSpriteGeometry(rect: CGRect) -> (size: CGSize, position: CGPoint) {
+        let jarLeft = rect.minX + 12
+        let jarRight = rect.maxX - 12
+        let floorY = rect.minY + 12
+        let mouthY = rect.maxY - 24
+        let spriteW = (jarRight - jarLeft) / 0.60
+        let spriteH = (mouthY - floorY) / 0.8016
+        return (CGSize(width: spriteW, height: spriteH),
+                CGPoint(x: (jarLeft + jarRight) / 2, y: mouthY - 0.4867 * spriteH))
+    }
+
     static func jarNode(rect: CGRect, tint: UIColor? = nil) -> SKNode {
         let root = SKNode()
         if let jarArt = artTexture(named: "jar-glass") {
-            let jarLeft = rect.minX + 12
-            let jarRight = rect.maxX - 12
-            let floorY = rect.minY + 12
-            let mouthY = rect.maxY - 24
-            let spriteW = (jarRight - jarLeft) / 0.60
-            let spriteH = (mouthY - floorY) / 0.8016
+            let geometry = jarSpriteGeometry(rect: rect)
             let sprite = SKSpriteNode(texture: jarArt)
-            sprite.size = CGSize(width: spriteW, height: spriteH)
-            sprite.position = CGPoint(x: (jarLeft + jarRight) / 2,
-                                      y: mouthY - 0.4867 * spriteH)
+            sprite.size = geometry.size
+            sprite.position = geometry.position
             sprite.zPosition = -2
             sprite.name = "jarArt"
             if let tint {

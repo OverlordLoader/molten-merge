@@ -27,15 +27,24 @@ enum BlobTier: Int, CaseIterable, Identifiable, Codable {
         }
     }
 
-    /// Visual radius in points.
+    /// Visual radius in points — and the physics collision radius: the
+    /// rendered disc and the physics body use this one number (review
+    /// §1D), so a radius change re-proportions both at once. Sizing
+    /// correction (Dec 9, Henry on the mock: "balls might be too big"):
+    /// the old radii (20/27/35/44/54/65) let ~13–15 orbs fill the jar
+    /// to the danger line, leaving no room for multi-move planning.
+    /// These are ~20% smaller in the mid-tiers (Prism stays big at 52,
+    /// 27% of the jar width): a 23-orb pile now tops out at ~0.74 of
+    /// the jar height, and a full jar holds ~28–30. Even 6pt steps, so
+    /// each tier still reads by size as well as by structure.
     var radius: CGFloat {
         switch self {
-        case .spark: return 20
-        case .droplet: return 27
-        case .orb: return 35
-        case .bloom: return 44
-        case .star: return 54
-        case .prism: return 65
+        case .spark: return 18
+        case .droplet: return 24
+        case .orb: return 30
+        case .bloom: return 36
+        case .star: return 44
+        case .prism: return 52
         }
     }
 

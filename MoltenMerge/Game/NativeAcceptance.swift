@@ -697,14 +697,15 @@ enum NativeAcceptance {
                 && modeVM.dailyStreak == 0
             // The Rescue deal: 13 orbs, 64 Spark-equivalents of mass,
             // every tier Spark...Star present, and — computed from the
-            // deal itself, in points on a 393-wide jar (345pt) with rows
+            // deal itself, in points on a 393-wide jar (369pt) with rows
             // lifted 60/150/240pt above the floor — NO two orbs touch at
             // spawn (any pair, not just same-tier), every bottom sits
             // above the floor, and every top sits below the danger line
-            // (floorY 96, dangerY 471 on the 393x759 scene).
+            // (floorY 114, dangerY 489 on the 393x759 scene; the line
+            // sits 375pt above the floor, as before).
             let deal = RescueDeal.orbs
-            let jarWidth: Double = 345
-            let dangerTop: Double = 471 - 96
+            let jarWidth: Double = 369
+            let dangerTop: Double = 489 - 114
             var dealStable = deal.count == 13 && RescueDeal.totalMass == 64
                 && Set(deal.map(\.tier)).count == 5
             for i in deal.indices {
@@ -917,8 +918,9 @@ enum NativeAcceptance {
 
             // EXCEED 2: the merge pop is real physics, not just a visual.
             // Two overlapping sparks merge, and the shockwave shoves a
-            // Spark standing 60pt to the right (inside 2.6x the newborn
-            // Droplet's radius). The neighbour's velocity is sampled
+            // Spark standing 48pt to the right (inside 2.6x the newborn
+            // Droplet's 24 radius = 62.4; the shove peaks at
+            // 70 x (1 - 48/62.4) = 16.1). The neighbour's velocity is sampled
             // repeatedly for up to 0.5s and the largest rightward value
             // kept: the shove is a single impulse at the merge, and its
             // peak is what proves it. A single fixed-delay sample is a
@@ -929,14 +931,14 @@ enum NativeAcceptance {
             // neighbour is a Spark, not a Bloom: a Bloom's radius would
             // put its edge on the pair and the contact push would
             // confound the measurement. The neighbour cannot merge with
-            // the pair first: it stands 53pt from the nearest parent
-            // (clear of the 40pt touch distance), and the pair overlaps
+            // the pair first: it stands 41pt from the nearest parent
+            // (clear of the 36pt touch distance), and the pair overlaps
             // each other, so their contact fires on the first step.
             liveScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
                 gameOver: false, continueUsed: false, isNewBest: false,
                 blobs: [.init(tier: .spark, x: 0.48, y: 0.4, vx: 0, vy: 0),
                         .init(tier: .spark, x: 0.52, y: 0.4, vx: 0, vy: 0),
-                        .init(tier: .spark, x: 0.674, y: 0.4, vx: 0, vy: 0)]))
+                        .init(tier: .spark, x: 0.63, y: 0.4, vx: 0, vy: 0)]))
             live.setAppActive(true)
             var maxNeighbourVx: CGFloat = 0
             let shoveDeadline = Date().addingTimeInterval(0.5)
@@ -949,6 +951,60 @@ enum NativeAcceptance {
                 if maxNeighbourVx > 3 { break }
             }
             checks["live_shockwave_shoves_neighbour_right"] = maxNeighbourVx > 3
+
+            // Look fix: the single-slot notification + view-layer shake,
+            // driven on a FRESH view model so the live run's state
+            // doesn't pollute the priority sequence. Ordinary merges
+            // show no pill and no shake; a Prism shows "PRISM!" + one
+            // shake; a Supernova replaces it with the top-priority pill
+            // + a second shake; a lower-priority Prism after that
+            // cannot replace the Supernova pill; with Reduce Motion on,
+            // a Supernova still shows its pill but does not shake.
+            // The reduced_motion_no_shake name is kept — the check
+            // moved here from the scene (the scene no longer shakes
+            // anything; see lookfix_shake_is_view_layer_only).
+            let lookfixSuite = "moltenmerge.acceptance.lookfix.\(UUID().uuidString)"
+            let lookfixDefaults = UserDefaults(suiteName: lookfixSuite)!
+            defer { lookfixDefaults.removePersistentDomain(forName: lookfixSuite) }
+            let lookfixVM = GameViewModel(defaults: lookfixDefaults)
+            let shakeBefore = lookfixVM.shakeNonce
+            lookfixVM.mergeScene(liveScene, didMerge: .tier(.droplet))
+            checks["lookfix_ordinary_merge_shows_no_notification_or_shake"] =
+                lookfixVM.activeNotification == nil && lookfixVM.shakeNonce == shakeBefore
+            lookfixVM.mergeScene(liveScene, didReachMilestone: .firstPrism)
+            checks["lookfix_prism_shows_notification_and_shake"] =
+                (lookfixVM.activeNotification ?? "").hasPrefix("PRISM!") && lookfixVM.shakeNonce == shakeBefore + 1
+            lookfixVM.mergeScene(liveScene, didMerge: .supernova)
+            checks["lookfix_supernova_replaces_prism_notification"] =
+                (lookfixVM.activeNotification ?? "").contains("SUPERNOVA") && lookfixVM.shakeNonce == shakeBefore + 2
+            lookfixVM.mergeScene(liveScene, didReachMilestone: .firstPrism)
+            checks["lookfix_lower_priority_notification_does_not_replace_supernova"] =
+                (lookfixVM.activeNotification ?? "").contains("SUPERNOVA")
+            lookfixVM.reduceMotion = true
+            lookfixVM.mergeScene(liveScene, didMerge: .supernova)
+            checks["reduced_motion_no_shake"] =
+                lookfixVM.shakeNonce == shakeBefore + 2 && (lookfixVM.activeNotification ?? "").contains("SUPERNOVA")
+            lookfixVM.reduceMotion = false
+
+            // Look fix, end to end: a real Prism merge on the live scene
+            // fires the Supernova through the normal contact path — the
+            // live view model shakes once (the delegate wiring), the
+            // score pays 2500, and the world holds no big label (only
+            // the small "+2500" popup). The pill itself is proven by the
+            // VM-level checks above: it auto-clears after 1.6s, so a 3s
+            // live wait would read it expired.
+            liveScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .prism, x: 0.42, y: 0.4, vx: 0, vy: 0),
+                        .init(tier: .prism, x: 0.55, y: 0.4, vx: 0, vy: 0)]))
+            let liveShakeBefore = live.shakeNonce
+            live.setAppActive(true)
+            try? await Task.sleep(for: .seconds(3))
+            let nova = liveScene.snapshot(continueUsed: false, isNewBest: false)
+            checks["lookfix_live_supernova_shows_pill_not_banner"] =
+                nova.score == 2500
+                && live.shakeNonce == liveShakeBefore + 1
+                && liveScene.worldLabels().allSatisfy { $0.fontSize <= 24 }
 
             // Representative stable pile for screenshot and separate-process recovery.
             liveScene.restore(RunSnapshot(score: 2500, current: .orb, next: .bloom,
@@ -1019,35 +1075,23 @@ enum NativeAcceptance {
             live.isGameOver = true
         }
         if ProcessInfo.processInfo.arguments.contains("--show-fired-forge") {
-            // EXCEED 1: a dense, colorful mid-run jar (15 orbs, every tier)
-            // whose two Prisms touch, so real physics merges them into a
-            // real Supernova — the Forge fires, the jar glows hotter, the
-            // HUD shows FORGE FIRED · x2. The pile is laid out from the
-            // Rescue-deal math (no two orbs overlap except the two Prisms,
-            // every top sits below the danger line), so it settles instead
-            // of exploding or ending the run before the screenshot.
-            // Classic first: a previous screenshot launch may have left
-            // Rush/Rescue selected, and the mode persists.
+            // Look fix: a dense, colorful mid-run jar (23 orbs, every
+            // tier) whose two Prisms touch, so real physics merges them
+            // into a real Supernova — the Forge fires, the jar glows
+            // hotter, the HUD shows the SUPERNOVA pill in its slot.
+            // The pile is MergeScene.lookfixTestPile (shared with the
+            // regression check): rows at 0.06/0.19/0.32/0.44/0.58/0.69,
+            // no overlaps except the Prism pair, every top below the
+            // danger line, so it settles instead of exploding or
+            // ending the run before the screenshot. Classic first: a
+            // previous screenshot launch may have left Rush/Rescue
+            // selected, and the mode persists.
             live.startClassicRun()
             liveScene.restore(RunSnapshot(score: 8450, current: .orb, next: .bloom,
                 gameOver: false, continueUsed: false, isNewBest: true,
-                blobs: [
-                    .init(tier: .spark, x: 0.10, y: 0.0606, vx: 0, vy: 0),
-                    .init(tier: .droplet, x: 0.24, y: 0.0606, vx: 0, vy: 0),
-                    .init(tier: .spark, x: 0.38, y: 0.0606, vx: 0, vy: 0),
-                    .init(tier: .orb, x: 0.56, y: 0.0606, vx: 0, vy: 0),
-                    .init(tier: .droplet, x: 0.78, y: 0.0606, vx: 0, vy: 0),
-                    .init(tier: .spark, x: 0.92, y: 0.0606, vx: 0, vy: 0),
-                    .init(tier: .droplet, x: 0.16, y: 0.2020, vx: 0, vy: 0),
-                    .init(tier: .orb, x: 0.36, y: 0.2020, vx: 0, vy: 0),
-                    .init(tier: .bloom, x: 0.72, y: 0.2020, vx: 0, vy: 0),
-                    .init(tier: .spark, x: 0.91, y: 0.2020, vx: 0, vy: 0),
-                    .init(tier: .orb, x: 0.20, y: 0.3636, vx: 0, vy: 0),
-                    .init(tier: .star, x: 0.55, y: 0.3636, vx: 0, vy: 0),
-                    .init(tier: .prism, x: 0.30, y: 0.5556, vx: 0, vy: 0),
-                    .init(tier: .prism, x: 0.62, y: 0.6061, vx: 0, vy: 0),
-                    .init(tier: .spark, x: 0.93, y: 0.6364, vx: 0, vy: 0),
-                ]))
+                blobs: MergeScene.lookfixTestPile.map {
+                    .init(tier: $0.tier, x: Double($0.x), y: Double($0.y), vx: 0, vy: 0)
+                }))
             live.setAppActive(true)
             try? await Task.sleep(for: .seconds(3))
         }
@@ -1083,7 +1127,7 @@ enum NativeAcceptance {
         // taller flame). Same class as the other --show-* hooks — DEBUG-
         // only staging of real gameplay, not a mock. The pairs sit above
         // the pile (y 0.62) so their shockwaves push DOWN into it, never
-        // up toward the danger line; the pile top is at y 0.36, the line
+        // up toward the danger line; the pile top is at y ~0.45, the line
         // at 0.76. TIMING (from the write — the first TWO green runs both
         // missed the chain: run 48257436136's pairs landed ~3.6-3.9s and
         // the chain was dead by the shot; run 48260693528's pairs landed
@@ -1127,8 +1171,8 @@ enum NativeAcceptance {
                 // low chain is exactly the staged count. The pile
                 // still colours up: the pairs' newborns accumulate on
                 // it (droplet blue, orb purple, bloom green). Spark
-                // spacing: diameter 40pt, the closest pair here is
-                // 50pt apart, so the pile never self-merges at restore.
+                // spacing: diameter 36pt, the closest pair here is
+                // 52pt apart, so the pile never self-merges at restore.
                 let pile: [RunSnapshot.Blob] = hot ? [
                     .init(tier: .spark, x: 0.10, y: 0.0606, vx: 0, vy: 0),
                     .init(tier: .droplet, x: 0.24, y: 0.0606, vx: 0, vy: 0),
@@ -1157,14 +1201,16 @@ enum NativeAcceptance {
                 liveScene.restore(RunSnapshot(score: 4000, current: .orb, next: .bloom,
                     gameOver: false, continueUsed: false, isNewBest: true,
                     blobs: pile))
-                // Jar geometry mirrors layoutJar (side margin 24, floor
-                // 96, mouth at height-168): the pairs are placed in
-                // scene points from normalized fractions, not hardcoded
-                // to the 393x759 screenshot scene.
-                let jarLeft: CGFloat = 24
-                let jarSpan = liveScene.size.width - 48
-                let floorY: CGFloat = 96
-                let jarHeight = liveScene.size.height - 168 - 96
+                // Jar geometry from the scene's playLayout — never
+                // hardcoded constants, so a layout change never silently
+                // de-syncs the staging: the pairs are placed in scene
+                // points from normalized fractions, not hardcoded to
+                // the 393x759 screenshot scene.
+                let layout = liveScene.playLayout
+                let jarLeft = layout.left
+                let jarSpan = layout.right - layout.left
+                let floorY = layout.floor
+                let jarHeight = layout.mouth - layout.floor
                 // (tier, x, seconds to sleep after adding the pair).
                 // The sequence LOOPS until the harness terminates the
                 // app after the shot — a fixed-length sequence cannot

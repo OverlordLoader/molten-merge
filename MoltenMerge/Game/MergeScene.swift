@@ -95,7 +95,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             guard reduceMotion else { return }
             // Keep transient popup/burst cleanup actions alive.
             let visuals = world.children.compactMap { ($0 as? BlobNode)?.childNode(withName: "visual") }
-            for root in visuals + [childNode(withName: "background")].compactMap({ $0 }) {
+            for root in visuals + [childNode(withName: "background"), childNode(withName: "dropper")].compactMap({ $0 }) {
                 root.enumerateChildNodes(withName: "//*") { node, _ in
                     node.removeAllActions()
                     (node as? SKEmitterNode)?.particleBirthRate = 0
@@ -111,12 +111,6 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     // Layout (computed in didMove from the scene size).
     private var world = SKNode()      // blobs, bursts, popups — cleared on reset
-    /// The currently visible chain popup, if any. Chain popups spawn
-    /// every merge (~0.7s apart) but live ~1.15s, so three of them
-    /// (x8/x9/x10) stacked and overlapped in one frame in run
-    /// 48274107618. Only the latest chain multiplier is news — the
-    /// previous one is retired when the next lands (see addScore).
-    private var lastChainPopup: SKLabelNode?
     private var statics = SKNode()    // jar walls/floor — survive reset
     private var jarLeft: CGFloat = 0
     private var jarRight: CGFloat = 0
@@ -128,6 +122,47 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private var dangerCountdownLabel: SKLabelNode?
     private var guideLine: SKSpriteNode?
     private var aimX: CGFloat = 0
+    /// The brass/obsidian dropper claw holding the current orb, hanging
+    /// immediately above the jar mouth and tracking the aim.
+    private var dropperNode: SKNode?
+    /// Foreground glass: the jar frame orbs render beneath (z 5).
+    private var jarForegroundNode: SKNode?
+
+    /// Jar layout for the harness (and any SwiftUI that needs it): the
+    /// playable bounds in scene points. The staging code in
+    /// NativeAcceptance must read these, never its own constants, so a
+    /// layout change never silently de-syncs the test pile.
+    var playLayout: (left: CGFloat, right: CGFloat, floor: CGFloat, mouth: CGFloat, danger: CGFloat) {
+        (jarLeft, jarRight, floorY, mouthY, dangerY)
+    }
+
+    /// The look-fix test pile: a designed 23-orb mixed board (shared by
+    /// the --show-fired-forge hook and the lookfix regression check).
+    /// Rows at jar-height fractions 0.06 / 0.19 / 0.32 / 0.44 / 0.58 /
+    /// 0.69; no overlaps except the intended touching Prism pair at
+    /// (0.26, 0.58) / (0.50, 0.58), which fires the Supernova. The pile
+    /// top sits at 0.73–0.75, below the danger line at 0.76 — verified
+    /// numerically for the 375x667, 393x759, and 402x874 scenes at the
+    /// Dec 9 radii (18/24/30/36/44/52). Fractions are of the current
+    /// layout: (x, y, tier) with x across the jar width and y up from
+    /// the floor.
+    static let lookfixTestPile: [(x: CGFloat, y: CGFloat, tier: BlobTier)] = [
+        // Bottom row: small orbs resting on the floor (y 0.06).
+        (0.12, 0.06, .spark), (0.28, 0.06, .droplet), (0.44, 0.06, .spark),
+        (0.60, 0.06, .droplet), (0.76, 0.06, .spark), (0.90, 0.06, .droplet),
+        // Second row: small/medium (y 0.19).
+        (0.13, 0.19, .orb), (0.34, 0.19, .droplet), (0.52, 0.19, .spark),
+        (0.70, 0.19, .orb), (0.88, 0.19, .spark),
+        // Third row: medium (y 0.32).
+        (0.24, 0.32, .bloom), (0.44, 0.32, .orb), (0.64, 0.32, .droplet),
+        (0.84, 0.32, .orb),
+        // Fourth row: small orbs, wide spacing (y 0.44).
+        (0.14, 0.44, .spark), (0.66, 0.44, .droplet), (0.88, 0.44, .spark),
+        // Fifth row: the Supernova pair + a medium orb (y 0.58).
+        (0.26, 0.58, .prism), (0.50, 0.58, .prism), (0.80, 0.58, .bloom),
+        // Top row: two small orbs (y 0.69).
+        (0.10, 0.69, .spark), (0.68, 0.69, .droplet),
+    ]
 
     // Run state.
     private var score = 0
@@ -278,24 +313,41 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     private func layoutJar() {
         layoutSize = size
-        let sideMargin: CGFloat = 24
+        // Look-fix layout (review §1A): the jar is the screen. The outer
+        // width is 90–95% of the screen and the height 64–72% — the
+        // remainder after the compact top band (HUD ~96pt + the dropper
+        // zone), the dropper claw hanging above the mouth, and the
+        // bottom zone (tools + tier strip). All insets scale with the
+        // scene so the proportions hold on iPhone SE through 16 Pro.
+        // 393x759: margin 12, topInset 152, floor 114, jar 493 (65%).
+        // 402x874: margin 12, topInset 160, floor 122, jar 592 (68%).
+        let sideMargin = max(10, size.width * 0.03)
         jarLeft = sideMargin
         jarRight = size.width - sideMargin
-        floorY = 96
-        mouthY = size.height - 168   // below the SwiftUI HUD
-        dangerY = mouthY - 120
-        dropY = mouthY + 28
+        let topInset = max(132, min(160, size.height * 0.20))
+        floorY = max(96, min(122, size.height * 0.15))
+        mouthY = size.height - topInset
+        dangerY = mouthY - (mouthY - floorY) * 0.24
+        dropY = mouthY + 2
 
         let jarW = jarRight - jarLeft
         let midX = (jarLeft + jarRight) / 2
 
-        // Frosted-glass jar outline.
+        // Rear glass jar (Batch 1 art, behind the orbs).
         let rect = CGRect(x: jarLeft - 12, y: floorY - 12,
                           width: jarW + 24, height: mouthY + 24 - floorY + 12)
         jarRect = rect
         let jar = GlassRenderer.jarNode(rect: rect, tint: jarTint)
         jar.name = "jar"
         addChild(jar)
+
+        // Foreground glass: the jar frame, over the orbs (z 5) — the
+        // rear/foreground split the review demands. Added right after
+        // the rear jar so the danger line and guide render above it.
+        let jarForeground = GlassRenderer.jarForegroundNode(rect: rect, tint: jarTint)
+        jarForeground.name = "jarForeground"
+        addChild(jarForeground)
+        jarForegroundNode = jarForeground
 
         // Physics walls: floor + two sides, ending at the mouth so blobs can
         // be dropped in and the pile can rise above.
@@ -355,15 +407,42 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         guide.alpha = 0.85
         addChild(guide)
         guideLine = guide
+
+        // Dropper claw: brass/obsidian, hanging immediately above the
+        // jar mouth and holding the current orb at 0.72 scale. The node
+        // sits at (aimX, mouthY + 2) — the orb spawns exactly where the
+        // claw held it (dropY is the same point). The mount bar tops out
+        // ~mouthY+54 even for a Bloom, inside the dropper zone between
+        // the HUD (~94pt) and the jar on the 393x759 scene; the claw is
+        // rebuilt here per layout; the held orb swaps per tier change.
+        let dropper = SKNode()
+        dropper.name = "dropper"
+        dropper.position = CGPoint(x: aimX, y: mouthY + 2)
+        dropper.zPosition = 6
+        addChild(dropper)
+        dropperNode = dropper
+        rebuildDropperOrb()
+    }
+
+    /// Swaps the dropper's held orb to the current tier (called on tier
+    /// change and per layout). The claw itself is fixed: prongs sized
+    /// for Bloom, mount and hub rebuilt only when the tier changes, so
+    /// a re-aim never rebuilds the mechanism.
+    func rebuildDropperOrb() {
+        guard let dropper = dropperNode else { return }
+        dropper.removeAllChildren()
+        dropper.addChild(GlassRenderer.dropperContents(radius: currentTier.radius, tier: currentTier, theme: theme))
     }
 
     /// Moves the drop guide line to a scene-space x (clamped to the jar).
     /// Called on drag-aim from SwiftUI; the drop itself also re-aims here.
+    /// The dropper claw tracks the same aim column.
     func setAimX(_ x: CGFloat) {
         guard prepared, !gameOver else { return }
         let r = currentTier.radius
         aimX = min(max(x, jarLeft + r), jarRight - r)
         guideLine?.position.x = aimX
+        dropperNode?.position.x = aimX
     }
 
     /// Rush timer setup. Nil clears the timer (Classic / Rescue). Called
@@ -445,6 +524,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let cx = min(max(x, jarLeft + r), jarRight - r)
         aimX = cx
         guideLine?.position.x = aimX
+        dropperNode?.position.x = aimX
         let blob = BlobNode(tier: currentTier, theme: theme)
         blob.position = CGPoint(x: cx, y: dropY)
         world.addChild(blob)
@@ -459,6 +539,23 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         currentTier = nextTier
         nextTier = drawDropTier()
         gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
+        // The claw swaps to the new current orb and releases it: prongs
+        // open as the orb drops, then close on the next orb. Under
+        // Reduce Motion the swap is instant, no animation. Rotation
+        // signs: the left prong opens counter-clockwise (-0.3), the
+        // right clockwise (+0.3) — the tips swing out from the orb.
+        rebuildDropperOrb()
+        if !reduceMotion {
+            let prongs = [dropperNode?.childNode(withName: "prongL"), dropperNode?.childNode(withName: "prongR")]
+            prongs[0]?.run(.sequence([
+                .rotate(toAngle: -0.3, duration: 0.12),
+                .rotate(toAngle: 0, duration: 0.18),
+            ]))
+            prongs[1]?.run(.sequence([
+                .rotate(toAngle: 0.3, duration: 0.12),
+                .rotate(toAngle: 0, duration: 0.18),
+            ]))
+        }
     }
 
     // MARK: - Earned jar tools (Package C)
@@ -529,6 +626,13 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let jar = GlassRenderer.jarNode(rect: jarRect, tint: jarTint)
         jar.name = "jar"
         addChild(jar)
+        // The foreground glass takes the same tint as the rear jar, so a
+        // shop jar re-skins both layers together.
+        childNode(withName: "jarForeground")?.removeFromParent()
+        let jarForeground = GlassRenderer.jarForegroundNode(rect: jarRect, tint: jarTint)
+        jarForeground.name = "jarForeground"
+        addChild(jarForeground)
+        jarForegroundNode = jarForeground
     }
 
     // MARK: - Merging
@@ -596,21 +700,16 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             // Then the Forge fires for the rest of the run: merge points
             // x2 (see the tier branch below), the jar glows hotter, and
             // the event is recorded by the view model (Codex + daily bonus).
-            addScore(MergeGame.supernovaBonus * (forgeFired ? 2 : 1), at: mid, label: "SUPERNOVA!")
+            // Look fix: no in-scene "FORGE FIRED" banner — the event is
+            // announced once, in the SwiftUI notification slot (see the
+            // view model), and the score feedback is the small "+points"
+            // popup below. In-scene big banners were the layout bug.
+            addScore(MergeGame.supernovaBonus * (forgeFired ? 2 : 1), at: mid)
             forgeFired = true
             forgeHeat = 1.0
             refreshForgePresentation()
-            // 32pt, not 40: at 40 the text is ~341pt wide, nearly the
-            // whole 402pt scene — even centred (clamped) it sat flush
-            // against both edges and read as cut in run 48274107618
-            // ("ORGE FIRED"). At 32pt it fits with real margin.
-            let firedLabel = GlassRenderer.popupLabel(text: "FORGE FIRED · ×2", color: .white, fontSize: 32)
-            firedLabel.position = CGPoint(x: mid.x, y: mid.y + 44)
-            world.addChild(firedLabel)
-            clampPopupX(firedLabel)
             SoundManager.shared.play(.combo)
             Haptics.heavy()
-            shake(intensity: 9)
             return
         }
 
@@ -642,11 +741,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             forgeHeat = min(1, forgeHeat + 0.2)
             refreshForgePresentation()
         }
-        // EXCEED 2: at x5+ the score popup says so — the multiplier the
-        // player is holding, and the heat that comes with it, on screen.
-        addScore(points, at: mid, label: comboCount >= MergeGame.chainHeatThreshold
-            ? "CHAIN x\(comboCount) · HOT"
-            : comboCount >= 3 ? "MERGE x\(comboCount)" : nil)
+        // Look fix: the score feedback is the small "+points" popup
+        // only. The chain multiplier lives in the SwiftUI HUD (the
+        // CHAIN chip) and, at x5+, in the single notification slot —
+        // never as a big in-scene label stacked over the pile.
+        addScore(points, at: mid)
 
         SoundManager.shared.play(.merge(tier: next.rawValue))
         switch next.rawValue {
@@ -654,41 +753,27 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         case 2...3: Haptics.medium()
         default: Haptics.heavy()
         }
-        if next.rawValue >= 3 {
-            shake(intensity: 4)
-        }
         if next == .prism {
             gameDelegate?.mergeScene(self, didReachMilestone: .firstPrism)
-            let label = GlassRenderer.popupLabel(text: "PRISM!", color: .white, fontSize: 46)
-            label.position = CGPoint(x: mid.x, y: mid.y + 40)
-            world.addChild(label)
-            clampPopupX(label)
             SoundManager.shared.play(.combo)
             Haptics.success()
         }
     }
 
-    private func addScore(_ points: Int, at point: CGPoint, label: String?) {
+    /// Score feedback: one small "+points" popup (22pt) at the merge
+    /// point. That is the only in-scene text a merge produces — the
+    /// review's event-priority system moves every bigger announcement
+    /// (Supernova, Prism, Chain HOT) into the single SwiftUI
+    /// notification slot, so two labels can never stack or clip over
+    /// the pile. The popup is clamped on screen (see clampPopupX).
+    private func addScore(_ points: Int, at point: CGPoint) {
         score += points
         gameDelegate?.mergeScene(self, didChangeScore: score)
-        let popup: SKLabelNode
-        if let label {
-            popup = GlassRenderer.popupLabel(text: label, color: .white, fontSize: 34)
-        } else {
-            popup = GlassRenderer.popupLabel(text: "+\(points)", color: SKColor(white: 1, alpha: 0.85),
+        let popup = GlassRenderer.popupLabel(text: "+\(points)", color: SKColor(white: 1, alpha: 0.85),
                                              fontSize: 22)
-        }
         popup.position = point
         world.addChild(popup)
         clampPopupX(popup)
-        // EXCEED 2: only one chain popup is ever news. A new chain
-        // label retires the previous one, so x8/x9/x10 never stack.
-        // Event labels (SUPERNOVA!, PRISM!, FORGE FIRED) are not chain
-        // labels and still show alongside the current one.
-        if let label, label.hasPrefix("CHAIN") || label.hasPrefix("MERGE") {
-            lastChainPopup?.removeFromParent()
-            lastChainPopup = popup
-        }
     }
 
     /// Keeps a popup label fully on screen: a long label centred on a
@@ -793,21 +878,15 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         reportChainHeat()
     }
 
-    /// Gentle shake-lite on big merges: a quick jitter of the world node.
-    private func shake(intensity: CGFloat) {
-        guard !reduceMotion else { return }
-        // Animate decoration only: moving the physics world changes collision positions.
-        guard let decoration = childNode(withName: "jar") else { return }
-        decoration.removeAction(forKey: "shake")
-        var moves: [SKAction] = []
-        for _ in 0..<4 {
-            moves.append(.moveBy(x: CGFloat.random(in: -intensity...intensity),
-                                 y: CGFloat.random(in: -intensity...intensity),
-                                 duration: 0.04))
-        }
-        moves.append(.move(to: .zero, duration: 0.05))
-        decoration.run(.sequence(moves), withKey: "shake")
-    }
+    // Look fix: the scene no longer shakes anything. Screen shake is
+    // view-layer only — the SwiftUI view shakes the SpriteView on the
+    // view model's shakeNonce (Supernova / Prism, Reduce-Motion-gated).
+    // The old shake() jittered the "jar" decoration node; a scene-level
+    // shake could never reach the HUD, and the physics world must never
+    // move (see physics_world_never_shakes). Deleted, not moved: the
+    // pin now lives in the view model (reduced_motion_no_shake in
+    // NativeAcceptance) and in lookfix_shake_is_view_layer_only below.
+
 
     // MARK: - Danger line & game over
 
@@ -914,7 +993,6 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         world.removeAllActions()
         world.position = .zero
         world.removeAllChildren()
-        lastChainPopup = nil
         childNode(withName: "jar")?.removeAllActions()
         childNode(withName: "jar")?.position = .zero
         lastUpdate = 0
@@ -947,6 +1025,8 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         dangerCountdownLabel?.setScale(1)
         aimX = (jarLeft + jarRight) / 2
         guideLine?.position.x = aimX
+        dropperNode?.position.x = aimX
+        rebuildDropperOrb()
         gameDelegate?.mergeScene(self, didChangeScore: 0)
         gameDelegate?.mergeScene(self, didChangeCombo: 0)
         gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
@@ -995,6 +1075,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         for case let blob as BlobNode in world.children {
             blob.applyTheme(newTheme)
         }
+        // The held orb re-skins with the theme (art in Classic,
+        // procedural elsewhere).
+        rebuildDropperOrb()
     }
 }
 
@@ -1062,6 +1145,7 @@ extension MergeScene {
             world.addChild(blob)
         }
         isPaused = gameOver
+        rebuildDropperOrb()
         gameDelegate?.mergeScene(self, didChangeScore: score)
         gameDelegate?.mergeScene(self, didChangeCombo: 0)
         gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
@@ -1074,6 +1158,8 @@ extension MergeScene {
         size = newSize
         statics.removeAllChildren()
         childNode(withName: "jar")?.removeFromParent()
+        childNode(withName: "jarForeground")?.removeFromParent()
+        childNode(withName: "dropper")?.removeFromParent()
         dangerLine?.removeFromParent()
         dangerCountdownLabel?.removeFromParent()
         guideLine?.removeFromParent()
@@ -1117,6 +1203,13 @@ extension MergeScene {
         world.addChild(b)
     }
 
+    /// DEBUG-only: the text labels currently in the world, for the
+    /// acceptance suite's no-big-banners check (a real Supernova must
+    /// leave only the small "+points" popup in the world).
+    func worldLabels() -> [SKLabelNode] {
+        world.children.compactMap { $0 as? SKLabelNode }
+    }
+
     static func regressionChecks() -> [String: Bool] {
         var checks: [String: Bool] = [:]
         let scene = MergeScene(size: CGSize(width: 393, height: 759))
@@ -1128,7 +1221,27 @@ extension MergeScene {
         checks["scene_setup_idempotent"] = scene.children.count == children
         scene.size = CGSize(width: 375, height: 667)
         scene.resizePreservingRun(to: scene.size)
-        checks["spriteview_resize_rebuilds_jar"] = scene.jarRight == 351 && scene.layoutSize == scene.size
+        checks["spriteview_resize_rebuilds_jar"] =
+            abs(scene.jarRight - (375 - max(10, 375 * 0.03))) < 0.001 && scene.layoutSize == scene.size
+        // Look fix: the jar is the screen — outer width 90–95% of the
+        // scene, height 64–72%. At 375x667 the margins are 11.25 and
+        // the jar is 352.5 wide (94%) by 439 tall (65.8%).
+        let jarW = scene.jarRight - scene.jarLeft
+        let jarH = scene.mouthY - scene.floorY
+        checks["lookfix_jar_is_wide_and_tall"] =
+            jarW / scene.size.width >= 0.90 && jarW / scene.size.width <= 0.95
+            && jarH / scene.size.height >= 0.64 && jarH / scene.size.height <= 0.72
+        // Look fix: the dropper claw holds the current orb and tracks
+        // the aim column; the foreground glass frame exists over the
+        // orbs (z 5), at less than full opacity so it never covers them.
+        let dropper = scene.childNode(withName: "dropper")
+        checks["lookfix_dropper_holds_current_orb"] =
+            dropper?.childNode(withName: "heldOrb") != nil
+        scene.setAimX(120)
+        checks["lookfix_dropper_follows_aim"] = dropper?.position.x == 120
+        let jarFrame = scene.childNode(withName: "jarForeground")?.childNode(withName: "jarFrame") as? SKSpriteNode
+        checks["lookfix_foreground_glass_layer_exists"] =
+            jarFrame != nil && jarFrame!.zPosition == 5 && jarFrame!.alpha < 1
         scene.dropBlob(atX: -1000)
         let first = scene.world.children.compactMap { $0 as? BlobNode }.first!
         checks["drop_clamped_to_jar"] = first.position.x >= scene.jarLeft + first.tier.radius
@@ -1212,7 +1325,7 @@ extension MergeScene {
         pairA.position = CGPoint(x: 170, y: 180)
         pairB.position = CGPoint(x: 210, y: 180)
         let near = BlobNode(tier: .droplet, theme: .classic)
-        near.position = CGPoint(x: 235, y: 180) // 45pt from the merge point, inside 2.6 x 27 = 70.2
+        near.position = CGPoint(x: 235, y: 180) // 45pt from the merge point, inside 2.6 x 24 = 62.4
         let far = BlobNode(tier: .bloom, theme: .classic)
         far.position = CGPoint(x: 310, y: 180) // 120pt away, outside the radius
         scene.world.addChild(pairA)
@@ -1224,8 +1337,13 @@ extension MergeScene {
             .first { $0.tier == .droplet && $0.position == CGPoint(x: 190, y: 180) }
         let nearVelocity = near.physicsBody?.velocity ?? .zero
         let farVelocity = far.physicsBody?.velocity ?? .zero
+        // Threshold 15, not 20: at the Dec 9 radii the newborn Droplet
+        // is 24, so the shove is 70 x (1 - 45/62.4) = 19.5 — the old 20
+        // threshold was tuned to the old 27 radius (70.2 reach, 25.1).
+        // The check pins direction (near moves right, far stays put),
+        // not the old radius.
         checks["shockwave_shoves_neighbours"] = newborn != nil
-            && nearVelocity.dx > 20 && abs(nearVelocity.dy) < 1
+            && nearVelocity.dx > 15 && abs(nearVelocity.dy) < 1
             && farVelocity == .zero
         checks["shockwave_never_teleports"] = near.position == CGPoint(x: 235, y: 180)
             && far.position == CGPoint(x: 310, y: 180)
@@ -1268,33 +1386,31 @@ extension MergeScene {
         checks["chain_heat_resets_on_restart"] = scene.chainHeat == 0
             && scene.physicsWorld.gravity.dy == MergeGame.baseGravity
             && (scene.chainHeatGlowNode?.alpha ?? 1) == 0
-        // EXCEED 2: a long score popup centred on a merge near the jar
-        // wall stays on screen — the "CHAIN x12 · HOT" label ran off
-        // the edge in the first screenshots that caught a live chain
-        // (cut at the left edge in one shot, the right in the other).
-        // Measured at the pop-in's largest scale (1.15x): the first
-        // version of the clamp measured at the 0.6 creation scale and
-        // the label still grew off the edge mid-pop in run 48269803754.
-        // Each edge is measured separately: addScore retires the
-        // previous chain popup, so only the latest one is in the world.
-        scene.addScore(100, at: CGPoint(x: 10, y: 300), label: "CHAIN x12 · HOT")
+        // Look fix: the score popup is the small "+points" label only
+        // (22pt) — the old 34pt CHAIN/MERGE banners are gone, so the
+        // clamp is now measured on the "+100" label at the 1.15 pop
+        // scale. Each edge is measured separately.
+        scene.addScore(100, at: CGPoint(x: 10, y: 300))
         let leftPopup = scene.world.children.compactMap { $0 as? SKLabelNode }.last
         leftPopup?.setScale(1.15)
         let leftOK = leftPopup != nil
             && leftPopup!.frame.minX >= 0 && leftPopup!.frame.maxX <= scene.size.width
-        scene.addScore(100, at: CGPoint(x: scene.size.width - 10, y: 400), label: "CHAIN x12 · HOT")
+            && leftPopup!.text == "+100" && leftPopup!.fontSize == 22
+        scene.addScore(100, at: CGPoint(x: scene.size.width - 10, y: 400))
         let rightPopup = scene.world.children.compactMap { $0 as? SKLabelNode }.last
         rightPopup?.setScale(1.15)
         let rightOK = rightPopup != nil
             && rightPopup!.frame.minX >= 0 && rightPopup!.frame.maxX <= scene.size.width
+            && rightPopup!.text == "+100" && rightPopup!.fontSize == 22
         checks["score_popup_stays_on_screen"] = leftOK && rightOK
-        // EXCEED 1/2: the Supernova banner (FORGE FIRED · x2 +
-        // SUPERNOVA!) stays on screen too. In run 48274107618 the
-        // FORGE FIRED label ran off the left edge even though the
-        // chain popup was clamped: at 40pt it is nearly as wide as
-        // the scene, so even centred it had no margin. It is 32pt
-        // now. Driven through a real prism merge at the jar's left
-        // edge, measured at the 1.15 pop scale.
+        // Look fix: NO big banners in the scene, ever. The Supernova
+        // pays its 2500 and the only label it leaves in the world is
+        // the small "+2500" popup; "FORGE FIRED" and "PRISM!" now live
+        // in the single SwiftUI notification slot (pinned in
+        // NativeAcceptance, where a view model exists). Driven through
+        // a real prism merge at the jar's left edge, measured at the
+        // 1.15 pop scale. This replaces supernova_banner_stays_on_screen,
+        // which pinned the old architecture.
         scene.reset()
         let prismA = BlobNode(tier: .prism, theme: .classic)
         let prismB = BlobNode(tier: .prism, theme: .classic)
@@ -1302,20 +1418,37 @@ extension MergeScene {
         prismB.position = CGPoint(x: 60, y: 300)
         scene.world.addChild(prismA)
         scene.world.addChild(prismB)
-        scene.mergeIfEligible(prismA, prismB) // Supernova: both labels added
-        let bannerLabels = scene.world.children.compactMap { $0 as? SKLabelNode }
-        for banner in bannerLabels { banner.setScale(1.15) }
-        checks["supernova_banner_stays_on_screen"] = bannerLabels.count == 2
-            && bannerLabels.allSatisfy { $0.frame.minX >= 0 && $0.frame.maxX <= scene.size.width }
-        // EXCEED 2: only one chain popup is ever visible — a new chain
-        // label retires the previous one, so x8/x9/x10 never stack
-        // (they did in run 48274107618). Two chain popups in a row
-        // leave exactly one in the world.
+        scene.mergeIfEligible(prismA, prismB) // Supernova
+        let worldLabels = scene.world.children.compactMap { $0 as? SKLabelNode }
+        for banner in worldLabels { banner.setScale(1.15) }
+        checks["lookfix_no_big_banners_in_scene"] =
+            worldLabels.count == 1
+            && worldLabels.allSatisfy { $0.fontSize <= 24 && $0.text == "+2500" }
+            && worldLabels.allSatisfy { $0.frame.minX >= 0 && $0.frame.maxX <= scene.size.width }
+        // Look fix: two merges in a row leave exactly two small
+        // "+points" popups in the world — never a stacked chain banner.
+        // This replaces chain_popup_replaces_previous, which pinned the
+        // old retire-the-previous-chain-label dedup.
         scene.reset()
-        scene.addScore(100, at: CGPoint(x: 200, y: 300), label: "CHAIN x8 · HOT")
-        scene.addScore(100, at: CGPoint(x: 200, y: 300), label: "CHAIN x9 · HOT")
-        checks["chain_popup_replaces_previous"] =
-            scene.world.children.compactMap { $0 as? SKLabelNode }.count == 1
+        scene.addScore(100, at: CGPoint(x: 200, y: 300))
+        scene.addScore(100, at: CGPoint(x: 200, y: 300))
+        let compactPopups = scene.world.children.compactMap { $0 as? SKLabelNode }
+        checks["lookfix_score_popups_are_compact_only"] =
+            compactPopups.count == 2
+            && compactPopups.allSatisfy { $0.fontSize == 22 && ($0.text ?? "").hasPrefix("+") }
+        // Look fix: the lookfix test pile packs 23 orbs, all below the
+        // danger line — the same pile the --show-fired-forge hook stages.
+        scene.reset()
+        for item in MergeScene.lookfixTestPile {
+            let blob = BlobNode(tier: item.tier, theme: .classic)
+            blob.position = CGPoint(
+                x: scene.jarLeft + item.x * (scene.jarRight - scene.jarLeft),
+                y: scene.floorY + item.y * (scene.mouthY - scene.floorY))
+            scene.world.addChild(blob)
+        }
+        let pileBlobs = scene.world.children.compactMap { $0 as? BlobNode }
+        checks["lookfix_test_pile_packs_twenty_three"] = pileBlobs.count == 23
+            && pileBlobs.allSatisfy { $0.position.y + $0.tier.radius < scene.dangerY }
         // Batch 1 art wiring: the forge backdrop, glass jar, six tier
         // orbs, burst shards, and drop guide are the shipped art, not the
         // procedural renderer. The art must load; the Classic orbs must
@@ -1369,9 +1502,35 @@ extension MergeScene {
         let burstNode = GlassRenderer.burst(at: .zero, color: .white, radius: 27)
         checks["wiring_burst_carries_shard_sprite"] =
             burstNode.children.compactMap { $0 as? SKSpriteNode }.count == 1
+        // Look fix: shake is view-layer only. The scene never shakes
+        // anything — after a Supernova AND a tier-4 merge, no scene node
+        // (world, jar, foreground glass, dropper, background) carries a
+        // "shake" action. The old scene.shake() jittered the jar node;
+        // it is deleted. The gated shake itself (Reduce Motion on =
+        // no shake, off = shake on Supernova/Prism) is pinned at the
+        // view-model level in NativeAcceptance, where a view model
+        // exists, under the same reduced_motion_no_shake name.
+        scene.reset()
         scene.reduceMotion = true
-        scene.shake(intensity: 9)
-        checks["reduced_motion_no_shake"] = scene.childNode(withName: "jar")?.action(forKey: "shake") == nil
+        let shakeA = BlobNode(tier: .prism, theme: .classic)
+        let shakeB = BlobNode(tier: .prism, theme: .classic)
+        shakeA.position = CGPoint(x: 170, y: 180)
+        shakeB.position = CGPoint(x: 210, y: 180)
+        scene.world.addChild(shakeA)
+        scene.world.addChild(shakeB)
+        scene.mergeIfEligible(shakeA, shakeB) // Supernova, Reduce Motion on
+        let shakeC = BlobNode(tier: .bloom, theme: .classic)
+        let shakeD = BlobNode(tier: .bloom, theme: .classic)
+        shakeC.position = CGPoint(x: 170, y: 180)
+        shakeD.position = CGPoint(x: 210, y: 180)
+        scene.world.addChild(shakeC)
+        scene.world.addChild(shakeD)
+        scene.mergeIfEligible(shakeC, shakeD) // tier-4 merge
+        let shakenNodes = ["jar", "jarForeground", "dropper", "background"]
+            .compactMap { scene.childNode(withName: $0) }
+        checks["lookfix_shake_is_view_layer_only"] =
+            scene.world.action(forKey: "shake") == nil
+            && shakenNodes.allSatisfy { $0.action(forKey: "shake") == nil }
         checks["physics_world_never_shakes"] = scene.world.action(forKey: "shake") == nil
         scene.reset()
         let high = BlobNode(tier: .bloom, theme: .classic)

@@ -12,6 +12,26 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     @Published var nextTier: BlobTier = .droplet
     /// Live cascade multiplier: 1 = single merge, 2+ = chain, 0 = no chain.
     @Published var combo = 0
+    // MARK: - Look fix: single-slot notification + view-layer shake
+    /// The one compact event notification shown in the HUD's second
+    /// row (the separate layout zone). Only one notification is ever
+    /// shown: the event-priority system (Supernova 5 > Prism 4 > Forge
+    /// activation 3 > Chain HOT 2) decides which, and simultaneous
+    /// info combines into one pill ("SUPERNOVA · ×24 CHAIN"). Ordinary
+    /// merges show no pill — the scene's small "+points" popup is the
+    /// feedback. The pill auto-clears after ~1.6s; the hook strip
+    /// returns underneath it, so the row never changes height.
+    @Published var activeNotification: String?
+    private var activeNotificationPriority = 0
+    private var notificationTask: Task<Void, Never>?
+    /// View-layer shake trigger: increments only on exceptional events
+    /// (Supernova, Prism creation) and only when Reduce Motion is off.
+    /// The SwiftUI view shakes the SpriteView on this nonce — the
+    /// physics world and the scene never shake (see
+    /// lookfix_shake_is_view_layer_only). `reduceMotion` is set by the
+    /// view from the accessibility environment, alongside the scene's.
+    @Published var shakeNonce = 0
+    var reduceMotion = false
     /// Lifetime named milestones (first Prism / Supernova / score targets).
     /// Never resets on restart; persists one boolean per milestone.
     @Published var achievedMilestones: Set<ScoreMilestone> = []
@@ -1030,6 +1050,36 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     // MARK: - MergeSceneDelegate
 
+    /// Shows the single notification pill, replacing the current one
+    /// only when the new event's priority is at least as high. A lower-
+    /// priority event never overwrites a higher one, and two events
+    /// never stack. The pill clears itself after ~1.6s.
+    func showNotification(_ text: String, priority: Int) {
+        guard priority >= activeNotificationPriority else { return }
+        activeNotification = text
+        activeNotificationPriority = priority
+        notificationTask?.cancel()
+        notificationTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.6))
+            guard !Task.isCancelled else { return }
+            activeNotification = nil
+            activeNotificationPriority = 0
+        }
+    }
+
+    /// The chain suffix appended to event pills when a chain is live:
+    /// " · ×24 CHAIN". Empty when the combo is below 2.
+    private var chainSuffix: String {
+        combo >= 2 ? " · ×\(combo) CHAIN" : ""
+    }
+
+    /// Increments the view-layer shake trigger, unless Reduce Motion
+    /// is on. Called only for exceptional events (Supernova, Prism).
+    private func requestShake() {
+        guard !reduceMotion else { return }
+        shakeNonce += 1
+    }
+
     func mergeScene(_ scene: MergeScene, didChangeScore score: Int) {
         if self.score != score { self.score = score }
         // The Classic best is Classic-only: a Rush score (120s) or a
@@ -1064,9 +1114,13 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     /// EXCEED 2: the chain-heat state (1.0 = just went hot at x5+, 0.0 =
     /// burned out). Drives the HOT chip and the flame color; the shimmer
-    /// itself lives in the scene.
+    /// itself lives in the scene. Look fix: ignition also fires the
+    /// Chain HOT notification (priority 2) — one pill, never a banner.
     func mergeScene(_ scene: MergeScene, didChangeChainHeat heat: CGFloat) {
         chainHot = heat > 0
+        if heat > 0 {
+            showNotification("CHAIN ×\(combo) · HOT", priority: 2)
+        }
     }
 
     /// Rush countdown, once per second from the scene. The HUD reads this.
@@ -1107,6 +1161,11 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             // recorded in the Codex with a unique shard pattern, and the
             // first Supernova of the day pays 25 bonus Embers.
             forgeFiredThisRun = true
+            // Look fix: the Supernova is the top-priority event (5) —
+            // one pill combining the Forge firing and the live chain,
+            // plus the view-layer shake. No in-scene banner.
+            showNotification("SUPERNOVA · FORGE FIRED ×2" + chainSuffix, priority: 5)
+            requestShake()
             let todayKey = DailyChallenge.todayKey()
             let isMasterwork = masterworkPendingCount > 0
             if isMasterwork {
@@ -1134,6 +1193,15 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     func mergeScene(_ scene: MergeScene, didReachMilestone milestone: ScoreMilestone) {
         markMilestone(milestone)
+        // Look fix: a Prism creation is priority 4 — one "PRISM!" pill
+        // (with the live chain suffix) plus the view-layer shake. The
+        // first-Supernova milestone has no pill of its own: the
+        // Supernova pill from didMerge already announced it. Score
+        // milestones stay silent (the game-over screen lists them).
+        if milestone == .firstPrism {
+            showNotification("PRISM!" + chainSuffix, priority: 4)
+            requestShake()
+        }
     }
 
     func mergeSceneCheckpoint(_ scene: MergeScene) { saveRun() }
@@ -1157,6 +1225,10 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 struct GameView: View {
     @StateObject var viewModel: GameViewModel
     @State private var accessibleDropPosition: CGFloat = 0.5
+    /// View-layer shake phase: 0 = still, animated 0 → 1 on each
+    /// shakeNonce bump (Supernova / Prism), then reset. The SpriteView
+    /// shakes; the HUD and the physics world never do.
+    @State private var shakePhase: CGFloat = 0
     @EnvironmentObject var store: StoreManager
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1165,6 +1237,16 @@ struct GameView: View {
         GeometryReader { geo in
             ZStack(alignment: .top) {
                 SpriteView(scene: viewModel.scene(for: geo.size))
+                    .modifier(ShakeEffect(animatableData: shakePhase))
+                    .onChange(of: viewModel.shakeNonce) { _, _ in
+                        guard !reduceMotion else { return }
+                        shakePhase = 0
+                        withAnimation(.easeOut(duration: 0.4)) { shakePhase = 1 }
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(450))
+                            shakePhase = 0
+                        }
+                    }
                     .onTapGesture { location in
                         viewModel.drop(at: location, in: geo.size)
                     }
@@ -1224,10 +1306,12 @@ struct GameView: View {
                 }
                 VStack {
                     Spacer()
-                    // Earned jar tools: play controls, not a task list.
-                    // They appear only once earned, and only during a run.
+                    // Earned jar tools: wide rounded-rect buttons below
+                    // the jar (look fix, review §1A), thumb-reachable,
+                    // never covering physics. They appear only once
+                    // earned, and only during a run.
                     if !viewModel.earnedTools.isEmpty && !viewModel.isGameOver {
-                        HStack(spacing: 16) {
+                        HStack(spacing: 12) {
                             ForEach(JarTool.allCases) { tool in
                                 if viewModel.earnedTools.contains(tool) {
                                     let used = viewModel.usedTools.contains(tool)
@@ -1236,16 +1320,17 @@ struct GameView: View {
                                         Haptics.selection()
                                         _ = viewModel.useTool(tool)
                                     } label: {
-                                        VStack(spacing: 2) {
+                                        HStack(spacing: 6) {
                                             Image(systemName: used ? "checkmark.circle.fill" : tool.systemImage)
-                                                .font(.title3)
                                             Text(tool.name)
-                                                .font(.caption2.weight(.bold))
                                         }
+                                        .font(.subheadline.weight(.bold))
                                         .foregroundColor(.white.opacity(used ? 0.45 : 0.95))
-                                        .padding(10)
+                                        .frame(minWidth: 100, minHeight: 54)
                                         .background(.white.opacity(0.12))
-                                        .clipShape(Circle())
+                                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                                        .overlay(RoundedRectangle(cornerRadius: 12)
+                                            .stroke(Color(red: 0.9, green: 0.65, blue: 0.25).opacity(0.5), lineWidth: 1))
                                     }
                                     .disabled(used)
                                     .accessibilityLabel("\(tool.name) tool: \(tool.detail)")
@@ -1254,22 +1339,39 @@ struct GameView: View {
                         }
                         .padding(.bottom, 8)
                     }
-                    Text("Tap to drop · Match two to merge")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.75))
-                        .padding(.bottom, 24)
-                        .allowsHitTesting(false)
+                    // Tier strip: the miniature progression ladder — our
+                    // actual six tiers up to Prism, Batch 1 art, each
+                    // orb sized by its real radius (Prism anchors the
+                    // strip). Display-only; the dropper holds the orb.
+                    HStack(spacing: 4) {
+                        ForEach(BlobTier.allCases) { tier in
+                            BlobPreviewView(tier: tier, theme: store.selectedTheme,
+                                            size: 26, proportionalAnchor: .prism).equatable()
+                            if tier != .prism {
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundColor(.white.opacity(0.4))
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color.black.opacity(0.35))
+                    .clipShape(Capsule())
+                    .padding(.bottom, 20)
                 }
             }
             .onAppear {
                 let scene = viewModel.scene(for: geo.size)
                 scene.reduceMotion = reduceMotion
+                viewModel.reduceMotion = reduceMotion
                 let saved = scene.snapshot(continueUsed: viewModel.continueUsed, isNewBest: viewModel.isNewBest)
                 viewModel.currentTier = saved.current
                 viewModel.nextTier = saved.next
             }
             .onChange(of: reduceMotion) { _, value in
                 viewModel.scene(for: geo.size).reduceMotion = value
+                viewModel.reduceMotion = value
             }
         }
         .background(Color.black.ignoresSafeArea())
@@ -1322,127 +1424,214 @@ struct GameView: View {
 
 // MARK: - HUD
 
+/// Compact top band (look fix, review §1A): ~96pt tall, ~40% narrower
+/// than the old HUD. Row 1 is score / one status line / NEXT preview /
+/// Forge + Settings. Row 2 is a fixed-height (36pt) slot holding EITHER
+/// the hook strip (active quest + progress, Forge Rank + XP, streak,
+/// next unlock) OR the single event-notification pill — never both, so
+/// the row never changes height and no banner ever overlaps the play
+/// area. The DROP preview is gone: the dropper claw above the jar
+/// shows the current orb.
 private struct HUDView: View {
     @ObservedObject var viewModel: GameViewModel
     @EnvironmentObject var store: StoreManager
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("SCORE")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundColor(Palette.score.swiftUIColor)
-                Text("\(viewModel.score)")
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .foregroundColor(.white)
-                    .contentTransition(.numericText())
-                HStack(spacing: 4) {
-                    Text("BEST")
+        VStack(spacing: 4) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("SCORE")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundColor(Palette.score.swiftUIColor)
+                    Text("\(viewModel.score)")
+                        .font(.system(.title2, design: .rounded, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .foregroundColor(.white)
+                        .contentTransition(.numericText())
+                    HStack(spacing: 4) {
+                        Text("BEST")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundColor(.white.opacity(0.55))
+                        Text("\(viewModel.best)")
+                            .font(.caption2.weight(.bold))
+                            .foregroundColor(Palette.best.swiftUIColor)
+                    }
+                }
+                // One status line, highest priority wins: the chain you
+                // are holding, the fired Forge, the mode clock, then the
+                // next target. Never a stack of chips.
+                VStack(alignment: .leading, spacing: 0) {
+                    Spacer(minLength: 0)
+                    statusLine
+                    Spacer(minLength: 0)
+                }
+                Spacer()
+                VStack(spacing: 2) {
+                    Text("NEXT")
                         .font(.caption2.weight(.semibold))
                         .foregroundColor(.white.opacity(0.55))
-                    Text("\(viewModel.best)")
-                        .font(.caption.weight(.bold))
-                        .foregroundColor(Palette.best.swiftUIColor)
+                    BlobPreviewView(tier: viewModel.nextTier,
+                                    theme: store.selectedTheme, size: 34,
+                                    proportionalAnchor: .bloom).equatable()
                 }
-                // Visible cascade multiplier: climbs mid-cascade (x2, x3…)
-                // and falls back when the chain window lapses.
-                // EXCEED 2: at x5+ the chip turns red and says HOT — the
-                // chain you are holding, and the heat that comes with it.
-                if viewModel.combo >= 2 {
-                    HStack(spacing: 4) {
-                        Image(systemName: "flame.fill")
-                        Text(viewModel.chainHot ? "CHAIN ×\(viewModel.combo) · HOT" : "CHAIN ×\(viewModel.combo)")
-                    }
+                Button {
+                    SoundManager.shared.play(.click)
+                    Haptics.selection()
+                    viewModel.showForge = true
+                } label: {
+                    Image(systemName: "flame.fill")
+                        .font(.title3)
+                        .foregroundColor(.white.opacity(0.9))
+                        .padding(8)
+                        .background(.white.opacity(0.12))
+                        .clipShape(Circle())
+                }
+                .accessibilityLabel("Forge, rank \(viewModel.forgeRank), \(viewModel.embers) embers")
+                .padding(.top, 2)
+                Button {
+                    SoundManager.shared.play(.click)
+                    Haptics.selection()
+                    viewModel.showSettings = true
+                } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.title3)
+                        .foregroundColor(.white.opacity(0.9))
+                        .padding(8)
+                        .background(.white.opacity(0.12))
+                        .clipShape(Circle())
+                }
+                .accessibilityLabel("Settings")
+                .padding(.top, 2)
+            }
+            // Row 2: the separate layout zone. Notification pill wins
+            // while an event is live; the hook strip owns the slot the
+            // rest of the time.
+            if let note = viewModel.activeNotification {
+                Text(note)
                     .font(.caption.weight(.black))
-                    .foregroundColor(viewModel.chainHot ? Palette.danger.swiftUIColor : Palette.best.swiftUIColor)
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color(red: 0.35, green: 0.2, blue: 0.08).opacity(0.92))
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(Color(red: 0.9, green: 0.65, blue: 0.25), lineWidth: 1))
+                    .frame(height: 36)
                     .transition(.scale.combined(with: .opacity))
+            } else {
+                HookStripView(viewModel: viewModel)
+                    .frame(height: 36)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 4)
+        .animation(.easeInOut(duration: 0.15), value: viewModel.combo)
+    }
+
+    @ViewBuilder
+    private var statusLine: some View {
+        if viewModel.chainHot && viewModel.combo >= 2 {
+            HStack(spacing: 4) {
+                Image(systemName: "flame.fill")
+                Text("CHAIN ×\(viewModel.combo) · HOT")
+            }
+            .font(.caption.weight(.black))
+            .foregroundColor(Palette.danger.swiftUIColor)
+        } else if viewModel.combo >= 2 {
+            HStack(spacing: 4) {
+                Image(systemName: "flame.fill")
+                Text("CHAIN ×\(viewModel.combo)")
+            }
+            .font(.caption.weight(.black))
+            .foregroundColor(Palette.best.swiftUIColor)
+        } else if viewModel.forgeFiredThisRun {
+            HStack(spacing: 4) {
+                Image(systemName: "flame.fill")
+                Text("FORGE FIRED · ×2")
+            }
+            .font(.caption.weight(.black))
+            .foregroundColor(Palette.best.swiftUIColor)
+        } else if viewModel.mode == .rush {
+            let remaining = viewModel.rushTimeRemaining
+            HStack(spacing: 4) {
+                Image(systemName: "timer")
+                Text("\(Int(remaining) / 60):\(String(format: "%02d", Int(remaining) % 60))")
+            }
+            .font(.title3.weight(.black))
+            .foregroundColor(remaining <= 30 ? Palette.danger.swiftUIColor : .white)
+        } else if viewModel.mode == .rescue {
+            Text("RESCUE · CLEAR THE JAR")
+                .font(.caption2.weight(.black))
+                .foregroundColor(Palette.best.swiftUIColor)
+        } else if viewModel.isDailyRun {
+            Text("DAILY CHALLENGE")
+                .font(.caption2.weight(.black))
+                .foregroundColor(Palette.best.swiftUIColor)
+        } else if let next = viewModel.nextMilestone {
+            Text("TARGET \(next.title.uppercased())")
+                .font(.caption2.weight(.semibold))
+                .foregroundColor(.white.opacity(0.55))
+                .lineLimit(1)
+        }
+    }
+}
+
+/// The live hook strip: the first active quest with its progress bar,
+/// the Forge Rank with XP progress, the daily streak, and the next
+/// unlock. Compact, on the gameplay screen, never a sheet — the
+/// standing continuous-play rule. Shows only while no event
+/// notification owns the slot.
+private struct HookStripView: View {
+    @ObservedObject var viewModel: GameViewModel
+    var body: some View {
+        HStack(spacing: 10) {
+            if let instance = viewModel.activeQuests.first,
+               let def = instance.definition {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(def.title) \(viewModel.progress(for: def))/\(def.target)")
+                        .font(.caption2.weight(.bold))
+                        .foregroundColor(.white.opacity(0.9))
+                        .lineLimit(1)
+                    ProgressView(value: Double(min(viewModel.progress(for: def), def.target)),
+                                 total: Double(def.target))
+                        .progressViewStyle(.linear)
+                        .tint(Palette.best.swiftUIColor)
+                        .frame(height: 3)
                 }
-                // EXCEED 1: the fired Forge — a Supernova this run lit it,
-                // and every merge pays double for the rest of the run.
-                if viewModel.forgeFiredThisRun {
-                    HStack(spacing: 4) {
-                        Image(systemName: "flame.fill")
-                        Text("FORGE FIRED · ×2")
-                    }
-                    .font(.caption.weight(.black))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                let progress = viewModel.forgeRankProgress
+                Text("RANK \(progress.rank) \(ForgeRank.title(for: progress.rank).uppercased())")
+                    .font(.caption2.weight(.black))
                     .foregroundColor(Palette.best.swiftUIColor)
-                    .transition(.scale.combined(with: .opacity))
+                    .lineLimit(1)
+                Text("\(progress.intoRank)/\(progress.needed) XP")
+                    .font(.caption2)
+                    .foregroundColor(.white.opacity(0.55))
+                    .lineLimit(1)
+            }
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(spacing: 3) {
+                    Image(systemName: "flame.fill")
+                    Text("\(viewModel.dailyStreak)")
                 }
-                // Next named target, so the run always has something to aim at.
-                if let next = viewModel.nextMilestone {
-                    Text("TARGET \(next.title.uppercased())")
-                        .font(.caption2.weight(.semibold))
+                .font(.caption2.weight(.bold))
+                .foregroundColor(.white.opacity(0.9))
+                if let unlock = ForgeUnlock.all.first(where: { !$0.isUnlocked(atRank: viewModel.forgeRank) }) {
+                    Text("NEXT: \(unlock.name.uppercased())")
+                        .font(.caption2)
+                        .foregroundColor(.white.opacity(0.55))
+                        .lineLimit(1)
+                } else {
+                    Text("ALL UNLOCKED")
+                        .font(.caption2)
                         .foregroundColor(.white.opacity(0.55))
                         .lineLimit(1)
                 }
-                // A daily run is seeded: same drops for everyone today.
-                if viewModel.isDailyRun {
-                    Text("DAILY CHALLENGE")
-                        .font(.caption2.weight(.black))
-                        .foregroundColor(Palette.best.swiftUIColor)
-                }
-                // Rush countdown: the whole mode is a race against it.
-                // Rescue label: the run's job is clearing the packed jar.
-                // Status only — never a task list — so it belongs in the HUD.
-                if viewModel.mode == .rush {
-                    let remaining = viewModel.rushTimeRemaining
-                    HStack(spacing: 4) {
-                        Image(systemName: "timer")
-                        Text("\(Int(remaining) / 60):\(String(format: "%02d", Int(remaining) % 60))")
-                    }
-                    .font(.title3.weight(.black))
-                    .foregroundColor(remaining <= 30 ? Palette.danger.swiftUIColor : .white)
-                } else if viewModel.mode == .rescue {
-                    Text("RESCUE · CLEAR THE JAR")
-                        .font(.caption2.weight(.black))
-                        .foregroundColor(Palette.best.swiftUIColor)
-                }
             }
-            .animation(.easeInOut(duration: 0.15), value: viewModel.combo)
-            Spacer()
-            VStack(spacing: 4) {
-                Text("DROP / NEXT")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundColor(.white.opacity(0.55))
-                HStack(spacing: 6) {
-                    BlobPreviewView(tier: viewModel.currentTier,
-                                    theme: store.selectedTheme, size: 54).equatable()
-                    BlobPreviewView(tier: viewModel.nextTier,
-                                    theme: store.selectedTheme, size: 34).equatable()
-                }
-            }
-            Button {
-                SoundManager.shared.play(.click)
-                Haptics.selection()
-                viewModel.showForge = true
-            } label: {
-                Image(systemName: "flame.fill")
-                    .font(.title2)
-                    .foregroundColor(.white.opacity(0.9))
-                    .padding(10)
-                    .background(.white.opacity(0.12))
-                    .clipShape(Circle())
-            }
-            .accessibilityLabel("Forge, rank \(viewModel.forgeRank), \(viewModel.embers) embers")
-            .padding(.top, 2)
-            Button {
-                SoundManager.shared.play(.click)
-                Haptics.selection()
-                viewModel.showSettings = true
-            } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.title2)
-                    .foregroundColor(.white.opacity(0.9))
-                    .padding(10)
-                    .background(.white.opacity(0.12))
-                    .clipShape(Circle())
-            }
-            .accessibilityLabel("Settings")
-            .padding(.top, 2)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
     }
 }
 
@@ -1452,6 +1641,12 @@ struct BlobPreviewView: View, Equatable {
     let tier: BlobTier
     let theme: BlobTheme
     let size: CGFloat
+    /// When set, the orb renders at its real radius, scaled so the
+    /// anchor tier fills the view (radius size*0.30) — the tier strip
+    /// and the NEXT preview show the true size ladder, not six
+    /// same-size orbs. Floored at size*0.14 so the smallest tier stays
+    /// visible. Nil = the old fixed radius (Codex, settings).
+    var proportionalAnchor: BlobTier? = nil
 
     var body: some View {
         SpriteView(scene: makeScene(), options: [.allowsTransparency])
@@ -1463,9 +1658,28 @@ struct BlobPreviewView: View, Equatable {
         let scene = SKScene(size: CGSize(width: size, height: size))
         scene.scaleMode = .resizeFill
         scene.backgroundColor = .clear
-        let node = GlassRenderer.mergeBlobNode(radius: size * 0.30, tier: tier, theme: theme)
+        let radius: CGFloat
+        if let anchor = proportionalAnchor {
+            radius = max(size * 0.14, tier.radius * (size * 0.30 / anchor.radius))
+        } else {
+            radius = size * 0.30
+        }
+        let node = GlassRenderer.mergeBlobNode(radius: radius, tier: tier, theme: theme)
         node.position = CGPoint(x: size / 2, y: size / 2)
         scene.addChild(node)
         return scene
+    }
+}
+
+/// View-layer screen shake (look fix): a small jitter of the SpriteView
+/// only — the HUD stays still, the physics world never moves, and it
+/// only fires on the view model's shakeNonce (Supernova / Prism,
+/// Reduce-Motion-gated). ~0.4s, ±7pt horizontal, ±3pt vertical.
+private struct ShakeEffect: GeometryEffect {
+    var animatableData: CGFloat
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let dx = 7 * sin(animatableData * .pi * 2 * 3)
+        let dy = 3 * cos(animatableData * .pi * 2 * 3)
+        return ProjectionTransform(CGAffineTransform(translationX: dx, y: dy))
     }
 }

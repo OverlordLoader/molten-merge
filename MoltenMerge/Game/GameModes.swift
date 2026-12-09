@@ -104,11 +104,15 @@ enum RescueRules {
 ///   Star is present, with mergeable pairs separated by other tiers.
 /// - Lifts are ABSOLUTE points above the floor, not normalized heights:
 ///   a normalized deal sinks the bottom Star into the floor on the
-///   shorter 375x667 scene (mouthY-floorY is only 403pt there, so a
+///   shorter 375x667 scene (mouthY-floorY is only 439pt there, so a
 ///   0.12 row puts a Star's bottom below floorY). Absolute lifts fit
 ///   every scene: every orb's bottom sits above the floor and every
 ///   top sits below the danger line even on the shortest scene
-///   (floorY 96, dangerY 379 at 667pt tall; 471 at 759pt tall).
+///   (floorY 96, dangerY 430 at 667pt tall; floorY 114, dangerY 489
+///   at 759pt tall). Re-validated for the Dec 9 radii (18/24/30/36/
+///   44/52) and the look-fix jar: the smaller radii only widen the
+///   clearances, and the tier layout — hence winnability — is
+///   unchanged.
 /// - x is a normalized snapshot coordinate across the jar width
 ///   (jarLeft...jarRight), exactly as RunSnapshot stores it; lift is
 ///   points above floorY.

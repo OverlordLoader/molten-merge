@@ -42,6 +42,46 @@ entries are added per change. The VISION.md changelog mirrors these.
   warm orange-red swirls (mean hues 18/16/11 degrees), distinct mainly
   by ascending size, not hue. Flagged in the wiring evidence, not
   silently shipped.
+- Look fix (ChatGPT design review §1, Dec 9): the Rush gameplay layout
+  rebuilt per the review — jar 90-95% of screen width, 64-72% of height;
+  compact top band (~96pt) with score/best, one status line, NEXT preview
+  and smaller Forge/Settings buttons; the live hook strip (active quest +
+  progress, Forge Rank + XP, streak, next unlock) in a fixed 36pt slot on
+  the gameplay screen; brass/obsidian dropper claw above the jar holding
+  the current orb and tracking the aim; foreground glass layer so orbs
+  render between the rear jar and the frame (alpha 0.38); Shuffle/Swap/
+  Bomb as wide buttons below the jar; tier strip (six tiers, Batch 1 art,
+  true radii) at the bottom; permanent "Tap to drop" text removed.
+  - Sizing correction (Henry, Dec 9: "balls might be too big"): tier radii
+    20/27/35/44/54/65 -> 18/24/30/36/44/52, re-proportioned against the new
+    jar so 15-20 orbs genuinely fit with planning room (a 23-orb pile
+    tops out at ~0.74 of jar height; a full jar holds ~28-30). Rendered
+    diameters still equal physics diameters (one `radius` drives both).
+    The Rescue deal was re-validated for the new jar + radii (same tiers,
+    same lifts; clearances only widen). The tier strip and NEXT preview
+    now render each tier at its true radius.
+  - Banners fixed as a layout bug, not a clamp: big in-scene labels
+    ("FORGE FIRED", "PRISM!", chain banners) are gone; merges show only
+    the small "+points" popup in the scene, and every bigger event goes
+    through one priority-ordered notification pill (Supernova > Prism >
+    Forge activation > Chain HOT) in the HUD's fixed slot, combining
+    simultaneous info ("SUPERNOVA · ×24 CHAIN"). No overlapping banners.
+  - Screen shake is view-layer only (the SpriteView, ~0.4s, ±7pt) on
+    Supernova/Prism, Reduce-Motion-gated; the scene no longer shakes
+    anything and the physics world never moves. The old scene.shake()
+    and the in-scene banner checks were replaced, not deleted: the
+    shake checks now pin the gated view-layer shake
+    (`reduced_motion_no_shake` at VM level, `lookfix_shake_is_view_layer_only`
+    at scene level), and the banner checks now pin "no big labels in the
+    world" + the single-slot notification.
+  - 13 new native acceptance checks pin the look fix (jar proportions,
+    dropper holds/follows aim, foreground glass layer, compact-only score
+    popups, no big banners after a real Supernova, 23-orb test pile,
+    view-layer-only shake, notification priority + Reduce Motion gating,
+    live Supernova pill-not-banner); the shockwave neighbour moved
+    60 -> 48pt and its threshold 20 -> 15 for the smaller Droplet radius
+    (2.6 x 24 = 62.4 reach), and the chain staging now reads the scene's
+    playLayout instead of hardcoded constants.
 
 ### Added
 - Retention layer, Package C (MATCH 11-17 + earned jar tools):
