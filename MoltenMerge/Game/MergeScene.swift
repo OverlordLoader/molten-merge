@@ -142,44 +142,46 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// vertical gaps, so on restore it collapsed, same-tier orbs met,
     /// and the Supernova shockwave cascaded it 23 -> 11 visible (CI
     /// 48290179491). Every heap orb already rests on the floor or is
-    /// nestled on two orbs below (raised 1pt, so it falls 1pt and
-    /// settles — the first heap used an 8pt raise and the simultaneous
-    /// 8pt drop jostled the dense pack into ~8 cascade merges, 23 ->
-    /// 13 visible, CI 48301450962; 1pt is negligible energy), and no
-    /// two same-tier orbs touch — the only merge the pile can start is
-    /// the one the hook stages. The lattice runs at 60pt spacing, so
-    /// same-tier gaps are 12pt (droplets) and 24pt (sparks) — the
-    /// 54pt lattice's 6pt droplet gaps still closed on settle and the
-    /// Supernova's chain heat cascaded it 23 -> 12 (CI 48305271594),
-    /// even with the pair merging cleanly in frame 1 and the
-    /// shockwave reaching no heap orb. The pile holds NO Prisms: two
-    /// r52 Prisms cannot touch on this heap's surface (the nestled cap
-    /// positions are 110+pt apart), so the --show-fired-forge hook adds
-    /// the touching pair in mid-air above the heap (they merge on
-    /// contact before they can fall). Pile top 0.38–0.39, below the
-    /// danger line at 0.76 — verified numerically for the 393x759,
-    /// 390x844, and 402x874 scenes at the Dec 9 radii (18/24/30/36/
-    /// 44/52). NOTE: a tight heap staged as fractions cannot survive
-    /// the SE 375x667 size (the layout scales anisotropically — width
-    /// -4.5%, height -12% — while the radii are fixed), and it never
-    /// has to: this pile is a test artifact staged only at the sizes
-    /// above. Fractions are of the current layout: (x, y, tier) with x
-    /// across the jar width and y up from the floor.
+    /// nestled on two orbs below (raised 0pt — staged at their exact
+    /// nestled points, so nothing falls at all. The 1pt raise still
+    /// lost ~6 orbs on settle alone (CI 48303676107, no Supernova:
+    /// 23 -> 17 heap), and the 8pt raise lost ~10 (CI 48301450962);
+    /// the loss shrank as the raise shrank, so the fall itself was
+    /// the disturbance, not just the gaps. The lattice runs at 60pt
+    /// spacing, so same-tier gaps are 12pt (droplets) and 24pt
+    /// (sparks) — the 54pt lattice's 6pt droplet gaps still closed
+    /// on settle and the Supernova's chain heat cascaded it 23 -> 12
+    /// (CI 48305271594), and the 60pt/1pt lattice also went 23 -> 12
+    /// (CI 48308699478), so the raise, not the spacing, was the
+    /// remaining lever), and no two same-tier orbs touch — the only
+    /// merge the pile can start is the one the hook stages. The pile
+    /// holds NO Prisms: two r52 Prisms cannot touch on this heap's
+    /// surface (the nestled cap positions are 110+pt apart), so the
+    /// --show-fired-forge hook adds the touching pair in mid-air above
+    /// the heap (they merge on contact before they can fall). Pile top
+    /// 0.37–0.39, below the danger line at 0.76 — verified numerically
+    /// for the 393x759, 390x844, and 402x874 scenes at the Dec 9 radii
+    /// (18/24/30/36/44/52). NOTE: a tight heap staged as fractions
+    /// cannot survive the SE 375x667 size (the layout scales
+    /// anisotropically — width -4.5%, height -12% — while the radii are
+    /// fixed), and it never has to: this pile is a test artifact staged
+    /// only at the sizes above. Fractions are of the current layout:
+    /// (x, y, tier) with x across the jar width and y up from the floor.
     static let lookfixTestPile: [(x: CGFloat, y: CGFloat, tier: BlobTier)] = [
         // Floor row: six droplets resting on the floor (y 0.049).
         (0.094, 0.049, .droplet), (0.256, 0.049, .droplet), (0.419, 0.049, .droplet),
         (0.581, 0.049, .droplet), (0.744, 0.049, .droplet), (0.906, 0.049, .droplet),
-        // Second row: five sparks nestled in the gaps (y 0.110).
-        (0.175, 0.110, .spark), (0.338, 0.110, .spark), (0.500, 0.110, .spark),
-        (0.662, 0.110, .spark), (0.825, 0.110, .spark),
-        // Third row: four droplets (y 0.172) + a bloom cap on the right slope.
-        (0.256, 0.172, .droplet), (0.419, 0.172, .droplet), (0.581, 0.172, .droplet),
-        (0.744, 0.172, .droplet), (0.900, 0.206, .bloom),
-        // Fourth row: three sparks (y 0.233).
-        (0.338, 0.233, .spark), (0.500, 0.233, .spark), (0.662, 0.233, .spark),
-        // Top row: two droplets (y 0.295) + a star cap on the left and an orb cap on the right.
-        (0.419, 0.295, .droplet), (0.581, 0.295, .droplet),
-        (0.197, 0.304, .star), (0.724, 0.321, .orb),
+        // Second row: five sparks nestled in the gaps (y 0.108).
+        (0.175, 0.108, .spark), (0.338, 0.108, .spark), (0.500, 0.108, .spark),
+        (0.662, 0.108, .spark), (0.825, 0.108, .spark),
+        // Third row: four droplets (y 0.168) + a bloom cap on the right slope.
+        (0.256, 0.168, .droplet), (0.419, 0.168, .droplet), (0.581, 0.168, .droplet),
+        (0.744, 0.168, .droplet), (0.899, 0.202, .bloom),
+        // Fourth row: three sparks (y 0.227).
+        (0.338, 0.227, .spark), (0.500, 0.227, .spark), (0.662, 0.227, .spark),
+        // Top row: two droplets (y 0.287) + a star cap on the left and an orb cap on the right.
+        (0.419, 0.287, .droplet), (0.581, 0.287, .droplet),
+        (0.200, 0.299, .star), (0.723, 0.313, .orb),
     ]
 
     // Run state.
@@ -1464,8 +1466,10 @@ extension MergeScene {
         // self-merge: no two same-tier orbs may touch, or the staged
         // pile cascades on restore (the old grid lost 23 -> 11 this
         // way). The +2pt margin is the heap's design margin — the orbs
-        // sit 1pt above their nestled points and fall 1pt to settle,
-        // a vertical drop that does not close horizontal gaps.
+        // sit at their exact nestled points (0pt raise) and do not
+        // fall at all, so the only motion is the solver's sub-pt
+        // contact resolution, which does not close the 12pt/24pt
+        // horizontal gaps.
         scene.reset()
         for item in MergeScene.lookfixTestPile {
             let blob = BlobNode(tier: item.tier, theme: .classic)
