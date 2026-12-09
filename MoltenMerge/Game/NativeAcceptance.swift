@@ -1102,17 +1102,29 @@ enum NativeAcceptance {
             // frame and never fall. Their centers sit at 0.70, below
             // the danger line at 0.76 (only their tops cross it, and
             // they are gone in the first physics step), so the danger
-            // countdown never starts. Verified numerically for 393x759,
-            // 390x844, and 402x874. The pair lives in the hook, not in
-            // the pile: two r52 Prisms cannot touch on the heap's
-            // surface (the nestled cap positions there are 110+pt
-            // apart). Classic first: a previous screenshot launch may
-            // have left Rush/Rescue selected, and the mode persists.
+            // countdown never starts. Verified numerically for 393x759
+            // and 402x874. The pair lives in the hook, not in the
+            // pile: two r52 Prisms cannot touch on the heap's surface
+            // (the nestled cap positions there are 110+pt apart).
+            // The pile is ABSOLUTE offsets from (jarLeft, floorY) —
+            // fractions of play height do NOT preserve nestled geometry
+            // (play height varies 493pt at 393x759 to 592pt at 402x874,
+            // so a fraction-exact pile at one size floats ~6pt per row
+            // at the other and cascades 23 -> 11/12: CI 48305271594,
+            // 48308699478, 48311039398, no matter the raise or
+            // spacing). So the hook converts absolute -> fractions
+            // for the LIVE scene via playLayout, exactly as the chain
+            // staging below does — never hardcoded constants.
+            // Classic first: a previous screenshot launch may have left
+            // Rush/Rescue selected, and the mode persists.
             live.startClassicRun()
+            let layout = liveScene.playLayout
+            let jarSpan = layout.right - layout.left
+            let jarHeight = layout.mouth - layout.floor
             liveScene.restore(RunSnapshot(score: 8450, current: .orb, next: .bloom,
                 gameOver: false, continueUsed: false, isNewBest: true,
                 blobs: MergeScene.lookfixTestPile.map {
-                    .init(tier: $0.tier, x: Double($0.x), y: Double($0.y), vx: 0, vy: 0)
+                    .init(tier: $0.tier, x: Double($0.x / jarSpan), y: Double($0.y / jarHeight), vx: 0, vy: 0)
                 } + [
                     .init(tier: .prism, x: 0.423, y: 0.70, vx: 0, vy: 0),
                     .init(tier: .prism, x: 0.577, y: 0.70, vx: 0, vy: 0),

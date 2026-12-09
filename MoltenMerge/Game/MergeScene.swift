@@ -142,46 +142,47 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// vertical gaps, so on restore it collapsed, same-tier orbs met,
     /// and the Supernova shockwave cascaded it 23 -> 11 visible (CI
     /// 48290179491). Every heap orb already rests on the floor or is
-    /// nestled on two orbs below (raised 0pt — staged at their exact
-    /// nestled points, so nothing falls at all. The 1pt raise still
-    /// lost ~6 orbs on settle alone (CI 48303676107, no Supernova:
-    /// 23 -> 17 heap), and the 8pt raise lost ~10 (CI 48301450962);
-    /// the loss shrank as the raise shrank, so the fall itself was
-    /// the disturbance, not just the gaps. The lattice runs at 60pt
-    /// spacing, so same-tier gaps are 12pt (droplets) and 24pt
-    /// (sparks) — the 54pt lattice's 6pt droplet gaps still closed
-    /// on settle and the Supernova's chain heat cascaded it 23 -> 12
-    /// (CI 48305271594), and the 60pt/1pt lattice also went 23 -> 12
-    /// (CI 48308699478), so the raise, not the spacing, was the
-    /// remaining lever), and no two same-tier orbs touch — the only
-    /// merge the pile can start is the one the hook stages. The pile
-    /// holds NO Prisms: two r52 Prisms cannot touch on this heap's
-    /// surface (the nestled cap positions are 110+pt apart), so the
-    /// --show-fired-forge hook adds the touching pair in mid-air above
-    /// the heap (they merge on contact before they can fall). Pile top
-    /// 0.37–0.39, below the danger line at 0.76 — verified numerically
-    /// for the 393x759, 390x844, and 402x874 scenes at the Dec 9 radii
-    /// (18/24/30/36/44/52). NOTE: a tight heap staged as fractions
-    /// cannot survive the SE 375x667 size (the layout scales
-    /// anisotropically — width -4.5%, height -12% — while the radii are
-    /// fixed), and it never has to: this pile is a test artifact staged
-    /// only at the sizes above. Fractions are of the current layout:
-    /// (x, y, tier) with x across the jar width and y up from the floor.
+    /// nestled on two orbs below at its exact nestled point, and no
+    /// two same-tier orbs touch — the only merge the pile can start is
+    /// the one the hook stages. The pile holds NO Prisms: two r52
+    /// Prisms cannot touch on this heap's surface (the nestled cap
+    /// positions are 110+pt apart), so the --show-fired-forge hook adds
+    /// the touching pair in mid-air above the heap (they merge on
+    /// contact before they can fall). Pile top ~0.39 (393x759) /
+    /// ~0.32 (402x874), below the danger line at 0.76.
+    /// ABSOLUTE OFFSETS, not fractions: (x, y) are points from
+    /// (jarLeft, floorY). The pile's physics (radii, nestling) is in
+    /// fixed points, but the snapshot/restore API stages by fractions
+    /// of the play height, and the play height varies 493pt (393x759)
+    /// to 592pt (402x874) — a 20% spread. Fractions of play height
+    /// therefore do NOT preserve nestled geometry: a pile exact at
+    /// 393x759 floats ~6pt per row at 402x874 (the top orbs ~30pt
+    /// high), falls on restore, and cascades 23 -> 11/12 (CI
+    /// 48305271594, 48308699478, 48311039398) no matter the raise
+    /// (8/1/0pt) or spacing (54/60pt) — the raise and spacing were
+    /// never the lever; the fraction scaling was. Absolute offsets are
+    /// scale-invariant: the same pile is exactly nestled at every size
+    /// where it fits (verified 393x759 + 402x874; the lattice is 60pt
+    /// spacing, same-tier gaps 12pt droplets / 24pt sparks). The check
+    /// places these directly; the hook converts them to fractions for
+    /// the live scene via playLayout. NOTE: the pile is 348pt wide and
+    /// fits the 369/378pt jars (393/402); it is not staged at the
+    /// 375x667 SE size and need not fit its 352.5pt jar.
     static let lookfixTestPile: [(x: CGFloat, y: CGFloat, tier: BlobTier)] = [
-        // Floor row: six droplets resting on the floor (y 0.049).
-        (0.094, 0.049, .droplet), (0.256, 0.049, .droplet), (0.419, 0.049, .droplet),
-        (0.581, 0.049, .droplet), (0.744, 0.049, .droplet), (0.906, 0.049, .droplet),
-        // Second row: five sparks nestled in the gaps (y 0.108).
-        (0.175, 0.108, .spark), (0.338, 0.108, .spark), (0.500, 0.108, .spark),
-        (0.662, 0.108, .spark), (0.825, 0.108, .spark),
-        // Third row: four droplets (y 0.168) + a bloom cap on the right slope.
-        (0.256, 0.168, .droplet), (0.419, 0.168, .droplet), (0.581, 0.168, .droplet),
-        (0.744, 0.168, .droplet), (0.899, 0.202, .bloom),
-        // Fourth row: three sparks (y 0.227).
-        (0.338, 0.227, .spark), (0.500, 0.227, .spark), (0.662, 0.227, .spark),
-        // Top row: two droplets (y 0.287) + a star cap on the left and an orb cap on the right.
-        (0.419, 0.287, .droplet), (0.581, 0.287, .droplet),
-        (0.200, 0.299, .star), (0.723, 0.313, .orb),
+        // Floor row: six droplets resting on the floor (y 24.0 = radius).
+        (34.7, 24.0, .droplet), (94.7, 24.0, .droplet), (154.7, 24.0, .droplet),
+        (214.7, 24.0, .droplet), (274.7, 24.0, .droplet), (334.7, 24.0, .droplet),
+        // Second row: five sparks nestled in the gaps (y 53.4).
+        (64.7, 53.4, .spark), (124.7, 53.4, .spark), (184.7, 53.4, .spark),
+        (244.7, 53.4, .spark), (304.7, 53.4, .spark),
+        // Third row: four droplets (y 82.8) + a bloom cap on the right slope.
+        (94.7, 82.8, .droplet), (154.7, 82.8, .droplet), (214.7, 82.8, .droplet),
+        (274.7, 82.8, .droplet), (332.2, 99.9, .bloom),
+        // Fourth row: three sparks (y 112.2).
+        (124.7, 112.2, .spark), (184.7, 112.2, .spark), (244.7, 112.2, .spark),
+        // Top row: two droplets (y 141.6) + a star cap on the left and an orb cap on the right.
+        (154.7, 141.6, .droplet), (214.7, 141.6, .droplet),
+        (73.7, 147.5, .star), (267.1, 154.6, .orb),
     ]
 
     // Run state.
@@ -1466,16 +1467,15 @@ extension MergeScene {
         // self-merge: no two same-tier orbs may touch, or the staged
         // pile cascades on restore (the old grid lost 23 -> 11 this
         // way). The +2pt margin is the heap's design margin — the orbs
-        // sit at their exact nestled points (0pt raise) and do not
-        // fall at all, so the only motion is the solver's sub-pt
-        // contact resolution, which does not close the 12pt/24pt
-        // horizontal gaps.
+        // sit at their exact nestled points (absolute offsets, see
+        // lookfixTestPile) and do not fall at all, so the only motion
+        // is the solver's sub-pt contact resolution, which does not
+        // close the 12pt/24pt horizontal gaps.
         scene.reset()
         for item in MergeScene.lookfixTestPile {
             let blob = BlobNode(tier: item.tier, theme: .classic)
-            blob.position = CGPoint(
-                x: scene.jarLeft + item.x * (scene.jarRight - scene.jarLeft),
-                y: scene.floorY + item.y * (scene.mouthY - scene.floorY))
+            // Absolute offsets from (jarLeft, floorY) — see lookfixTestPile.
+            blob.position = CGPoint(x: scene.jarLeft + item.x, y: scene.floorY + item.y)
             scene.world.addChild(blob)
         }
         let pileBlobs = scene.world.children.compactMap { $0 as? BlobNode }

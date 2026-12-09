@@ -113,7 +113,18 @@ entries are added per change. The VISION.md changelog mirrors these.
       in CI 48305271594 even with the pair merging cleanly in frame 1
       and the shockwave reaching no heap orb; the 60pt/1pt lattice also
       went 23 -> 12 (CI 48308699478), so the raise, not the spacing,
-      was the remaining lever. The pile holds no
+      was the remaining lever. The pile is now ABSOLUTE offsets from
+      (jarLeft, floorY), not fractions: fractions of play height do NOT
+      preserve nestled geometry (play height varies 493pt at 393x759
+      to 592pt at 402x874, a 20% spread), so a fraction-exact pile at
+      one size floats ~6pt per row at the other — the top orbs ~30pt
+      high — falls on restore, and cascades 23 -> 11/12 (CI
+      48305271594, 48308699478, 48311039398) no matter the raise
+      (8/1/0pt) or spacing (54/60pt). The raise and spacing were never
+      the lever; the fraction scaling was. Absolute offsets are
+      scale-invariant (verified 393x759 + 402x874); the check places
+      them directly and the hook converts absolute -> fractions for
+      the live scene via playLayout. The pile holds no
       Prisms — two r52 Prisms cannot touch on the heap's surface (the
       nestled cap positions there are 110+pt apart) — so the
       --show-fired-forge hook adds the touching pair in mid-air above
