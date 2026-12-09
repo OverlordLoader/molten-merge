@@ -1490,7 +1490,16 @@ struct GameView: View {
                 // The chain lives in the headspace badge (scene, left of
                 // the claw) and the status line; the flame column's job
                 // is done by those two, without covering the pile.
-                VStack {
+                // Count-gate fix: the footer stack is spacing 2 (not the
+                // default 8) — the old 8pt stack gap + 8pt paddings made
+                // the SwiftUI footer 92pt + safeBottom, 14pt taller than
+                // the scene's 78pt footer reserve, so the tools row sat
+                // 14pt above the physics floor and clipped the bottom of
+                // floor-resting large orbs. The footer is now 76pt +
+                // safeBottom (tools 44 + gap 4 + stack 2 + tier 22 +
+                // bottom 4), 2pt clear of the floor. Tools stay 44pt,
+                // tier orbs stay 20pt — only dead spacing was cut.
+                VStack(spacing: 2) {
                     Spacer()
                     // Bomb target selection bar (review §4D): appears
                     // only while picking. REMOVE is disabled until an
@@ -1617,14 +1626,17 @@ struct GameView: View {
                                 .accessibilityLabel(tool.name + " tool: " + tool.detail + " " + stateText)
                             }
                         }
-                        .padding(.bottom, 8)
+                        .padding(.bottom, 4)
                     }
                     // Tier strip: the miniature progression ladder — our
                     // actual six tiers up to Prism, Batch 1 art, each
                     // orb sized by its real radius (Prism anchors the
                     // strip). Display-only; the dropper holds the orb.
-                    // Bottom padding is the real safe area + 8 (defect
+                    // Bottom padding is the real safe area + 4 (defect
                     // b: the strip was clipped at the bottom edge).
+                    // Count-gate fix: vertical padding 1 (not 2) — part
+                    // of the 16pt footer trim that clears the tools row
+                    // off the physics floor (see the VStack comment).
                     HStack(spacing: 4) {
                         Text("TIERS")
                             .font(.caption2.weight(.black))
@@ -1640,10 +1652,10 @@ struct GameView: View {
                         }
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 1)
                     .background(Color.black.opacity(0.35))
                     .clipShape(Capsule())
-                    .padding(.bottom, geo.safeAreaInsets.bottom + 8)
+                    .padding(.bottom, geo.safeAreaInsets.bottom + 4)
                 }
             }
             .onAppear {
@@ -1836,9 +1848,15 @@ private struct HUDView: View {
             .font(.caption.weight(.black))
             .foregroundColor(Palette.best.swiftUIColor)
         } else if viewModel.mode == .rescue {
-            Text("RESCUE · CLEAR THE JAR")
+            // Count-gate fix: the old "RESCUE · CLEAR THE JAR" truncated
+            // to "RESCUE · CLEAR THE…" in the HUD row (the status line
+            // shares the row with SCORE/BEST, NEXT, Forge, Settings).
+            // Shorter copy + scale-to-fit, so the full line always shows.
+            Text("RESCUE · CLEAR JAR")
                 .font(.caption2.weight(.black))
                 .foregroundColor(Palette.best.swiftUIColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         } else if viewModel.isDailyRun {
             Text("DAILY CHALLENGE")
                 .font(.caption2.weight(.black))

@@ -175,13 +175,29 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// its own constants, so a layout change never silently de-syncs
     /// the fixture. The fixture is 342 wide and fits every jar the
     /// layout produces (interior ≥ 352.5).
+    /// Package G (2026-12-09, Henry's call "stage wider gaps, hold
+    /// 15+"): the Package F fixture settled to 13 in the fired-forge
+    /// shot because four same-tier pairs sat at 3.2–9.0pt and the live
+    /// settling cascade merged them (Supernova −2, Spark pair −1,
+    /// cascade −4). This fixture re-stages the same 18 orbs
+    /// (3/3/3/4/3/2 Spark/Droplet/Orb/Bloom/Star/Prism) with every
+    /// non-pair same-tier gap ≥ 22pt (min 22.0, verified by a Python
+    /// pocket-builder + gravity settle simulation: zero same-tier
+    /// contacts after settling, settled count 17 = 20 staged − 2
+    /// Supernova − 1 Spark pair). The pile is taller (top edge 370.5
+    /// above the floor, still below the smallest-scene danger line)
+    /// and keeps the big orbs on the floor (2 Prisms + 1 Star), the
+    /// intentional Spark pair at the classic far-left spot with its
+    /// support Star, and the newborn Droplet clear of every Droplet
+    /// (≥ 41pt). Nothing rests on the pair Sparks, so no orb falls
+    /// onto the support Star when the pair merges.
     static let reviewFixture: [(tier: BlobTier, x: CGFloat, y: CGFloat)] = [
-        (.prism, 79.0, 664.0), (.star, 184.0, 674.0), (.prism, 299.0, 664.0),
-        (.spark, 350.0, 613.9), (.star, 144.9, 588.2), (.bloom, 228.7, 603.9),
-        (.orb, 68.6, 580.1), (.bloom, 313.1, 572.6), (.star, 93.2, 509.8),
-        (.bloom, 204.2, 530.7), (.orb, 270.9, 521.2), (.droplet, 158.9, 492.1),
-        (.bloom, 134.4, 437.9), (.orb, 337.0, 510.5), (.droplet, 237.9, 481.7),
-        (.droplet, 297.7, 477.2), (.spark, 40.0, 478.9), (.spark, 40.6, 446.7),
+        (.prism, 79.0, 664.0), (.prism, 211.0, 664.0), (.star, 313.0, 674.0),
+        (.bloom, 277.5, 599.0), (.star, 202.5, 563.4), (.orb, 337.0, 568.2),
+        (.orb, 68.6, 580.1), (.droplet, 145.0, 622.4), (.star, 93.2, 509.8),
+        (.bloom, 172.7, 485.9), (.bloom, 329.0, 501.7), (.orb, 123.0, 441.0),
+        (.droplet, 261.4, 529.4), (.spark, 295.6, 548.1), (.droplet, 344.0, 443.6),
+        (.bloom, 329.0, 385.5), (.spark, 40.0, 478.9), (.spark, 40.6, 446.7),
     ]
 
     /// Absolute offsets from (jarLeft, floorY) for the review fixture,
@@ -382,14 +398,23 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // Header 86 = the HUD content below the safe area (score 42 +
         // gap 4 + retention strip 36 + top padding 4) — 2pt over the
         // review's 84 reservation for the top padding, so the mouth
-        // never sits under the HUD. Footer 78 (tools 44 + gap 8 +
-        // tier 22 + 4). The claw hangs INSIDE the jar (center 49 below
-        // the mouth) — the old claw-above-the-mouth put the mount in
-        // the HUD zone. Danger line at 0.208 of the play height below
-        // the mouth (review: 122/587 = 0.208; the old 0.24 sat too low
-        // and shrank the pile). The floor is safeBottom + footer above
-        // the screen bottom, so the lowest orb never meets the tools
-        // (review geometry: floor 20pt above the tools top).
+        // never sits under the HUD. Footer 78 reserves the SwiftUI
+        // footer below the jar: tools 44 + gap 4 + stack 2 + tier 22 +
+        // bottom 4 = 76, so the floor sits 2pt above the tools row.
+        // (Count-gate fix: the old comment said 78 = tools 44 + gap 8
+        // + tier 22 + 4, but the real SwiftUI footer was 92 — the
+        // default 8pt VStack spacing + 8pt paddings were uncounted —
+        // so the tools row sat 14pt above the floor and clipped the
+        // bottom of floor-resting large orbs. GameView now trims the
+        // dead spacing instead of growing the reserve, so the jar
+        // height is untouched.) The claw hangs INSIDE the jar (center
+        // 49 below the mouth) — the old claw-above-the-mouth put the
+        // mount in the HUD zone. Danger line at 0.208 of the play
+        // height below the mouth (review: 122/587 = 0.208; the old
+        // 0.24 sat too low and shrank the pile). The floor is
+        // safeBottom + footer above the screen bottom, so the lowest
+        // orb never meets the tools (review geometry: floor 20pt
+        // above the tools top).
         // 393x759 (safe 0): playable 569 (75.0%). 402x874 (safe 59/34):
         // playable 617 (70.6%), outer ~630 (72.1%).
         let header: CGFloat = 86
