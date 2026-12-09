@@ -14,8 +14,13 @@ from pathlib import Path
 OUTPUT = Path("simulator-output")
 
 
-def run(*args):
-    return subprocess.check_output(args, text=True, stderr=subprocess.STDOUT)
+def run(*args, timeout=120):
+    # Every call is bounded: an unbounded simctl call (boot, launch,
+    # screenshot) once hung the job until the 25-minute workflow timeout
+    # with no output and no failure — the run just died silently after
+    # all 126 checks had already passed. A timeout turns that into a
+    # fast, named failure instead.
+    return subprocess.check_output(args, text=True, stderr=subprocess.STDOUT, timeout=timeout)
 
 
 def main():
@@ -53,8 +58,8 @@ def main():
         runtime, device = candidates[0]
         device_id = run("xcrun", "simctl", "create", "MoltenMerge-Acceptance",
                         device["deviceTypeIdentifier"], runtime).strip()
-        run("xcrun", "simctl", "boot", device_id)
-        run("xcrun", "simctl", "bootstatus", device_id, "-b")
+        run("xcrun", "simctl", "boot", device_id, timeout=300)
+        run("xcrun", "simctl", "bootstatus", device_id, "-b", timeout=300)
         run("xcrun", "simctl", "install", device_id, str(app))
         proof["launch"] = run("xcrun", "simctl", "launch", device_id, bundle, "--acceptance").strip()
         container = Path(run("xcrun", "simctl", "get_app_container", device_id, bundle, "data").strip())
@@ -64,7 +69,9 @@ def main():
                 run("xcrun", "simctl", "terminate", device_id, bundle)
                 run("xcrun", "simctl", "launch", device_id, bundle, *phase_args)
             report = container / "Documents" / filename
-            deadline = time.monotonic() + 45
+            # 120s, not 45s: the suite has doubled to 126 checks since the
+            # 45s deadline was chosen, and a loaded runner runs it slower.
+            deadline = time.monotonic() + 120
             while not report.exists() and time.monotonic() < deadline:
                 time.sleep(1)
             if not report.exists():
@@ -91,7 +98,7 @@ def main():
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0
             run("xcrun", "simctl", "launch", device_id, bundle,
                 "--acceptance", "--acceptance-relaunch", f"--show-{screen}")
-            deadline = time.monotonic() + 45
+            deadline = time.monotonic() + 120
             while time.monotonic() < deadline:
                 if relaunch_report.exists() and relaunch_report.stat().st_mtime_ns > before_ns:
                     break
