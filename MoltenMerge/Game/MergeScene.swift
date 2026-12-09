@@ -670,9 +670,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// live chain — cut off at the left edge in one shot, the right in
     /// the other). Call after the label is in the world, so frame.width
     /// is the real text width. Only the x moves; the y stays where the
-    /// merge happened.
+    /// merge happened. The frame includes the label's current scale
+    /// (0.6 at creation — the pop-in scales to 1.15x), so divide it out
+    /// and clamp for the LARGEST scale the animation reaches, or the
+    /// label grows off the edge mid-pop (the x23 HOT popup did exactly
+    /// that in run 48269803754 even with the first version of this clamp).
     private func clampPopupX(_ label: SKLabelNode) {
-        let half = label.frame.width / 2
+        let scale = max(label.xScale, 0.01)
+        let half = label.frame.width / scale * 1.15 / 2
         guard half > 0 else { return }
         label.position.x = min(max(label.position.x, half + 8), size.width - half - 8)
     }
@@ -1239,10 +1244,14 @@ extension MergeScene {
         // wall stays on screen — the "CHAIN x12 · HOT" label ran off
         // the edge in the first screenshots that caught a live chain
         // (cut at the left edge in one shot, the right in the other).
-        // Both edges, same label, straight through addScore.
+        // Both edges, same label, straight through addScore. Measured
+        // at the pop-in's largest scale (1.15x): the first version of
+        // the clamp measured at the 0.6 creation scale and the label
+        // still grew off the edge mid-pop in run 48269803754.
         scene.addScore(100, at: CGPoint(x: 10, y: 300), label: "CHAIN x12 · HOT")
         scene.addScore(100, at: CGPoint(x: scene.size.width - 10, y: 400), label: "CHAIN x12 · HOT")
         let edgePopups = scene.world.children.compactMap { $0 as? SKLabelNode }.suffix(2)
+        for popup in edgePopups { popup.setScale(1.15) }
         checks["score_popup_stays_on_screen"] = edgePopups.count == 2
             && edgePopups.allSatisfy { $0.frame.minX >= 0 && $0.frame.maxX <= scene.size.width }
         scene.reduceMotion = true

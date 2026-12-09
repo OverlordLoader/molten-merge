@@ -1088,11 +1088,13 @@ enum NativeAcceptance {
         // simctl screenshot's latency varies run to run — run
         // 48264356831 caught the chain live at ~9.5s, run 48266766919
         // missed it past ~14.5s — so no fixed end time covers it);
-        // the low screen cycles 3 pairs + a 2.2s gap until
-        // termination, so a low chain x2-3 is live at most capture
-        // times and the gaps (longer than the 1.4s window plus the
-        // spontaneous-merge tail) keep it from ever reaching x5/heat
-        // on staged merges alone.
+        // the low screen cycles 3 pairs + a 1.8s gap until
+        // termination, on an all-spark pile (the rich pile's bloom
+        // and star let newborns chain to x5+ inside one cycle, so
+        // the low pile has nothing a newborn can merge with), so a
+        // low chain x2-3 is live at most capture times and the gaps
+        // (longer than the 1.4s window) keep it from ever reaching
+        // x5/heat on staged merges alone.
         if ProcessInfo.processInfo.arguments.contains("--show-chain")
             || ProcessInfo.processInfo.arguments.contains("--show-chain-hot") {
             let hot = ProcessInfo.processInfo.arguments.contains("--show-chain-hot")
@@ -1102,22 +1104,50 @@ enum NativeAcceptance {
                 // Classic first: a previous screenshot launch may have
                 // left Rush/Rescue selected, and the mode persists.
                 live.startClassicRun()
+                // The pile differs by screen. Hot keeps the rich pile
+                // (bloom + star in it is what lets a star newborn fire
+                // a Supernova — real gameplay). Low uses an all-spark
+                // pile: the low screen kept igniting heat (x6 in run
+                // 48264356831, x7 in run 48269803754) because the rich
+                // pile's bloom (0.72) and star (0.55) sit in the path
+                // of the orb pair's newborns — bloom newborn merges
+                // with the pile bloom, the star newborn with the pile
+                // star, and the chain walks to x5+ inside one cycle no
+                // matter how long the gap is. A spark pile has nothing
+                // a droplet/orb/bloom newborn can merge with, so the
+                // low chain is exactly the staged count. The pile
+                // still colours up: the pairs' newborns accumulate on
+                // it (droplet blue, orb purple, bloom green). Spark
+                // spacing: diameter 40pt, the closest pair here is
+                // 50pt apart, so the pile never self-merges at restore.
+                let pile: [RunSnapshot.Blob] = hot ? [
+                    .init(tier: .spark, x: 0.10, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .droplet, x: 0.24, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.38, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .orb, x: 0.56, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .droplet, x: 0.78, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.92, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .droplet, x: 0.16, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .orb, x: 0.36, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .bloom, x: 0.72, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.91, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .orb, x: 0.20, y: 0.3636, vx: 0, vy: 0),
+                    .init(tier: .star, x: 0.55, y: 0.3636, vx: 0, vy: 0),
+                ] : [
+                    .init(tier: .spark, x: 0.10, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.24, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.38, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.56, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.78, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.92, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.16, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.36, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.72, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.91, y: 0.2020, vx: 0, vy: 0),
+                ]
                 liveScene.restore(RunSnapshot(score: 4000, current: .orb, next: .bloom,
                     gameOver: false, continueUsed: false, isNewBest: true,
-                    blobs: [
-                        .init(tier: .spark, x: 0.10, y: 0.0606, vx: 0, vy: 0),
-                        .init(tier: .droplet, x: 0.24, y: 0.0606, vx: 0, vy: 0),
-                        .init(tier: .spark, x: 0.38, y: 0.0606, vx: 0, vy: 0),
-                        .init(tier: .orb, x: 0.56, y: 0.0606, vx: 0, vy: 0),
-                        .init(tier: .droplet, x: 0.78, y: 0.0606, vx: 0, vy: 0),
-                        .init(tier: .spark, x: 0.92, y: 0.0606, vx: 0, vy: 0),
-                        .init(tier: .droplet, x: 0.16, y: 0.2020, vx: 0, vy: 0),
-                        .init(tier: .orb, x: 0.36, y: 0.2020, vx: 0, vy: 0),
-                        .init(tier: .bloom, x: 0.72, y: 0.2020, vx: 0, vy: 0),
-                        .init(tier: .spark, x: 0.91, y: 0.2020, vx: 0, vy: 0),
-                        .init(tier: .orb, x: 0.20, y: 0.3636, vx: 0, vy: 0),
-                        .init(tier: .star, x: 0.55, y: 0.3636, vx: 0, vy: 0),
-                    ]))
+                    blobs: pile))
                 // Jar geometry mirrors layoutJar (side margin 24, floor
                 // 96, mouth at height-168): the pairs are placed in
                 // scene points from normalized fractions, not hardcoded
@@ -1154,22 +1184,25 @@ enum NativeAcceptance {
                         pairs.append((tiers[i % tiers.count], xs[i % xs.count], 0.7))
                     }
                 } else {
-                    // Ten cycles of three pairs (max x3 staged — no
-                    // heat) + a 2.2s gap after each cycle's 3rd pair.
-                    // Run 48266766919's low screen still showed a
-                    // dropped danger line at capture: a spontaneous
-                    // merge inside the old 1.8s gap bridged into the
-                    // next cycle, so the gap is 2.2s now (longer than
-                    // the 1.4s window plus the spontaneous-merge tail).
-                    // One spontaneous merge inside a cycle only reaches
-                    // x4 (still low); heat needs two in the same cycle.
-                    // The 3rd pair's Bloom newborn may merge with the
-                    // pile Bloom — that is the one allowed spontaneous
-                    // step, to x4.
-                    for _ in 0..<10 {
-                        pairs.append((.spark, 0.30, 0.7))
-                        pairs.append((.droplet, 0.55, 0.7))
-                        pairs.append((.orb, 0.80, 2.2))
+                    // Eight cycles of three pairs (max x3 staged — no
+                    // heat) + a 1.8s gap after each cycle's 3rd pair.
+                    // The gap is longer than the 1.4s chain window, so
+                    // the chain resets between cycles. The pair x
+                    // positions rotate across cycles so the newborns
+                    // don't stack on their predecessors: droplet slots
+                    // (0.20/0.45/0.70/0.90) are >1 droplet diameter
+                    // apart, orb slots (0.25/0.50/0.75) >1 orb
+                    // diameter, bloom slots (0.30/0.58/0.86) >1 bloom
+                    // diameter. Together with the all-spark pile, a
+                    // spontaneous merge needs two newborns to find
+                    // each other — the low chain stays low.
+                    let sparkX: [CGFloat] = [0.20, 0.45, 0.70, 0.90]
+                    let dropletX: [CGFloat] = [0.25, 0.50, 0.75]
+                    let orbX: [CGFloat] = [0.30, 0.58, 0.86]
+                    for c in 0..<8 {
+                        pairs.append((.spark, sparkX[c % sparkX.count], 0.7))
+                        pairs.append((.droplet, dropletX[c % dropletX.count], 0.7))
+                        pairs.append((.orb, orbX[c % orbX.count], 1.8))
                     }
                 }
                 try? await Task.sleep(for: .seconds(hot ? 1.2 : 1.9))
