@@ -10,11 +10,12 @@ struct CodexView: View {
     private let columns = [GridItem(.flexible()), GridItem(.flexible())]
 
     var body: some View {
-        ScrollView {
-            LazyVGrid(columns: columns, spacing: 12) {
-                ForEach(CodexEntry.allCases) { entry in
-                    let discovered = viewModel.discoveredCodex.contains(entry.rawValue)
-                    VStack(spacing: 8) {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 12) {
+                    ForEach(CodexEntry.allCases) { entry in
+                        let discovered = viewModel.discoveredCodex.contains(entry.rawValue)
+                        VStack(spacing: 8) {
                         if discovered {
                             if entry == .supernova, let latest = viewModel.supernovaRecords.last {
                                 // EXCEED 1: a Supernova is recorded with its
@@ -72,11 +73,26 @@ struct CodexView: View {
                     .frame(maxWidth: .infinity)
                     .background(Color(white: 0.12))
                     .cornerRadius(16)
+                    .id(entry.rawValue)
                 }
             }
             .padding(20)
         }
         .background(Color.black.ignoresSafeArea())
         .navigationTitle("Orb Codex")
+        .onAppear {
+            #if DEBUG
+            // DEBUG-only screenshot framing: the --show-codex launch
+            // scrolls the Supernova card (last row) into view. The
+            // harness captures without scrolling, so without this the
+            // record text sits below the fold. No effect in release.
+            if ProcessInfo.processInfo.arguments.contains("--show-codex") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    proxy.scrollTo(CodexEntry.supernova.rawValue, anchor: .top)
+                }
+            }
+            #endif
+        }
     }
+}
 }

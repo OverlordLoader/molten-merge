@@ -16,40 +16,50 @@ struct ForgeView: View {
 
     var body: some View {
         NavigationStack(path: $navPath) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    modesSection
-                    rankSection
-                    embersSection
-                    restorationSection
-                    reforgeSection
-                    if viewModel.isGameOver {
-                        questsSection
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        modesSection
+                        rankSection
+                        embersSection
+                        restorationSection
+                        reforgeSection.id("reforge")
+                        if viewModel.isGameOver {
+                            questsSection
+                        }
+                        unlocksSection
+                        moreSection
+                        codexSection
                     }
-                    unlocksSection
-                    moreSection
-                    codexSection
+                    .padding(20)
                 }
-                .padding(20)
-            }
-            .background(Color.black.ignoresSafeArea())
-            .navigationTitle("Forge")
-            .navigationDestination(for: String.self) { value in
-                if value == "codex" {
-                    CodexView(viewModel: viewModel)
+                .background(Color.black.ignoresSafeArea())
+                .navigationTitle("Forge")
+                .navigationDestination(for: String.self) { value in
+                    if value == "codex" {
+                        CodexView(viewModel: viewModel)
+                    }
                 }
-            }
-            .onAppear {
-                #if DEBUG
-                if ProcessInfo.processInfo.arguments.contains("--show-codex"),
-                   navPath.isEmpty {
-                    navPath.append("codex")
+                .onAppear {
+                    #if DEBUG
+                    if ProcessInfo.processInfo.arguments.contains("--show-codex"),
+                       navPath.isEmpty {
+                        navPath.append("codex")
+                    }
+                    // DEBUG-only screenshot framing: the --show-forge launch
+                    // scrolls the Reforge offer into view (it sits below
+                    // the fold on a phone). No effect in release.
+                    if ProcessInfo.processInfo.arguments.contains("--show-forge") {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                            proxy.scrollTo("reforge", anchor: .top)
+                        }
+                    }
+                    #endif
                 }
-                #endif
-            }
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
                 }
             }
         }
