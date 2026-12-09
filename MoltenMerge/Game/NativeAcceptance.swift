@@ -827,6 +827,14 @@ enum NativeAcceptance {
             // The live best is 2,500 from the representative pile above,
             // which already clears the 1,000 Rush unlock.
             if !live.startMode(.rush) {
+                // The best bump only lands in Classic mode: a Rush/Rescue
+                // score never overwrites the Classic best, and the mode
+                // persists across screenshot launches (the --show-rush
+                // launch before this one left mode=rush), so switch back
+                // to Classic first or the bump is a no-op and this stays
+                // locked — exactly what happened to --show-rescue in the
+                // first Package D run (rescue.png caught a Rush run).
+                live.startClassicRun()
                 live.mergeScene(liveScene, didChangeScore: 12_000)
                 _ = live.startMode(.rush)
             }
@@ -839,6 +847,9 @@ enum NativeAcceptance {
         if ProcessInfo.processInfo.arguments.contains("--show-rescue") {
             // A Rescue run in progress: the deterministic pre-packed jar.
             if !live.startMode(.rescue) {
+                // See --show-rush: the best bump only lands in Classic
+                // mode, and the mode persists across screenshot launches.
+                live.startClassicRun()
                 live.mergeScene(liveScene, didChangeScore: 12_000)
                 _ = live.startMode(.rescue)
             }
