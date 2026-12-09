@@ -235,9 +235,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // are never rebuilt per merge — only alpha / birth rate move,
         // driven by chainHeat in update(). The glow hangs on the danger
         // line (the thing the heat threatens); the jet rises from just
-        // below it, so hot embers visibly climb past the line.
+        // below it, so hot embers visibly climb past the line. The wash
+        // is deliberately strong (alpha ~0.55-0.8 at full heat, 360pt
+        // tall): heat must read in a still, not just in motion.
         let heatGlow = GlassRenderer.chainHeatShimmer(
-            size: CGSize(width: size.width * 1.1, height: 260))
+            size: CGSize(width: size.width * 1.1, height: 360))
         heatGlow.name = "chainHeatGlow"
         heatGlow.position = CGPoint(x: size.width / 2, y: dangerY)
         heatGlow.alpha = 0
@@ -712,7 +714,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         if reduceMotion {
             shimmer = 0.5 * chainHeat
         } else {
-            let breathe = 0.42 + 0.18 * abs(sin(Double(chainHeat) * 9 + clock()))
+            // Strong on purpose: the first green run's wash (0.42-0.6)
+            // was unreadable against the dark jar in a still. Heat must
+            // read in a screenshot, not just in motion.
+            let breathe = 0.55 + 0.25 * abs(sin(Double(chainHeat) * 9 + clock()))
             shimmer = CGFloat(breathe) * chainHeat
         }
         chainHeatGlowNode?.alpha = chainHeat > 0 ? shimmer : 0

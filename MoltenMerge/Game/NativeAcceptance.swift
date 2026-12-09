@@ -1068,16 +1068,19 @@ enum NativeAcceptance {
         // merges at controlled times: a dense mid-run pile, then one
         // touching pair every 0.7s via debugAddTouchingPair (real contact
         // path — real score, real chain step, real shockwave, real heat;
-        // only the TIMING is staged). --show-chain lands at x3 (low
-        // chain: flame + chip, no heat); --show-chain-hot lands at x5
+        // only the TIMING is staged). --show-chain lands at x3-4 (low
+        // chain: flame + chip, no heat); --show-chain-hot lands at x5-6
         // (heat ignites: red shimmer, lowered danger line, HOT chip,
         // taller flame). Same class as the other --show-* hooks — DEBUG-
         // only staging of real gameplay, not a mock. The pairs sit above
         // the pile (y 0.62) so their shockwaves push DOWN into it, never
         // up toward the danger line; the pile top is at y 0.36, the line
-        // at 0.76. The last pair lands ~3.8s after the write (hot) /
-        // ~3.6s (low), so the chain is live when the harness shoots at
-        // ~4-5s — and the heat outlives the chain by ~4s either way.
+        // at 0.76. TIMING (from the write — the first green run's pairs
+        // landed too early and the chain had expired by the shot): the
+        // last pair lands ~5.15s after the write, so the chain is live
+        // until ~6.55s and the heat until ~9.15s, covering the harness's
+        // ~4.5-6s capture window. The extra pair per screen (6th hot,
+        // 4th low) is the margin for a late capture.
         if ProcessInfo.processInfo.arguments.contains("--show-chain")
             || ProcessInfo.processInfo.arguments.contains("--show-chain-hot") {
             let hot = ProcessInfo.processInfo.arguments.contains("--show-chain-hot")
@@ -1112,9 +1115,16 @@ enum NativeAcceptance {
                 let floorY: CGFloat = 96
                 let jarHeight = liveScene.size.height - 168 - 96
                 let pairs: [(BlobTier, CGFloat)] = hot
-                    ? [(.spark, 0.25), (.droplet, 0.40), (.orb, 0.55), (.bloom, 0.70), (.star, 0.85)]
-                    : [(.spark, 0.30), (.droplet, 0.55), (.orb, 0.80)]
-                try? await Task.sleep(for: .seconds(hot ? 0.7 : 1.9))
+                    // Six pairs: the 6th (Spark, far left) is the margin
+                    // for a late capture — its Droplet newborn may merge
+                    // with the pile Droplet, which only extends the chain.
+                    ? [(.spark, 0.25), (.droplet, 0.40), (.orb, 0.55), (.bloom, 0.70), (.star, 0.85), (.spark, 0.12)]
+                    // Four pairs, max x4: the 4th (Bloom, far right) is
+                    // the margin for a late capture. Its Star newborn
+                    // falls clear of the pile Star (x 0.55), so the low
+                    // chain stays low — no fifth merge, no heat.
+                    : [(.spark, 0.30), (.droplet, 0.55), (.orb, 0.80), (.bloom, 0.88)]
+                try? await Task.sleep(for: .seconds(hot ? 1.2 : 2.6))
                 for pair in pairs {
                     liveScene.debugAddTouchingPair(
                         tier: pair.0,
