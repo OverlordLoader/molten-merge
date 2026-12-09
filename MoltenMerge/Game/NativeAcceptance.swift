@@ -1083,14 +1083,16 @@ enum NativeAcceptance {
         // in all three shots), which proves the heat had decayed too,
         // i.e. the simctl screenshot lands ~10s after the write, not the
         // ~4.5-6s the harness's 4s sleep suggests. The staging therefore
-        // has to COVER a ~10s capture: the hot screen runs 14 pairs to
-        // ~10.3s (chain live to ~11.7s, heat to ~14.3s); the low screen
-        // cycles 3 pairs + a 1.8s gap four times, so a low chain x2-3 is
-        // live at any capture time in the window and the 1.8s gaps
-        // (longer than the 1.4s window, with margin for fall-time
-        // variance) keep it from ever reaching x5/heat on staged merges
-        // alone. If this run still misses, the capture is past ~12s and
-        // the staging must loop until the app is terminated.
+        // has to COVER a ~10s capture: the hot screen runs pairs
+        // continuously until the harness terminates the app (the
+        // simctl screenshot's latency varies run to run — run
+        // 48264356831 caught the chain live at ~9.5s, run 48266766919
+        // missed it past ~14.5s — so no fixed end time covers it);
+        // the low screen cycles 3 pairs + a 2.2s gap until
+        // termination, so a low chain x2-3 is live at most capture
+        // times and the gaps (longer than the 1.4s window plus the
+        // spontaneous-merge tail) keep it from ever reaching x5/heat
+        // on staged merges alone.
         if ProcessInfo.processInfo.arguments.contains("--show-chain")
             || ProcessInfo.processInfo.arguments.contains("--show-chain-hot") {
             let hot = ProcessInfo.processInfo.arguments.contains("--show-chain-hot")
@@ -1125,33 +1127,51 @@ enum NativeAcceptance {
                 let floorY: CGFloat = 96
                 let jarHeight = liveScene.size.height - 168 - 96
                 // (tier, x, seconds to sleep after adding the pair).
-                let pairs: [(BlobTier, CGFloat, Double)] = hot
-                    // Fourteen pairs, one every 0.7s from ~1.2s to
-                    // ~10.3s: the chain climbs continuously and is live
-                    // at any capture time in the window; heat ignites at
-                    // the 5th pair and stays on (each further merge at
-                    // x5+ refreshes it) until ~14.3s. A star newborn may
-                    // roll into the pile Star and fire a Supernova —
-                    // that is real gameplay too, not a staging artefact.
-                    ? [(.spark, 0.25, 0.7), (.droplet, 0.40, 0.7), (.orb, 0.55, 0.7), (.bloom, 0.70, 0.7), (.star, 0.85, 0.7),
-                       (.spark, 0.12, 0.7), (.droplet, 0.25, 0.7), (.orb, 0.40, 0.7), (.bloom, 0.55, 0.7), (.star, 0.70, 0.7),
-                       (.spark, 0.85, 0.7), (.droplet, 0.12, 0.7), (.orb, 0.25, 0.7), (.bloom, 0.40, 0.7)]
-                    // Three cycles of three pairs (max x3 staged — no
-                    // heat), a 1.8s gap after each cycle's 3rd pair: the
-                    // gap is longer than the 1.4s chain window, so the
-                    // chain resets and can never reach x5 on staged
-                    // merges alone. Run 48264356831's low screen hit x6
-                    // HOT because the 4-pair cycles left one spontaneous
-                    // merge of headroom: a star newborn found the pile
-                    // Star and made a Prism at x5. With 3-pair cycles one
-                    // spontaneous merge only reaches x4 (still low); heat
-                    // needs two in the same cycle. The 3rd pair's Bloom
-                    // newborn may merge with the pile Bloom — that is the
-                    // one allowed spontaneous step, to x4.
-                    : [(.spark, 0.30, 0.7), (.droplet, 0.55, 0.7), (.orb, 0.80, 1.8),
-                       (.spark, 0.30, 0.7), (.droplet, 0.55, 0.7), (.orb, 0.80, 1.8),
-                       (.spark, 0.30, 0.7), (.droplet, 0.55, 0.7), (.orb, 0.80, 1.8),
-                       (.spark, 0.30, 0.7), (.droplet, 0.55, 0.7), (.orb, 0.80, 0.7)]
+                // The sequence LOOPS until the harness terminates the
+                // app after the shot — a fixed-length sequence cannot
+                // cover the simctl screenshot's latency: run
+                // 48266766919's capture landed past ~14.5s, after the
+                // old 14-pair hot sequence had ended and the chain had
+                // expired (no chip, no flame, only decaying heat). The
+                // counts below are just bounds; the harness kills the
+                // Task with the app, ~1-2s after the screenshot.
+                var pairs: [(BlobTier, CGFloat, Double)] = []
+                if hot {
+                    // Thirty pairs, one every 0.7s from ~1.2s: the chain
+                    // climbs continuously and is live at ANY capture
+                    // time; heat ignites at the 5th pair and stays on
+                    // (each further merge at x5+ refreshes it). A star
+                    // newborn may roll into the pile Star and fire a
+                    // Supernova — that is real gameplay too, not a
+                    // staging artefact (run 48266766919 did exactly
+                    // that: FORGE FIRED · x2, score 203,940). The pile
+                    // stays stable: each pair nets one orb and the
+                    // spontaneous cascades consume them (that run's hot
+                    // pile held 11 orbs after 14 pairs).
+                    let tiers: [BlobTier] = [.spark, .droplet, .orb, .bloom, .star]
+                    let xs: [CGFloat] = [0.25, 0.40, 0.55, 0.70, 0.85, 0.12]
+                    for i in 0..<30 {
+                        pairs.append((tiers[i % tiers.count], xs[i % xs.count], 0.7))
+                    }
+                } else {
+                    // Ten cycles of three pairs (max x3 staged — no
+                    // heat) + a 2.2s gap after each cycle's 3rd pair.
+                    // Run 48266766919's low screen still showed a
+                    // dropped danger line at capture: a spontaneous
+                    // merge inside the old 1.8s gap bridged into the
+                    // next cycle, so the gap is 2.2s now (longer than
+                    // the 1.4s window plus the spontaneous-merge tail).
+                    // One spontaneous merge inside a cycle only reaches
+                    // x4 (still low); heat needs two in the same cycle.
+                    // The 3rd pair's Bloom newborn may merge with the
+                    // pile Bloom — that is the one allowed spontaneous
+                    // step, to x4.
+                    for _ in 0..<10 {
+                        pairs.append((.spark, 0.30, 0.7))
+                        pairs.append((.droplet, 0.55, 0.7))
+                        pairs.append((.orb, 0.80, 2.2))
+                    }
+                }
                 try? await Task.sleep(for: .seconds(hot ? 1.2 : 1.9))
                 for step in pairs {
                     liveScene.debugAddTouchingPair(

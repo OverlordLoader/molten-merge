@@ -1235,6 +1235,16 @@ extension MergeScene {
         checks["chain_heat_resets_on_restart"] = scene.chainHeat == 0
             && scene.physicsWorld.gravity.dy == MergeGame.baseGravity
             && (scene.chainHeatGlowNode?.alpha ?? 1) == 0
+        // EXCEED 2: a long score popup centred on a merge near the jar
+        // wall stays on screen — the "CHAIN x12 · HOT" label ran off
+        // the edge in the first screenshots that caught a live chain
+        // (cut at the left edge in one shot, the right in the other).
+        // Both edges, same label, straight through addScore.
+        scene.addScore(100, at: CGPoint(x: 10, y: 300), label: "CHAIN x12 · HOT")
+        scene.addScore(100, at: CGPoint(x: scene.size.width - 10, y: 400), label: "CHAIN x12 · HOT")
+        let edgePopups = scene.world.children.compactMap { $0 as? SKLabelNode }.suffix(2)
+        checks["score_popup_stays_on_screen"] = edgePopups.count == 2
+            && edgePopups.allSatisfy { $0.frame.minX >= 0 && $0.frame.maxX <= scene.size.width }
         scene.reduceMotion = true
         scene.shake(intensity: 9)
         checks["reduced_motion_no_shake"] = scene.childNode(withName: "jar")?.action(forKey: "shake") == nil
