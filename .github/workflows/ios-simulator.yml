@@ -16,9 +16,12 @@ concurrency:
 jobs:
   simulator:
     if: github.event.repository.private == false
-    # Standard public-repository runner, not a paid larger runner. ARM allocation
-    # failed before any steps in run 48040616626; use the independent Intel pool.
-    runs-on: macos-15-intel
+    # Trial: ARM runner. The Intel pool's simulator service has wedged on
+    # a simctl call in every recent run (terminate 3/3 runs, screenshot
+    # killing runs 48220992658 twice) while the app itself stays green
+    # (129/129). ARM allocation failed before any steps in run 48040616626
+    # (Dec 7); if it fails to allocate again, revert to macos-15-intel.
+    runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
