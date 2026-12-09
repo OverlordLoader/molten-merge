@@ -42,12 +42,21 @@ SWIFT_SOURCES = [
     "Game/ForgeProgression.swift",
     "Views/ForgeView.swift",
     "Views/CodexView.swift",
+    # Retention layer (Package C): appended at the end so existing object
+    # IDs stay stable and the generated diff is additions-only.
+    "Game/DailyChallenge.swift",
+    "Game/WeeklyEvents.swift",
+    "Game/Achievements.swift",
+    "Game/JarTools.swift",
+    "Game/Cosmetics.swift",
+    "Game/GameCenter.swift",
+    "Views/RetentionViews.swift",
 ]
 RESOURCE_FILES = [
     ("Assets.xcassets", "wrapper.assetcatalog"),
     ("PrivacyInfo.xcprivacy", "text.plist.xml"),
 ]
-FRAMEWORKS = ["SpriteKit.framework", "AVFoundation.framework", "StoreKit.framework"]
+FRAMEWORKS = ["SpriteKit.framework", "AVFoundation.framework", "StoreKit.framework", "GameKit.framework"]
 
 # Swift Package Manager dependencies. Each entry becomes an
 # XCRemoteSwiftPackageReference + XCSwiftPackageProductDependency.

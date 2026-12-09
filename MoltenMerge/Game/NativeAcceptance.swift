@@ -133,16 +133,25 @@ enum NativeAcceptance {
                 && !questVM.discoveredCodex.contains(CodexEntry.prism.rawValue)
             checks["codex_silhouette_state"] = CodexEntry.allCases.filter { !questVM.discoveredCodex.contains($0.rawValue) }.count == 5
             questVM.mergeScene(questScene, didMerge: .supernova)
+            // Supernova discovery pays +100, AND the Supernova earns a Bomb
+            // (Package C), which unlocks Toolbelt +25 and Prism Breaker +50.
+            // Embers 10 + 20 + 100 + 25 + 50 = 205.
             checks["codex_supernova_discovery_pays"] = questVM.discoveredCodex.contains(CodexEntry.supernova.rawValue)
-                && questVM.embers == CodexEntry.spark.discoveryEmbers + CodexEntry.droplet.discoveryEmbers + CodexEntry.supernova.discoveryEmbers
+                && questVM.embers == 205
             questVM.mergeSceneDidEnd(questScene)
             checks["quest_completes_pays_and_refreshes"] = questVM.lastRunCompletedQuests.map(\.id).contains("merge-5-flames")
                 && questVM.activeQuests.count == 3
                 && !questVM.activeQuests.map(\.definitionID).contains("merge-5-flames")
                 && Set(questVM.activeQuests.map(\.definitionID)).count == 3
-            // Pre-settle forgeXP is 280, not 160: 10 spark discovery + 100 merge
-            // XP + 20 Droplet discovery + 50 Supernova + 100 Supernova discovery.
-            checks["quest_payout_adds_embers_and_xp"] = questVM.embers == 130 + 5 + 25 && questVM.forgeXP == 280 + 25
+            // Pre-settle, re-derived from the implementation (Package C
+            // changed this: the Supernova earns a Bomb, unlocking Toolbelt
+            // +25 and Prism Breaker +50 on top of the Package B numbers).
+            // Embers 10 + 20 + 100 + 25 + 50 = 205; Forge XP 10 + 100 merge
+            // XP + 20 Droplet discovery + 50 Supernova + 100 Supernova
+            // discovery + 25 Toolbelt + 50 Prism Breaker = 355. Settle adds
+            // +5 Embers (score 0 floor) and +25/+25 for Merge 5 Flames:
+            // Embers 205 + 5 + 25 = 235, Forge XP 355 + 25 = 380.
+            checks["quest_payout_adds_embers_and_xp"] = questVM.embers == 235 && questVM.forgeXP == 380
             // 305 XP reaches rank 3 (300 XP), not rank 2.
             checks["forge_rank_up_recorded"] = questVM.rankUpThisRun?.from == 1 && questVM.rankUpThisRun?.to == 3
             let embersBeforeMilestone = questVM.embers
@@ -234,6 +243,275 @@ enum NativeAcceptance {
                 excluding: QuestDefinition.all.filter { $0.id != "create-100-droplets-total" }.map(\.id),
                 activeIDs: [], lifetimeProgress: { _ in 0 })
             checks["replacement_can_pick_incomplete_lifetime"] = onlyLifetimeLeft?.id == "create-100-droplets-total"
+            // Package C (MATCH 11-17 + earned jar tools). Fresh suites keep
+            // every number independent of the blocks above.
+            let dec8 = DailyChallenge.utcCalendar.date(from: DateComponents(year: 2026, month: 12, day: 8))!
+            let dec7 = DailyChallenge.utcCalendar.date(from: DateComponents(year: 2026, month: 12, day: 7))!
+            let dec14 = DailyChallenge.utcCalendar.date(from: DateComponents(year: 2026, month: 12, day: 14))!
+            // Daily seed: same date -> same seed, different date -> different
+            // seed; two RNGs with the same seed deal identical tiers, all
+            // inside the droppable set (Spark...Bloom, never Star/Prism).
+            checks["daily_seed_deterministic"] = DailyChallenge.seed(forDateKey: "2026-12-08")
+                == DailyChallenge.seed(forDateKey: "2026-12-08")
+                && DailyChallenge.seed(forDateKey: "2026-12-08") != DailyChallenge.seed(forDateKey: "2026-12-09")
+            var rngA = SeededRNG(seed: DailyChallenge.seed(forDateKey: "2026-12-08"))
+            var rngB = SeededRNG(seed: DailyChallenge.seed(forDateKey: "2026-12-08"))
+            let tiersA = (0..<8).map { _ in rngA.nextTier() }
+            let tiersB = (0..<8).map { _ in rngB.nextTier() }
+            checks["daily_seed_deals_same_drops"] = tiersA == tiersB
+                && tiersA.allSatisfy { $0.rawValue <= BlobTier.bloom.rawValue }
+            // Streak math: first day 1, consecutive day climbs, a missed day
+            // restarts at 1, a same-day replay keeps the streak.
+            checks["daily_streak_math"] = DailyChallenge.streakAfter(lastPlayedKey: nil, currentStreak: 0, todayKey: "2026-12-08") == 1
+                && DailyChallenge.streakAfter(lastPlayedKey: "2026-12-07", currentStreak: 3, todayKey: "2026-12-08") == 4
+                && DailyChallenge.streakAfter(lastPlayedKey: "2026-12-06", currentStreak: 3, todayKey: "2026-12-08") == 1
+                && DailyChallenge.streakAfter(lastPlayedKey: "2026-12-08", currentStreak: 3, todayKey: "2026-12-08") == 3
+            // Daily results: the day's best score wins; the streak counts
+            // days, not runs; nothing pays below a 7-day streak.
+            let dailySuite = "moltenmerge.acceptance.retention.daily.\(UUID().uuidString)"
+            let dailyDefaults = UserDefaults(suiteName: dailySuite)!
+            defer { dailyDefaults.removePersistentDomain(forName: dailySuite) }
+            let dailyVM = GameViewModel(defaults: dailyDefaults)
+            _ = dailyVM.scene(for: CGSize(width: 393, height: 759))
+            dailyVM.recordDailyResult(score: 8400, on: dec8)
+            checks["daily_first_play_starts_streak"] = dailyVM.dailyResults["2026-12-08"] == 8400 && dailyVM.dailyStreak == 1
+            dailyVM.recordDailyResult(score: 9200, on: dec8)
+            checks["daily_best_wins_replay_keeps_streak"] = dailyVM.dailyResults["2026-12-08"] == 9200 && dailyVM.dailyStreak == 1
+            dailyVM.recordDailyResult(score: 5000, on: dec8)
+            checks["daily_lower_replay_does_not_lower_best"] = dailyVM.dailyResults["2026-12-08"] == 9200 && dailyVM.dailyStreak == 1
+            checks["daily_recording_pays_no_embers_below_streak_7"] = dailyVM.embers == CodexEntry.spark.discoveryEmbers
+            // Streak bonus: six straight days (Dec 2-7), then the seventh
+            // (Dec 8) pays +100 Embers. Achievements only unlock when
+            // checked, so Daily Regular +50 and Week of Fire +150 land on
+            // the explicit checkAchievements() call, not on the record.
+            // Embers 10 + 100 = 110, then 110 + 50 + 150 = 310; same for XP.
+            let streakSuite = "moltenmerge.acceptance.retention.streak.\(UUID().uuidString)"
+            let streakDefaults = UserDefaults(suiteName: streakSuite)!
+            defer { streakDefaults.removePersistentDomain(forName: streakSuite) }
+            let streakVM = GameViewModel(defaults: streakDefaults)
+            _ = streakVM.scene(for: CGSize(width: 393, height: 759))
+            for day in 2...8 {
+                let date = DailyChallenge.utcCalendar.date(from: DateComponents(year: 2026, month: 12, day: day))!
+                streakVM.recordDailyResult(score: 100, on: date)
+            }
+            checks["daily_streak_week_bonus"] = streakVM.embers == 110 && streakVM.forgeXP == 110 && streakVM.dailyStreak == 7
+            streakVM.checkAchievements()
+            checks["daily_achievements_unlock_from_streak"] = streakVM.embers == 310 && streakVM.forgeXP == 310
+                && streakVM.unlockedAchievements.contains("daily-3-days")
+                && streakVM.unlockedAchievements.contains("streak-7")
+            // Weekly rotation: Dec 7 2026 is ISO week 50 (even -> Ember),
+            // Dec 14 is week 51 (odd -> Frost).
+            checks["weekly_theme_rotation"] = WeeklyEvent.weekKey(for: dec7) == "2026-W50"
+                && WeeklyEvent.theme(forWeekNumber: 50) == .ember
+                && WeeklyEvent.theme(forWeekNumber: 51) == .frost
+                && WeeklyEvent.theme(for: dec14) == .frost
+            // Ember Week (week 50): 15,000 in one run + 2 Supernovas + 150
+            // merges. Quest payouts 100 + 50 + 50 = 200; completing the set
+            // unlocks the Emberflare skin and counts one event set.
+            // Embers 10 + 200 = 210, Forge XP 10 + 200 = 210. A second
+            // evaluation pays nothing twice.
+            let eventSuite = "moltenmerge.acceptance.retention.event.\(UUID().uuidString)"
+            let eventDefaults = UserDefaults(suiteName: eventSuite)!
+            defer { eventDefaults.removePersistentDomain(forName: eventSuite) }
+            let eventVM = GameViewModel(defaults: eventDefaults)
+            _ = eventVM.scene(for: CGSize(width: 393, height: 759))
+            eventVM.weeklyTotals = WeeklyTotals(weekKey: "2026-W50", merges: 150, supernovas: 2)
+            eventVM.score = 15_000
+            eventVM.evaluateWeeklyEvents(theme: .ember, weekKey: "2026-W50")
+            checks["event_quests_pay_and_unlock_skin"] = eventVM.embers == 210 && eventVM.forgeXP == 210
+                && eventVM.eventCompletedIDs.count == 3
+                && eventVM.ownedCosmetics.contains("skin-emberflare")
+                && eventVM.eventSetsCompleted == 1
+            eventVM.evaluateWeeklyEvents(theme: .ember, weekKey: "2026-W50")
+            checks["event_settles_pay_nothing_twice"] = eventVM.embers == 210 && eventVM.forgeXP == 210
+                && eventVM.eventSetsCompleted == 1
+            eventVM.checkAchievements()
+            checks["event_complete_achievement_unlocks"] = eventVM.embers == 310 && eventVM.forgeXP == 310
+                && eventVM.unlockedAchievements.contains("event-complete")
+            // The earned skin equips as an orb theme through StoreManager,
+            // then revokes cleanly back to Classic.
+            let emberflare = CosmeticShopItem.byID("skin-emberflare")!
+            checks["event_skin_equips_as_theme"] = eventVM.equipCosmetic(emberflare)
+                && StoreManager.shared.isThemeOwned(.emberflare)
+                && StoreManager.shared.selectedTheme == .emberflare
+            StoreManager.shared.selectTheme(.classic)
+            StoreManager.shared.revokeEmberTheme(.emberflare)
+            checks["event_skin_revoke_restores_classic"] = !StoreManager.shared.isThemeOwned(.emberflare)
+                && StoreManager.shared.selectedTheme == .classic
+            // Shop rank gates mirror ForgeUnlock for the five shared ids.
+            checks["shop_rank_gates_match_forge_unlocks"] = CosmeticShopItem.all
+                .compactMap { item in ForgeUnlock.all.first { $0.id == item.id }.map { ($0, item) } }
+                .allSatisfy { $0.0.requiredRank == $0.1.requiredRank }
+            checks["cosmetics_are_embers_only"] = CosmeticShopItem.all.filter(\.isBuyable).allSatisfy { $0.emberCost > 0 }
+                && ForgePiece.all.allSatisfy { $0.emberCost > 0 }
+                && ForgePiece.all.count == 6
+            // Forge piece + shop flow. Fresh VM, 500 Embers: Furnace Mouth
+            // (150, Rank 1) buys, a second buy fails, Bellows needs Rank 3.
+            let shopSuite = "moltenmerge.acceptance.retention.shop.\(UUID().uuidString)"
+            let shopDefaults = UserDefaults(suiteName: shopSuite)!
+            defer { shopDefaults.removePersistentDomain(forName: shopSuite) }
+            let shopVM = GameViewModel(defaults: shopDefaults)
+            _ = shopVM.scene(for: CGSize(width: 393, height: 759))
+            shopVM.embers = 500
+            checks["forge_piece_purchase_spends_embers"] = shopVM.buyForgePiece(ForgePiece.byID("piece-furnace-mouth")!) == true
+                && shopVM.embers == 350 && shopVM.forgePiecesOwned.contains("piece-furnace-mouth")
+                && shopVM.buyForgePiece(ForgePiece.byID("piece-furnace-mouth")!) == false
+                && shopVM.embers == 350
+                && shopVM.buyForgePiece(ForgePiece.byID("piece-bellows")!) == false
+                && shopVM.embers == 350
+            // Ember Jar (150, Rank 2) is rank-gated at Rank 1. At Rank 2
+            // (100 XP) it buys — and the first buy unlocks First Fitting
+            // +50, so Embers land at 350 - 150 + 50 = 250, Forge XP at
+            // 100 + 50 = 150.
+            checks["shop_rank_gate_blocks_then_allows"] = shopVM.buyCosmetic(CosmeticShopItem.byID("jar-ember")!) == false
+                && shopVM.embers == 350
+            shopVM.forgeXP = 100
+            checks["shop_purchase_spends_and_equips"] = shopVM.buyCosmetic(CosmeticShopItem.byID("jar-ember")!) == true
+                && shopVM.embers == 250 && shopVM.forgeXP == 150
+                && shopVM.ownedCosmetics.contains("jar-ember")
+                && shopVM.unlockedAchievements.contains("shop-first-buy")
+                && shopVM.equipCosmetic(CosmeticShopItem.byID("jar-ember")!) == true
+                && shopVM.equippedJarID == "jar-ember"
+            // Frost Jar (300, Rank 4): short balance at 250 Embers, then
+            // buys at 500. Ember Glow background (200, Rank 3) buys at the
+            // exact balance. Event skins are never buyable; Molten Gold
+            // needs Rank 5.
+            shopVM.forgeXP = 600
+            checks["shop_rejects_short_balance"] = shopVM.buyCosmetic(CosmeticShopItem.byID("jar-frost")!) == false
+                && shopVM.embers == 250
+            shopVM.embers = 500
+            checks["shop_second_jar_buys_and_equips"] = shopVM.buyCosmetic(CosmeticShopItem.byID("jar-frost")!) == true
+                && shopVM.embers == 200
+                && shopVM.equipCosmetic(CosmeticShopItem.byID("jar-frost")!) == true
+                && shopVM.equippedJarID == "jar-frost"
+            checks["shop_background_buys_at_exact_balance"] = shopVM.buyCosmetic(CosmeticShopItem.byID("background-ember-glow")!) == true
+                && shopVM.embers == 0
+                && shopVM.equipCosmetic(CosmeticShopItem.byID("background-ember-glow")!) == true
+                && shopVM.equippedBackgroundID == "background-ember-glow"
+            checks["shop_rejects_event_skin_and_rank_gate"] = shopVM.buyCosmetic(CosmeticShopItem.byID("skin-emberflare")!) == false
+                && shopVM.buyCosmetic(CosmeticShopItem.byID("skin-molten-gold")!) == false
+                && shopVM.embers == 0
+            let shopReloaded = GameViewModel(defaults: shopDefaults)
+            checks["shop_state_persists"] = shopReloaded.ownedCosmetics == shopVM.ownedCosmetics
+                && shopReloaded.equippedJarID == "jar-frost"
+                && shopReloaded.equippedBackgroundID == "background-ember-glow"
+                && shopReloaded.embers == 0
+            // Restoring all six pieces (150+200+250+300+400+500 = 1800)
+            // from 5000 Embers at Rank 7 (2100 XP) pays Forge Restored +250
+            // and Steel Rank +100 (rank 7 was already reached, so the
+            // achievement lands on the first buy). Embers
+            // 5000 - 1800 + 100 + 250 = 3550, Forge XP 2100 + 100 + 250 = 2450.
+            let forgeSuite = "moltenmerge.acceptance.retention.forge.\(UUID().uuidString)"
+            let forgeDefaults = UserDefaults(suiteName: forgeSuite)!
+            defer { forgeDefaults.removePersistentDomain(forName: forgeSuite) }
+            let forgeVM = GameViewModel(defaults: forgeDefaults)
+            _ = forgeVM.scene(for: CGSize(width: 393, height: 759))
+            forgeVM.embers = 5000
+            forgeVM.forgeXP = 2100
+            for piece in ForgePiece.all { _ = forgeVM.buyForgePiece(piece) }
+            checks["forge_restoration_completes"] = forgeVM.forgePiecesOwned.count == 6
+                && forgeVM.embers == 3550 && forgeVM.forgeXP == 2450
+                && forgeVM.unlockedAchievements.contains("forge-restored")
+                && forgeVM.unlockedAchievements.contains("forge-rank-5")
+            // Jar tools: Bloom earns Swap, Star earns Shuffle, Supernova
+            // earns Bomb — once each per run. Using Swap marks it used and
+            // a second use fails; tools never touch the score. Restart
+            // clears earned and used tools.
+            let toolSuite = "moltenmerge.acceptance.retention.tools.\(UUID().uuidString)"
+            let toolDefaults = UserDefaults(suiteName: toolSuite)!
+            defer { toolDefaults.removePersistentDomain(forName: toolSuite) }
+            let toolVM = GameViewModel(defaults: toolDefaults)
+            let toolScene = toolVM.scene(for: CGSize(width: 393, height: 759))
+            toolVM.mergeScene(toolScene, didMerge: .tier(.bloom))
+            toolVM.mergeScene(toolScene, didMerge: .tier(.star))
+            toolVM.mergeScene(toolScene, didMerge: .supernova)
+            checks["jar_tools_earned_by_play"] = toolVM.earnedTools == Set([JarTool.swap, .shuffle, .bomb])
+                && toolVM.usedTools.isEmpty
+            toolVM.mergeScene(toolScene, didMerge: .tier(.bloom))
+            checks["jar_tool_earned_once_per_run"] = toolVM.earnedTools == Set([JarTool.swap, .shuffle, .bomb])
+            checks["jar_tool_use_marks_used"] = toolVM.useTool(.swap) == true
+                && toolVM.usedTools == Set([JarTool.swap])
+                && toolVM.useTool(.swap) == false
+                && toolVM.score == 0
+            toolVM.restart()
+            checks["jar_tools_reset_on_restart"] = toolVM.earnedTools.isEmpty && toolVM.usedTools.isEmpty
+            // Scene tools, via snapshots: Swap changes the next tier, Bomb
+            // removes the biggest orb, Shuffle lifts the pile above the
+            // mouth (normalized y > 0.95 for every remaining orb).
+            let toolSceneSuite = "moltenmerge.acceptance.retention.tools.scene.\(UUID().uuidString)"
+            let toolSceneDefaults = UserDefaults(suiteName: toolSceneSuite)!
+            defer { toolSceneDefaults.removePersistentDomain(forName: toolSceneSuite) }
+            let sceneVM = GameViewModel(defaults: toolSceneDefaults)
+            let scene = sceneVM.scene(for: CGSize(width: 393, height: 759))
+            scene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .prism, x: 0.23, y: 0.12, vx: 0, vy: 0),
+                        .init(tier: .star, x: 0.72, y: 0.11, vx: 0, vy: 0),
+                        .init(tier: .bloom, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
+            scene.swapNextTier()
+            checks["scene_swap_changes_next_tier"] = scene.snapshot(continueUsed: false, isNewBest: false).next != .droplet
+            scene.bombLargestOrb()
+            let bombed = scene.snapshot(continueUsed: false, isNewBest: false)
+            checks["scene_bomb_removes_largest_orb"] = bombed.blobs.count == 2
+                && !bombed.blobs.contains { $0.tier == .prism }
+            scene.shuffleJar()
+            let shuffled = scene.snapshot(continueUsed: false, isNewBest: false)
+            checks["scene_shuffle_lifts_pile"] = shuffled.blobs.count == 2
+                && shuffled.blobs.allSatisfy { $0.y > 0.95 }
+            // Achievements: 100 Droplet merges. Merge XP 10 each (+1000),
+            // first Droplet discovery +20/+20, Century of Merges +25/+25 at
+            // merge 100, Steel Rank +100/+100 when XP crossed 1000 at merge
+            // 97 (30 + 10 x 97 = 1000). Embers 10 + 20 + 25 + 100 = 155,
+            // Forge XP 10 + 1000 + 20 + 25 + 100 = 1155. One more merge
+            // pays only its +10 XP — nothing unlocks twice.
+            let achieveSuite = "moltenmerge.acceptance.retention.achievements.\(UUID().uuidString)"
+            let achieveDefaults = UserDefaults(suiteName: achieveSuite)!
+            defer { achieveDefaults.removePersistentDomain(forName: achieveSuite) }
+            let achieveVM = GameViewModel(defaults: achieveDefaults)
+            let achieveScene = achieveVM.scene(for: CGSize(width: 393, height: 759))
+            for _ in 0..<100 {
+                achieveVM.mergeScene(achieveScene, didMerge: .tier(.droplet))
+            }
+            checks["achievements_unlock_pay_once"] = achieveVM.embers == 155 && achieveVM.forgeXP == 1155
+                && achieveVM.unlockedAchievements.contains("merges-100-total")
+                && achieveVM.unlockedAchievements.contains("forge-rank-5")
+            achieveVM.mergeScene(achieveScene, didMerge: .tier(.droplet))
+            checks["achievements_pay_nothing_twice"] = achieveVM.embers == 155 && achieveVM.forgeXP == 1165
+            let achieveReloaded = GameViewModel(defaults: achieveDefaults)
+            checks["achievements_persist"] = achieveReloaded.unlockedAchievements == achieveVM.unlockedAchievements
+            // One Supernova: +50 XP, +100/+100 Codex discovery, +25/+25
+            // Toolbelt, +50/+50 Prism Breaker. Embers 10 + 100 + 25 + 50
+            // = 185, Forge XP 10 + 50 + 100 + 25 + 50 = 235.
+            let novaSuite = "moltenmerge.acceptance.retention.supernova.\(UUID().uuidString)"
+            let novaDefaults = UserDefaults(suiteName: novaSuite)!
+            defer { novaDefaults.removePersistentDomain(forName: novaSuite) }
+            let novaVM = GameViewModel(defaults: novaDefaults)
+            let novaScene = novaVM.scene(for: CGSize(width: 393, height: 759))
+            novaVM.mergeScene(novaScene, didMerge: .supernova)
+            checks["supernova_achievements_pay_once"] = novaVM.embers == 185 && novaVM.forgeXP == 235
+                && novaVM.unlockedAchievements.contains("first-tool")
+                && novaVM.unlockedAchievements.contains("bomb-earned")
+                && novaVM.earnedTools == Set([JarTool.bomb])
+            // Game Center: the leaderboard id is fixed, and reporting a
+            // score while signed out is a silent no-op, never a crash.
+            // (Whether the simulator is signed in is environment-dependent,
+            // so no assertion is made on isAuthenticated itself.)
+            let center = GameCenterManager.shared
+            checks["gamecenter_offline_safe"] = center.leaderboardID == "moltenmerge.bestscore"
+            center.reportBestScore(2500)
+            // Share text: the daily card carries the score and streak but
+            // never the daily seed.
+            let shareSuite = "moltenmerge.acceptance.retention.share.\(UUID().uuidString)"
+            let shareDefaults = UserDefaults(suiteName: shareSuite)!
+            defer { shareDefaults.removePersistentDomain(forName: shareSuite) }
+            let shareVM = GameViewModel(defaults: shareDefaults)
+            shareVM.isDailyRun = true
+            shareVM.dailySeed = DailyChallenge.seed(forDateKey: "2026-12-08")
+            shareVM.recordDailyResult(score: 8400, on: dec8)
+            checks["share_text_has_no_seed"] = shareVM.dailyResults["2026-12-08"] == 8400
+                && shareVM.dailyStreak == 1
+                && !shareVM.dailyShareText.contains(String(shareVM.dailySeed))
+                && shareVM.runShareText.contains("Daily")
             defaults.set(Data("broken".utf8), forKey: "moltenmerge.run.v1")
             let recovered = GameViewModel(defaults: defaults)
             checks["corrupt_run_keeps_best"] = recovered.score == 0 && recovered.best == 500

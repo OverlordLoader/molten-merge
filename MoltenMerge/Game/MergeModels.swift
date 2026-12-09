@@ -68,18 +68,36 @@ enum BlobTier: Int, CaseIterable, Identifiable, Codable {
 // MARK: - Blob themes (skins)
 
 /// Purchasable blob skins. Classic is always available; Sakura and Nebula are
-/// non-consumable IAPs (see StoreManager). Themes are purely cosmetic — they
-/// never change physics, scoring, or drop odds.
+/// non-consumable IAPs (see StoreManager). Molten Gold, Emberflare, and
+/// Frostbite are earned with Embers or event play — never bought with real
+/// money. Themes are purely cosmetic — they never change physics, scoring,
+/// or drop odds.
 enum BlobTheme: String, CaseIterable, Identifiable {
-    case classic, sakura, nebula
+    case classic, sakura, nebula, moltenGold, emberflare, frostbite
 
     var id: String { rawValue }
+
+    /// Themes sold through the App Store (Settings). Ember-earned themes
+    /// live in the Forge shop instead and must never appear as an
+    /// "Unavailable" purchase row in Settings.
+    static let appStoreThemes: [BlobTheme] = [.classic, .sakura, .nebula]
+
+    /// True for themes earned by playing (Embers or weekly events), not IAP.
+    var isEmberEarned: Bool {
+        switch self {
+        case .moltenGold, .emberflare, .frostbite: return true
+        case .classic, .sakura, .nebula: return false
+        }
+    }
 
     var displayName: String {
         switch self {
         case .classic: return "Classic"
         case .sakura: return "Sakura"
         case .nebula: return "Nebula"
+        case .moltenGold: return "Molten Gold"
+        case .emberflare: return "Emberflare"
+        case .frostbite: return "Frostbite"
         }
     }
 
@@ -88,6 +106,9 @@ enum BlobTheme: String, CaseIterable, Identifiable {
         case .classic: return "The original molten glow"
         case .sakura: return "Cherry-blossom glass with drifting petals"
         case .nebula: return "Cosmic glass with a starfield core"
+        case .moltenGold: return "Every orb poured in gold glass"
+        case .emberflare: return "Ember Week's limited flare glass"
+        case .frostbite: return "Frost Week's limited ice glass"
         }
     }
 
@@ -95,7 +116,7 @@ enum BlobTheme: String, CaseIterable, Identifiable {
     /// MUST match the products created in App Store Connect exactly.
     var productID: String? {
         switch self {
-        case .classic: return nil
+        case .classic, .moltenGold, .emberflare, .frostbite: return nil
         case .sakura: return StoreManager.sakuraThemeID
         case .nebula: return StoreManager.nebulaThemeID
         }
@@ -133,6 +154,33 @@ enum BlobTheme: String, CaseIterable, Identifiable {
                 (0.30, 0.62, 1.00),
                 (0.72, 0.38, 1.00),
                 (0.88, 0.92, 1.00),
+            ]
+        case .moltenGold:
+            return [
+                (1.00, 0.75, 0.25),
+                (1.00, 0.80, 0.35),
+                (0.95, 0.65, 0.20),
+                (1.00, 0.85, 0.45),
+                (0.90, 0.60, 0.15),
+                (1.00, 0.95, 0.75),
+            ]
+        case .emberflare:
+            return [
+                (1.00, 0.30, 0.10),
+                (1.00, 0.45, 0.15),
+                (0.95, 0.25, 0.30),
+                (1.00, 0.55, 0.20),
+                (0.90, 0.20, 0.40),
+                (1.00, 0.90, 0.80),
+            ]
+        case .frostbite:
+            return [
+                (0.50, 0.80, 1.00),
+                (0.35, 0.65, 1.00),
+                (0.60, 0.85, 1.00),
+                (0.40, 0.70, 0.95),
+                (0.70, 0.90, 1.00),
+                (0.95, 0.98, 1.00),
             ]
         }
     }
@@ -227,6 +275,23 @@ enum MergeGame {
     static let questsKey = "moltenmerge.quests.active"
     static let lifetimeQuestStatsKey = "moltenmerge.quests.lifetime"
     static let settledScoreKey = "moltenmerge.run.settledScore"
+
+    // Package C: Forge restoration, cosmetic shop, Daily Challenge, weekly
+    // events, achievements, jar tools.
+    static let cosmeticsOwnedKey = "moltenmerge.cosmetics.owned"
+    static let equippedJarKey = "moltenmerge.cosmetics.equippedJar"
+    static let equippedBackgroundKey = "moltenmerge.cosmetics.equippedBackground"
+    static let shopPurchaseCountKey = "moltenmerge.shop.purchaseCount"
+    static let forgePiecesKey = "moltenmerge.forge.pieces"
+    static let dailyResultsKey = "moltenmerge.daily.results"
+    static let dailyStreakKey = "moltenmerge.daily.streak"
+    static let dailyLastPlayedKey = "moltenmerge.daily.lastPlayed"
+    static let achievementsKey = "moltenmerge.achievements.unlocked"
+    static let toolsEarnedEverKey = "moltenmerge.tools.earnedEver"
+    static let eventSetsCompletedKey = "moltenmerge.weekly.eventSetsCompleted"
+    static let weeklyTotalsKey = "moltenmerge.weekly.totals"
+    static let eventCompletedKey = "moltenmerge.weekly.eventCompleted"
+    static let maxChainEverKey = "moltenmerge.run.maxChainEver"
 }
 
 

@@ -22,6 +22,10 @@ final class StoreManager: ObservableObject {
 
     @Published private(set) var removeAds = false
     @Published private(set) var ownedThemeIDs: Set<String> = []
+    /// Ember-earned themes (Molten Gold, Emberflare, Frostbite): owned by
+    /// playing, never bought. Persisted separately from IAP themes so a
+    /// refund/revocation pass can never touch them.
+    @Published private(set) var emberOwnedThemeIDs: Set<String> = []
     @Published private(set) var selectedThemeID: String = BlobTheme.classic.rawValue
     @Published private(set) var products: [Product] = []
     @Published var purchaseInProgress = false
@@ -41,6 +45,7 @@ final class StoreManager: ObservableObject {
     private enum Keys {
         static let removeAds = "moltenmerge.store.removeAds"
         static let ownedThemes = "moltenmerge.store.ownedThemes"
+        static let emberThemes = "moltenmerge.store.emberThemes"
         static let selectedTheme = "moltenmerge.store.selectedTheme"
         static let revokedTransactions = "moltenmerge.store.revokedTransactions"
     }
@@ -49,8 +54,10 @@ final class StoreManager: ObservableObject {
         let d = UserDefaults.standard
         removeAds = d.bool(forKey: Keys.removeAds)
         ownedThemeIDs = Set(d.stringArray(forKey: Keys.ownedThemes) ?? [])
+        emberOwnedThemeIDs = Set(d.stringArray(forKey: Keys.emberThemes) ?? [])
         let saved = d.string(forKey: Keys.selectedTheme) ?? BlobTheme.classic.rawValue
-        selectedThemeID = ownedThemeIDs.contains(saved) || saved == BlobTheme.classic.rawValue
+        selectedThemeID = ownedThemeIDs.contains(saved) || emberOwnedThemeIDs.contains(saved)
+            || saved == BlobTheme.classic.rawValue
             ? saved : BlobTheme.classic.rawValue
         // Listen for transactions that complete outside the app
         // (e.g. approved on another device, Ask to Buy, refunds).
@@ -73,6 +80,24 @@ final class StoreManager: ObservableObject {
 
     func isThemeOwned(_ theme: BlobTheme) -> Bool {
         theme == .classic || ownedThemeIDs.contains(theme.rawValue)
+            || emberOwnedThemeIDs.contains(theme.rawValue)
+    }
+
+    /// Marks an Ember-earned theme owned (shop purchase or weekly-event
+    /// reward). Only for themes with isEmberEarned; IAP themes go through
+    /// verified transactions and never use this path.
+    func unlockEmberTheme(_ theme: BlobTheme) {
+        guard theme.isEmberEarned else { return }
+        emberOwnedThemeIDs.insert(theme.rawValue)
+        UserDefaults.standard.set(Array(emberOwnedThemeIDs), forKey: Keys.emberThemes)
+    }
+
+    /// Removes an Ember-earned theme (acceptance-test cleanup). Not used
+    /// by the game itself: earned themes are never taken away.
+    func revokeEmberTheme(_ theme: BlobTheme) {
+        emberOwnedThemeIDs.remove(theme.rawValue)
+        UserDefaults.standard.set(Array(emberOwnedThemeIDs), forKey: Keys.emberThemes)
+        if !isThemeOwned(selectedTheme) { selectTheme(.classic) }
     }
 
     /// Selects an owned theme (Classic is always owned). No-op for locked themes.

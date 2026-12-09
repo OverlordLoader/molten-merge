@@ -321,8 +321,12 @@ struct QuestInstance: Codable, Identifiable, Equatable {
 }
 
 /// Lifetime merge counts, for lifetime quests. Keyed by tier raw value.
+/// Supernovas are counted separately: two Prisms annihilating creates no
+/// tier, so it never lands in mergesByTier.
 struct LifetimeQuestStats: Codable {
     var mergesByTier: [Int: Int] = [:]
+    /// Added in Package C; defaults to 0 for saves written before it existed.
+    var lifetimeSupernovas: Int = 0
 
     var prisms: Int { mergesByTier[BlobTier.prism.rawValue] ?? 0 }
 }

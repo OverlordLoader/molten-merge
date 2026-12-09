@@ -54,7 +54,8 @@ struct GameOverView: View {
                 // What this run earned: Embers, rank-up, completed quests,
                 // new Codex discoveries. Shown between runs, never mid-run.
                 if viewModel.lastRunEmbersEarned > 0 || viewModel.rankUpThisRun != nil
-                    || !viewModel.lastRunCompletedQuests.isEmpty || !viewModel.newlyDiscoveredThisRun.isEmpty {
+                    || !viewModel.lastRunCompletedQuests.isEmpty || !viewModel.newlyDiscoveredThisRun.isEmpty
+                    || !viewModel.newAchievementsThisRun.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
                             Image(systemName: "flame.fill")
@@ -78,9 +79,31 @@ struct GameOverView: View {
                                 .font(.caption)
                                 .foregroundColor(.white.opacity(0.85))
                         }
+                        ForEach(viewModel.newAchievementsThisRun) { achievement in
+                            Text("Achievement: \(achievement.title) (+\(achievement.emberReward) Embers)")
+                                .font(.caption)
+                                .foregroundColor(.white.opacity(0.85))
+                        }
+                        if viewModel.isDailyRun {
+                            Text("Daily: best today \(viewModel.dailyBestToday) · \(viewModel.dailyStreak)-day streak")
+                                .font(.caption.weight(.bold))
+                                .foregroundColor(Palette.best.swiftUIColor)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+
+                // Shareable result (MATCH 16): a text card, never the daily seed.
+                ShareLink(item: viewModel.runShareText) {
+                    Label("Share Result", systemImage: "square.and.arrow.up")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(.white.opacity(0.12))
+                        .cornerRadius(14)
+                }
+                .disabled(awaitingAd)
 
                 // Named score targets (MATCH 6): what to chase next run.
                 VStack(alignment: .leading, spacing: 6) {
@@ -170,7 +193,7 @@ struct GameOverView: View {
                     Haptics.selection()
                     viewModel.showForge = true
                 } label: {
-                    Label("Forge — Rank, Quests & Codex", systemImage: "flame.fill")
+                    Label("Forge — Rank, Shop, Daily & More", systemImage: "flame.fill")
                         .font(.headline)
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)

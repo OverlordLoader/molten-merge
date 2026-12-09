@@ -113,6 +113,18 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private var gameOver = false
     private var lastCheckpoint: TimeInterval = 0
 
+    // Daily Challenge seed (Package C): a seeded run deals the same drop
+    // sequence for everyone. Nil = Classic random drops.
+    private var dailySeedValue: UInt64?
+    private var seededRNG: SeededRNG?
+
+    // Cosmetics + Forge restoration (Package C): applied to the backdrop
+    // and jar outline. The physics walls never change with cosmetics.
+    private var jarRect: CGRect = .zero
+    private var jarTint: UIColor?
+    private var backgroundStyle: ForgeBackgroundStyle = .classic
+    private var forgeGlowLevel = 0
+
     // MARK: - Setup
 
     override func didMove(to view: SKView) {
@@ -128,16 +140,28 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         addChild(statics)
         addChild(world)
 
-        let bg = GlassRenderer.studioBackground(size: size)
+        let bg = GlassRenderer.studioBackground(size: size, glowLevel: forgeGlowLevel, style: backgroundStyle)
         bg.name = "background"
         bg.position = CGPoint(x: size.width / 2, y: size.height / 2)
         addChild(bg)
 
         layoutJar()
         currentTier = .spark
-        nextTier = BlobTier.randomDropTier()
+        nextTier = drawDropTier()
         gameDelegate?.mergeScene(self, didChangeScore: 0)
         gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
+    }
+
+    /// Daily Challenge seed: every run with this seed deals the same drop
+    /// sequence (the RNG re-seeds on reset, so a restarted daily run deals
+    /// the same orbs as a fresh one). Nil = Classic random drops.
+    func setDailySeed(_ seed: UInt64?) {
+        dailySeedValue = seed
+        seededRNG = seed.map { SeededRNG(seed: $0) }
+    }
+
+    private func drawDropTier() -> BlobTier {
+        seededRNG?.nextTier() ?? BlobTier.randomDropTier()
     }
 
     private func layoutJar() {
@@ -154,8 +178,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let midX = (jarLeft + jarRight) / 2
 
         // Frosted-glass jar outline.
-        let jar = GlassRenderer.jarNode(rect: CGRect(x: jarLeft - 12, y: floorY - 12,
-                                                     width: jarW + 24, height: mouthY + 24 - floorY + 12))
+        let rect = CGRect(x: jarLeft - 12, y: floorY - 12,
+                          width: jarW + 24, height: mouthY + 24 - floorY + 12)
+        jarRect = rect
+        let jar = GlassRenderer.jarNode(rect: rect, tint: jarTint)
         jar.name = "jar"
         addChild(jar)
 
@@ -244,8 +270,78 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         Haptics.light()
 
         currentTier = nextTier
-        nextTier = BlobTier.randomDropTier()
+        nextTier = drawDropTier()
         gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
+    }
+
+    // MARK: - Earned jar tools (Package C)
+
+    /// Shuffle tool: lift every orb back above the mouth and let physics
+    /// re-settle the jar. Tiers are preserved; positions are re-dealt.
+    /// Board state only — no score or combo change from the tool itself.
+    func shuffleJar() {
+        guard prepared, !gameOver, !isPaused else { return }
+        let blobs = world.children.compactMap { $0 as? BlobNode }
+        for blob in blobs {
+            let r = blob.tier.radius
+            // Re-deal above the mouth, inside a shallow band: high enough
+            // to fall and re-settle, low enough to stay under the
+            // off-screen cleanup (mouthY + 120 is still below the top).
+            blob.position = CGPoint(
+                x: CGFloat.random(in: (jarLeft + r)...(jarRight - r)),
+                y: mouthY + 30 + CGFloat.random(in: 0...90))
+            blob.physicsBody?.velocity = .zero
+        }
+        SoundManager.shared.play(.resume)
+        Haptics.medium()
+    }
+
+    /// Bomb tool: clear the biggest orb in the jar (ties go to the highest).
+    /// Board state only — no score, no combo change.
+    func bombLargestOrb() {
+        guard prepared, !gameOver, !isPaused else { return }
+        let blobs = world.children.compactMap { $0 as? BlobNode }
+        guard let target = blobs.max(by: {
+            $0.tier.radius == $1.tier.radius
+                ? $0.position.y < $1.position.y
+                : $0.tier.radius < $1.tier.radius
+        }) else { return }
+        world.addChild(GlassRenderer.burst(at: target.position, color: theme.skColor(for: target.tier)))
+        target.removeFromParent()
+        SoundManager.shared.play(.combo)
+        Haptics.heavy()
+    }
+
+    /// Swap tool: replace the next orb with a different droppable tier.
+    func swapNextTier() {
+        guard prepared, !gameOver, !isPaused else { return }
+        var replacement = drawDropTier()
+        while replacement == nextTier {
+            replacement = drawDropTier()
+        }
+        nextTier = replacement
+        gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
+        SoundManager.shared.play(.click)
+        Haptics.selection()
+    }
+
+    /// Applies equipped cosmetics + Forge glow to the backdrop and jar
+    /// outline. Rebuilds only the visual nodes; physics walls and the pile
+    /// are untouched.
+    func applyCosmetics(jarTint: UIColor?, backgroundStyle: ForgeBackgroundStyle, glowLevel: Int) {
+        self.jarTint = jarTint
+        self.backgroundStyle = backgroundStyle
+        self.forgeGlowLevel = min(max(glowLevel, 0), ForgePiece.all.count)
+        guard prepared else { return }
+        childNode(withName: "background")?.removeFromParent()
+        let bg = GlassRenderer.studioBackground(size: size, glowLevel: forgeGlowLevel, style: backgroundStyle)
+        bg.name = "background"
+        bg.position = CGPoint(x: size.width / 2, y: size.height / 2)
+        addChild(bg)
+        childNode(withName: "jar")?.removeFromParent()
+        let jar = GlassRenderer.jarNode(rect: jarRect, tint: jarTint)
+        jar.name = "jar"
+        addChild(jar)
     }
 
     // MARK: - Merging
@@ -442,8 +538,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         gameOver = false
         lastDropAt = -10
         lastMergeAt = -10
+        // A seeded daily run re-deals the same sequence after a restart.
+        if let seed = dailySeedValue { seededRNG = SeededRNG(seed: seed) }
         currentTier = .spark
-        nextTier = BlobTier.randomDropTier()
+        nextTier = drawDropTier()
         dangerLine?.alpha = 0.85
         dangerCountdownLabel?.isHidden = true
         dangerCountdownLabel?.setScale(1)
@@ -560,7 +658,7 @@ extension MergeScene {
         dangerCountdownLabel?.removeFromParent()
         guideLine?.removeFromParent()
         childNode(withName: "background")?.removeFromParent()
-        let bg = GlassRenderer.studioBackground(size: size)
+        let bg = GlassRenderer.studioBackground(size: size, glowLevel: forgeGlowLevel, style: backgroundStyle)
         bg.name = "background"
         bg.position = CGPoint(x: size.width / 2, y: size.height / 2)
         addChild(bg)

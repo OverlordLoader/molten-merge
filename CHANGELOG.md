@@ -14,6 +14,39 @@ entries are added per change. The VISION.md changelog mirrors these.
 ## [Unreleased]
 
 ### Added
+- Retention layer, Package C (MATCH 11-17 + earned jar tools):
+  - Restore the Forge: six pieces (Furnace Mouth, Anvil, Bellows, Hanging
+    Lantern, Crucible, Shard Chandelier) bought with Embers by Forge Rank;
+    each piece brightens the furnace glow behind the jar during play.
+  - Cosmetic unlock shop (Embers only): Ember/Frost jars, Ember Glow/Prism
+    Hall backgrounds, Molten Gold orb skin; rank-gated, equipable, never
+    real money, never gameplay. Event skins (Emberflare, Frostbite) are
+    earned by completing their weekly event set, never bought.
+  - Daily Challenge: one seeded run per day (same drops for everyone, UTC
+    date seed), best-score-of-the-day, streak with a +100 Ember bonus every
+    7th day, shareable daily card (never the seed).
+  - Game Center friends-only leaderboard (no server board, no sign-in to
+    play; sign-in only via an explicit tap) + shareable run results.
+  - Weekly themed events (Ember Week / Frost Week by ISO week): three
+    event quests each, playable inside the normal endless loop, completing
+    the set unlocks the week's limited orb skin.
+  - Achievements: 16 named feats paying Embers + XP once each.
+  - Earned jar tools: Shuffle (first Star in a run), Swap (first Bloom),
+    Bomb (Supernova only, rarest). At most one of each per run, never
+    bought, board-state only — they never touch the score multiplier.
+  - Harness fix: the CI screenshot loop now waits for the acceptance
+    report to be rewritten after a --show-* launch (plus 2s for sheet
+    presentation) instead of a fixed 4s sleep, so forge.png and
+    gameover.png show the Forge sheet and the game-over TARGETS list.
+- 39 new native acceptance checks (daily seed/streak, weekly rotation and
+  event payout, shop/forge purchases and rank gates, jar tools at VM and
+  scene level, achievements, Game Center offline safety, share text).
+  Two Package B expectations were re-derived, not copied: a Supernova now
+  also earns a Bomb, unlocking Toolbelt +25 and Prism Breaker +50, so the
+  quest-block Supernova Embers move 130 -> 205 and the settle totals
+  160/305 -> 235/380.
+
+### Added
 - Initial game: Suika-style physics merge puzzler (SwiftUI + SpriteKit, iOS 17+, portrait).
   - 6 merge tiers (Spark → Droplet → Orb → Bloom → Star → Prism), Prism+Prism supernova bonus.
   - Tap-to-drop with cooldown, next-piece preview, score + persisted best score.

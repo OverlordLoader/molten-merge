@@ -4,8 +4,9 @@ import SwiftUI
 /// unlocks, and the Orb Codex. Reached from the HUD Forge button or the
 /// game-over screen. Never shown unprompted and never during a run's play:
 /// opening it pauses the scene, like Settings. Quests are listed only once
-/// a run has ended — the run itself stays task-free. No shop here: spending
-/// Embers (Forge upgrades, cosmetics) is Package C.
+/// a run has ended — the run itself stays task-free. Package C adds Forge
+/// restoration (buy pieces with Embers) and links to the shop, Daily
+/// Challenge, weekly event, achievements, and leaderboard.
 struct ForgeView: View {
     @ObservedObject var viewModel: GameViewModel
     @Environment(\.dismiss) private var dismiss
@@ -16,10 +17,12 @@ struct ForgeView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     rankSection
                     embersSection
+                    restorationSection
                     if viewModel.isGameOver {
                         questsSection
                     }
                     unlocksSection
+                    moreSection
                     codexSection
                 }
                 .padding(20)
@@ -79,6 +82,65 @@ struct ForgeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(white: 0.12))
         .cornerRadius(16)
+    }
+
+    /// Restore the Forge (MATCH 11): buy pieces with Embers. Each piece
+    /// brightens the furnace glow behind the jar during play.
+    private var restorationSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("RESTORE THE FORGE")
+                .font(.caption2.weight(.semibold))
+                .foregroundColor(.white.opacity(0.55))
+            Text("\(viewModel.forgePiecesOwned.count) of \(ForgePiece.all.count) pieces restored — each one brightens the glow behind the jar.")
+                .font(.caption)
+                .foregroundColor(.white.opacity(0.6))
+            ProgressView(value: Double(viewModel.forgePiecesOwned.count),
+                         total: Double(ForgePiece.all.count))
+                .tint(Palette.best.swiftUIColor)
+            ForEach(ForgePiece.all) { piece in
+                let owned = viewModel.forgePiecesOwned.contains(piece.id)
+                let rankReached = viewModel.forgeRank >= piece.requiredRank
+                HStack(spacing: 10) {
+                    Image(systemName: owned ? "checkmark.circle.fill" : "hammer.fill")
+                        .foregroundColor(owned ? Palette.best.swiftUIColor : .white.opacity(0.4))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(piece.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.white)
+                        Text(piece.blurb)
+                            .font(.caption)
+                            .foregroundColor(.white.opacity(0.6))
+                    }
+                    Spacer()
+                    if owned {
+                        Text("Restored")
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(Palette.best.swiftUIColor)
+                    } else if !rankReached {
+                        Text("Rank \(piece.requiredRank)")
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(.white.opacity(0.55))
+                    } else {
+                        Button {
+                            SoundManager.shared.play(.click)
+                            Haptics.selection()
+                            _ = viewModel.buyForgePiece(piece)
+                        } label: {
+                            HStack(spacing: 2) {
+                                Image(systemName: "flame.fill")
+                                Text("\(piece.emberCost)")
+                            }
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(Palette.best.swiftUIColor)
+                        }
+                        .disabled(viewModel.embers < piece.emberCost)
+                    }
+                }
+                .padding(12)
+                .background(Color(white: 0.08))
+                .cornerRadius(12)
+            }
+        }
     }
 
     private var questsSection: some View {
@@ -150,6 +212,74 @@ struct ForgeView: View {
                 .cornerRadius(12)
             }
         }
+    }
+
+    /// Links to the Package C between-runs screens. Quests and the daily
+    /// challenge live here — never inside a run.
+    private var moreSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("MORE")
+                .font(.caption2.weight(.semibold))
+                .foregroundColor(.white.opacity(0.55))
+            NavigationLink {
+                ShopView(viewModel: viewModel)
+            } label: {
+                moreRow(icon: "bag.fill", title: "Cosmetic Shop",
+                        detail: "\(viewModel.embers) Embers · jars, backgrounds, orb skins",
+                        tint: Palette.score.swiftUIColor)
+            }
+            NavigationLink {
+                DailyChallengeView(viewModel: viewModel)
+            } label: {
+                moreRow(icon: "calendar", title: "Daily Challenge",
+                        detail: viewModel.dailyStreak > 0
+                            ? "\(viewModel.dailyStreak)-day streak · best today \(viewModel.dailyBestToday)"
+                            : "One seeded run a day, same for everyone",
+                        tint: Palette.best.swiftUIColor)
+            }
+            NavigationLink {
+                WeeklyEventView(viewModel: viewModel)
+            } label: {
+                moreRow(icon: "gift.fill", title: "Weekly Event — \(viewModel.currentWeeklyTheme.title)",
+                        detail: "\(viewModel.eventCompletedIDs.count) of \(viewModel.currentWeekQuests.count) quests done this week",
+                        tint: Palette.score.swiftUIColor)
+            }
+            NavigationLink {
+                AchievementsView(viewModel: viewModel)
+            } label: {
+                moreRow(icon: "trophy.fill", title: "Achievements",
+                        detail: "\(viewModel.unlockedAchievements.count) of \(Achievement.all.count) unlocked",
+                        tint: Palette.best.swiftUIColor)
+            }
+            NavigationLink {
+                LeaderboardView(viewModel: viewModel)
+            } label: {
+                moreRow(icon: "list.number", title: "Leaderboard",
+                        detail: "Best \(viewModel.best) · Game Center friends",
+                        tint: Palette.score.swiftUIColor)
+            }
+        }
+    }
+
+    private func moreRow(icon: String, title: String, detail: String, tint: Color) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .foregroundColor(tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.white)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundColor(.white.opacity(0.6))
+            }
+            Spacer()
+            Image(systemName: "chevron.right")
+                .foregroundColor(.white.opacity(0.4))
+        }
+        .padding(16)
+        .background(Color(white: 0.12))
+        .cornerRadius(16)
     }
 
     private var codexSection: some View {

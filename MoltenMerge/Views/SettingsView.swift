@@ -12,13 +12,13 @@ struct SettingsView: View {
             List {
                 Section {
                     removeAdsRow
-                    ForEach(BlobTheme.allCases) { theme in
+                    ForEach(BlobTheme.appStoreThemes) { theme in
                         themeRow(theme)
                     }
                 } header: {
                     Text("Premium")
                 } footer: {
-                    Text("One-time purchases restore through your Apple ID. Refunded purchases are removed.")
+                    Text("One-time purchases restore through your Apple ID. Refunded purchases are removed. Ember-earned themes (Molten Gold, Emberflare, Frostbite) live in the Forge shop, not here.")
                 }
 
                 Section("Preferences") {

@@ -30,8 +30,45 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     @Published var lastRunCompletedQuests: [QuestDefinition] = []
     /// Codex entries first discovered during this run, for game-over.
     @Published var newlyDiscoveredThisRun: [CodexEntry] = []
+    /// Achievements first unlocked during this run, for the game-over screen.
+    @Published var newAchievementsThisRun: [Achievement] = []
     /// Forge Rank-up during this run: (from, to), for the game-over screen.
     @Published var rankUpThisRun: (from: Int, to: Int)?
+    // MARK: - Package C state (MATCH 11-17 + earned jar tools)
+    /// Cosmetics owned with Embers or event play, by shop item id.
+    @Published var ownedCosmetics: Set<String> = []
+    /// Equipped shop jar / background, by shop item id (nil = Classic).
+    @Published var equippedJarID: String?
+    @Published var equippedBackgroundID: String?
+    /// Cosmetics bought in the shop (event skins are earned, not bought).
+    @Published var shopPurchaseCount = 0
+    /// Forge pieces restored with Embers, by piece id.
+    @Published var forgePiecesOwned: Set<String> = []
+    /// Daily Challenge: best score per UTC date key, current streak, and
+    /// the last day a daily run was completed.
+    @Published var dailyResults: [String: Int] = [:]
+    @Published var dailyStreak = 0
+    @Published var dailyLastPlayedKey: String?
+    /// True while playing today's seeded Daily Challenge run.
+    @Published var isDailyRun = false
+    /// Seed for the current daily run (0 when not a daily run).
+    var dailySeed: UInt64 = 0
+    /// This week's banked totals (merges / Supernovas / Prisms).
+    var weeklyTotals: WeeklyTotals
+    /// This week's event-quest completions and set-reward state.
+    private var eventCompletion: EventCompletionState
+    /// Weekly event sets completed, lifetime.
+    @Published var eventSetsCompleted = 0
+    /// Achievements unlocked, by achievement id.
+    @Published var unlockedAchievements: Set<String> = []
+    /// Jar tools earned in the current run, and the ones already used.
+    /// At most one of each per run; unused tools are lost on restart.
+    @Published var earnedTools: Set<JarTool> = []
+    @Published var usedTools: Set<JarTool> = []
+    /// Tools earned across all runs, by tool raw value.
+    private var toolsEarnedEver: Set<String> = []
+    /// Best chain ever reached, across runs.
+    private var maxChainEver = 0
     /// Forge sheet (the between-runs surface). Pauses the scene like
     /// Settings; never opens unprompted, never during a run's play.
     @Published var showForge = false {
@@ -92,6 +129,47 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
            let saved = try? JSONDecoder().decode(LifetimeQuestStats.self, from: data) {
             lifetimeQuestStats = saved
         }
+        // Package C: Forge restoration, shop, daily, events, achievements,
+        // jar tools. Every load tolerates a missing key (fresh install or
+        // a save from before this package existed).
+        if let data = defaults.data(forKey: MergeGame.cosmeticsOwnedKey),
+           let saved = try? JSONDecoder().decode([String].self, from: data) {
+            ownedCosmetics = Set(saved)
+        }
+        equippedJarID = defaults.string(forKey: MergeGame.equippedJarKey)
+        equippedBackgroundID = defaults.string(forKey: MergeGame.equippedBackgroundKey)
+        shopPurchaseCount = defaults.integer(forKey: MergeGame.shopPurchaseCountKey)
+        if let data = defaults.data(forKey: MergeGame.forgePiecesKey),
+           let saved = try? JSONDecoder().decode([String].self, from: data) {
+            forgePiecesOwned = Set(saved)
+        }
+        if let data = defaults.data(forKey: MergeGame.dailyResultsKey),
+           let saved = try? JSONDecoder().decode([String: Int].self, from: data) {
+            dailyResults = saved
+        }
+        dailyStreak = defaults.integer(forKey: MergeGame.dailyStreakKey)
+        dailyLastPlayedKey = defaults.string(forKey: MergeGame.dailyLastPlayedKey)
+        if let data = defaults.data(forKey: MergeGame.achievementsKey),
+           let saved = try? JSONDecoder().decode([String].self, from: data) {
+            unlockedAchievements = Set(saved)
+        }
+        if let data = defaults.data(forKey: MergeGame.toolsEarnedEverKey),
+           let saved = try? JSONDecoder().decode([String].self, from: data) {
+            toolsEarnedEver = Set(saved)
+        }
+        eventSetsCompleted = defaults.integer(forKey: MergeGame.eventSetsCompletedKey)
+        maxChainEver = defaults.integer(forKey: MergeGame.maxChainEverKey)
+        weeklyTotals = WeeklyTotals(weekKey: WeeklyEvent.weekKey(for: Date()))
+        if let data = defaults.data(forKey: MergeGame.weeklyTotalsKey),
+           let saved = try? JSONDecoder().decode(WeeklyTotals.self, from: data) {
+            weeklyTotals = saved
+        }
+        eventCompletion = EventCompletionState(weekKey: WeeklyEvent.weekKey(for: Date()))
+        if let data = defaults.data(forKey: MergeGame.eventCompletedKey),
+           let saved = try? JSONDecoder().decode(EventCompletionState.self, from: data) {
+            eventCompletion = saved
+        }
+        ensureCurrentWeek()
         lastSettledScore = defaults.integer(forKey: MergeGame.settledScoreKey)
         rankAtRunStart = ForgeRank.rank(forLifetimeXP: forgeXP)
         // Spark is the drop orb from the first run: discovered on arrival.
@@ -144,6 +222,11 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         self.scene = scene
         self.sceneSize = size
         scene.prepareIfNeeded()
+        scene.setDailySeed(isDailyRun ? dailySeed : nil)
+        scene.applyCosmetics(
+            jarTint: Cosmetics.jarTint(forEquippedJarID: equippedJarID),
+            backgroundStyle: Cosmetics.backgroundStyle(forEquippedBackgroundID: equippedBackgroundID),
+            glowLevel: forgePiecesOwned.count)
         if let saved = pendingSnapshot {
             scene.restore(saved)
             isNewBest = saved.isNewBest
@@ -223,6 +306,320 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         }
     }
 
+    // MARK: - Package C persistence
+
+    private func persistCosmetics() {
+        if let data = try? JSONEncoder().encode(Array(ownedCosmetics)) {
+            defaults.set(data, forKey: MergeGame.cosmeticsOwnedKey)
+        }
+    }
+
+    private func persistForgePieces() {
+        if let data = try? JSONEncoder().encode(Array(forgePiecesOwned)) {
+            defaults.set(data, forKey: MergeGame.forgePiecesKey)
+        }
+    }
+
+    private func persistDaily() {
+        if let data = try? JSONEncoder().encode(dailyResults) {
+            defaults.set(data, forKey: MergeGame.dailyResultsKey)
+        }
+        defaults.set(dailyStreak, forKey: MergeGame.dailyStreakKey)
+        if let key = dailyLastPlayedKey {
+            defaults.set(key, forKey: MergeGame.dailyLastPlayedKey)
+        }
+    }
+
+    private func persistAchievements() {
+        if let data = try? JSONEncoder().encode(Array(unlockedAchievements)) {
+            defaults.set(data, forKey: MergeGame.achievementsKey)
+        }
+    }
+
+    private func persistToolsEarnedEver() {
+        if let data = try? JSONEncoder().encode(Array(toolsEarnedEver)) {
+            defaults.set(data, forKey: MergeGame.toolsEarnedEverKey)
+        }
+    }
+
+    private func persistWeeklyTotals() {
+        if let data = try? JSONEncoder().encode(weeklyTotals) {
+            defaults.set(data, forKey: MergeGame.weeklyTotalsKey)
+        }
+    }
+
+    private func persistEventCompletion() {
+        if let data = try? JSONEncoder().encode(eventCompletion) {
+            defaults.set(data, forKey: MergeGame.eventCompletedKey)
+        }
+    }
+
+    // MARK: - MATCH 11: Restore the Forge
+
+    /// Buys a Forge piece with Embers. Returns false when the rank isn't
+    /// reached, the Embers are short, or the piece is already restored.
+    /// Each piece brightens the furnace glow behind the jar.
+    @discardableResult
+    func buyForgePiece(_ piece: ForgePiece) -> Bool {
+        guard !forgePiecesOwned.contains(piece.id),
+              forgeRank >= piece.requiredRank, embers >= piece.emberCost else { return false }
+        embers -= piece.emberCost
+        defaults.set(embers, forKey: MergeGame.embersKey)
+        forgePiecesOwned.insert(piece.id)
+        persistForgePieces()
+        applyEquippedCosmeticsToScene()
+        checkAchievements()
+        return true
+    }
+
+    /// Rebuilds the scene backdrop/jar from the equipped cosmetics and the
+    /// restored-piece glow level. No-op before the scene exists.
+    private func applyEquippedCosmeticsToScene() {
+        scene?.applyCosmetics(
+            jarTint: Cosmetics.jarTint(forEquippedJarID: equippedJarID),
+            backgroundStyle: Cosmetics.backgroundStyle(forEquippedBackgroundID: equippedBackgroundID),
+            glowLevel: forgePiecesOwned.count)
+    }
+
+    // MARK: - MATCH 12: Cosmetic unlock shop (Embers only)
+
+    /// Buys a buyable cosmetic with Embers. Returns false when the rank
+    /// isn't reached, the Embers are short, or it's already owned. Event
+    /// skins are never buyable — they unlock by completing their week.
+    @discardableResult
+    func buyCosmetic(_ item: CosmeticShopItem) -> Bool {
+        guard item.isBuyable, !ownedCosmetics.contains(item.id),
+              forgeRank >= item.requiredRank, embers >= item.emberCost else { return false }
+        embers -= item.emberCost
+        defaults.set(embers, forKey: MergeGame.embersKey)
+        ownedCosmetics.insert(item.id)
+        shopPurchaseCount += 1
+        if let theme = item.theme { StoreManager.shared.unlockEmberTheme(theme) }
+        persistCosmetics()
+        defaults.set(shopPurchaseCount, forKey: MergeGame.shopPurchaseCountKey)
+        checkAchievements()
+        return true
+    }
+
+    /// Equips an owned cosmetic. Skins go through StoreManager (the orb
+    /// theme); jars and backgrounds apply to the scene. False when not owned.
+    @discardableResult
+    func equipCosmetic(_ item: CosmeticShopItem) -> Bool {
+        guard ownedCosmetics.contains(item.id) else { return false }
+        switch item.kind {
+        case .skin:
+            guard let theme = item.theme else { return false }
+            StoreManager.shared.unlockEmberTheme(theme)
+            StoreManager.shared.selectTheme(theme)
+        case .jar:
+            equippedJarID = item.id
+            defaults.set(item.id, forKey: MergeGame.equippedJarKey)
+        case .background:
+            equippedBackgroundID = item.id
+            defaults.set(item.id, forKey: MergeGame.equippedBackgroundKey)
+        }
+        persistCosmetics()
+        applyEquippedCosmeticsToScene()
+        return true
+    }
+
+    /// Records an event-only skin as owned (weekly set completed). The
+    /// StoreManager side unlocks when the player equips it.
+    private func unlockCosmeticSkin(_ itemID: String) {
+        guard CosmeticShopItem.byID(itemID) != nil else { return }
+        ownedCosmetics.insert(itemID)
+        persistCosmetics()
+    }
+
+    // MARK: - MATCH 13: Daily Challenge + streak
+
+    /// Today's best daily score, 0 when the daily hasn't been played yet.
+    var dailyBestToday: Int { dailyResults[DailyChallenge.todayKey()] ?? 0 }
+
+    /// Starts today's seeded Daily Challenge run.
+    func startDailyChallenge() {
+        isDailyRun = true
+        dailySeed = DailyChallenge.seed(for: Date())
+        showForge = false
+        restart()
+    }
+
+    /// Leaves the Daily Challenge for Classic random drops.
+    func startClassicRun() {
+        isDailyRun = false
+        dailySeed = 0
+        showForge = false
+        restart()
+    }
+
+    /// Records a finished daily run: best score for the day, streak update,
+    /// and the every-7th-day +100 Ember bonus. `date` is injectable so the
+    /// streak math is testable without waiting a day.
+    func recordDailyResult(score: Int, on date: Date = Date()) {
+        let key = DailyChallenge.dateKey(for: date)
+        dailyResults[key] = max(dailyResults[key] ?? 0, score)
+        let newStreak = DailyChallenge.streakAfter(lastPlayedKey: dailyLastPlayedKey,
+                                                   currentStreak: dailyStreak, todayKey: key)
+        if newStreak > dailyStreak, newStreak % 7 == 0 {
+            grant(embers: DailyChallenge.streakWeekBonus, xp: DailyChallenge.streakWeekBonus)
+        }
+        dailyStreak = newStreak
+        dailyLastPlayedKey = key
+        persistDaily()
+    }
+
+    // MARK: - MATCH 15: Weekly themed events
+
+    /// This week's theme and quests, from today's date.
+    var currentWeeklyTheme: WeeklyTheme { WeeklyEvent.theme(for: Date()) }
+    var currentWeekQuests: [EventQuest] { WeeklyEvent.quests(for: currentWeeklyTheme) }
+
+    /// Event quests already completed this week.
+    var eventCompletedIDs: Set<String> { Set(eventCompletion.completedIDs) }
+
+    /// Resets weekly totals and event completions when the ISO week rolls over.
+    func ensureCurrentWeek() {
+        let key = WeeklyEvent.weekKey(for: Date())
+        if weeklyTotals.weekKey != key {
+            weeklyTotals = WeeklyTotals(weekKey: key)
+            persistWeeklyTotals()
+        }
+        if eventCompletion.weekKey != key {
+            eventCompletion = EventCompletionState(weekKey: key)
+            persistEventCompletion()
+        }
+    }
+
+    /// Current progress toward an event quest's target: the run that just
+    /// ended for single-run kinds, banked weekly totals for weekly kinds.
+    func eventProgress(for quest: EventQuest) -> Int {
+        switch quest.kind {
+        case .scoreInRun: return score
+        case .maxChainInRun: return runMaxChain
+        case .mergesThisWeek: return weeklyTotals.merges
+        case .supernovasThisWeek: return weeklyTotals.supernovas
+        case .prismsThisWeek: return weeklyTotals.prisms
+        }
+    }
+
+    /// Evaluates this week's event quests against the run that just ended.
+    /// Completing all three unlocks the week's limited skin and counts one
+    /// event set. `theme`/`weekKey` default to the current week; tests pass
+    /// a fixed week (the stored totals must carry that week's key).
+    func evaluateWeeklyEvents(theme: WeeklyTheme? = nil, weekKey: String? = nil) {
+        let key: String
+        let resolvedTheme: WeeklyTheme
+        if let weekKey, let theme {
+            key = weekKey
+            resolvedTheme = theme
+        } else {
+            ensureCurrentWeek()
+            key = WeeklyEvent.weekKey(for: Date())
+            resolvedTheme = WeeklyEvent.theme(for: Date())
+        }
+        guard weeklyTotals.weekKey == key else { return }
+        for quest in WeeklyEvent.quests(for: resolvedTheme) {
+            guard !eventCompletion.completedIDs.contains(quest.id) else { continue }
+            guard eventProgress(for: quest) >= quest.target else { continue }
+            eventCompletion.completedIDs.append(quest.id)
+            grant(embers: quest.emberReward, xp: quest.xpReward)
+        }
+        persistEventCompletion()
+        let allDone = WeeklyEvent.quests(for: resolvedTheme)
+            .allSatisfy { eventCompletion.completedIDs.contains($0.id) }
+        if allDone, !eventCompletion.setRewarded {
+            eventCompletion.setRewarded = true
+            persistEventCompletion()
+            eventSetsCompleted += 1
+            defaults.set(eventSetsCompleted, forKey: MergeGame.eventSetsCompletedKey)
+            unlockCosmeticSkin(resolvedTheme.limitedSkinID)
+        }
+    }
+
+    // MARK: - MATCH 17: Achievements
+
+    /// Lifetime stats for the achievement list. The run's live chain counts
+    /// toward the ever-best immediately, so a ×8 chain unlocks mid-run.
+    func achievementStats() -> AchievementStats {
+        AchievementStats(
+            totalMerges: lifetimeQuestStats.mergesByTier.values.reduce(0, +) + lifetimeQuestStats.lifetimeSupernovas,
+            totalPrisms: lifetimeQuestStats.prisms,
+            totalSupernovas: lifetimeQuestStats.lifetimeSupernovas,
+            maxChainEver: max(maxChainEver, runMaxChain),
+            codexDiscovered: discoveredCodex.count,
+            forgeRank: forgeRank,
+            dailyStreak: dailyStreak,
+            dailyDaysPlayed: dailyResults.count,
+            bestDailyScore: dailyResults.values.max() ?? 0,
+            toolsEarnedEver: toolsEarnedEver.count,
+            bombEarnedEver: toolsEarnedEver.contains(JarTool.bomb.rawValue),
+            shopPurchases: shopPurchaseCount,
+            forgePiecesOwned: forgePiecesOwned.count,
+            eventSetsCompleted: eventSetsCompleted)
+    }
+
+    /// Unlocks newly satisfied achievements, paying Embers + XP once each.
+    /// Called after merges, at settle, and after purchases and events.
+    func checkAchievements() {
+        let stats = achievementStats()
+        for achievement in Achievement.all where !unlockedAchievements.contains(achievement.id) {
+            guard achievement.isUnlocked(stats) else { continue }
+            unlockedAchievements.insert(achievement.id)
+            newAchievementsThisRun.append(achievement)
+            grant(embers: achievement.emberReward, xp: achievement.xpReward)
+        }
+        persistAchievements()
+    }
+
+    /// Progress text for one achievement in the list, if it is counted.
+    func achievementProgress(_ achievement: Achievement) -> String? {
+        achievement.progressText(achievementStats())
+    }
+
+    // MARK: - Earned jar tools
+
+    /// Earns a tool for this run (at most one of each). Also records it
+    /// lifetime for the Toolbelt / Prism Breaker achievements.
+    private func earnTool(_ tool: JarTool) {
+        guard !earnedTools.contains(tool) else { return }
+        earnedTools.insert(tool)
+        if toolsEarnedEver.insert(tool.rawValue).inserted {
+            persistToolsEarnedEver()
+        }
+    }
+
+    /// Uses an earned, unused tool. Returns false when nothing is
+    /// available, the run is over, or a sheet is open.
+    @discardableResult
+    func useTool(_ tool: JarTool) -> Bool {
+        guard earnedTools.contains(tool), !usedTools.contains(tool),
+              !isGameOver, !showSettings, !showForge, appActive,
+              let scene else { return false }
+        switch tool {
+        case .shuffle: scene.shuffleJar()
+        case .swap: scene.swapNextTier()
+        case .bomb: scene.bombLargestOrb()
+        }
+        usedTools.insert(tool)
+        return true
+    }
+
+    // MARK: - MATCH 14 + 16: leaderboard + shareable results
+
+    /// Shareable run result. A daily run shares the daily card (score,
+    /// streak, best) instead; neither card ever includes the daily seed.
+    var runShareText: String {
+        if isDailyRun {
+            return "Molten Merge Daily \(DailyChallenge.todayKey()): \(score) pts · \(dailyStreak)-day streak · Best \(best) · Forge Rank \(forgeRank) \(ForgeRank.title(for: forgeRank))"
+        }
+        return "Molten Merge — I scored \(score) (Best \(best)) · Forge Rank \(forgeRank) \(ForgeRank.title(for: forgeRank)) · Can you beat it?"
+    }
+
+    /// Shareable daily card: today's best, streak, best score, rank.
+    var dailyShareText: String {
+        "Molten Merge Daily \(DailyChallenge.todayKey()): \(dailyBestToday) pts · \(dailyStreak)-day streak · Best \(best) · Forge Rank \(forgeRank)"
+    }
+
     /// Current progress toward a quest's target: this run's stats for
     /// single-run quests, lifetime totals for lifetime quests.
     func progress(for definition: QuestDefinition) -> Int {
@@ -285,6 +682,19 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         activeQuests = next
         persistQuests()
 
+        // Package C settles with the run: the Daily Challenge result, the
+        // weekly event quests, the ever-best chain, achievements, and the
+        // Game Center best-score report (a no-op when not signed in).
+        if isDailyRun { recordDailyResult(score: score) }
+        evaluateWeeklyEvents()
+        maxChainEver = max(maxChainEver, runMaxChain)
+        defaults.set(maxChainEver, forKey: MergeGame.maxChainEverKey)
+        persistWeeklyTotals()
+        checkAchievements()
+        if score > 0, score >= best {
+            GameCenterManager.shared.reportBestScore(score)
+        }
+
         let rank = forgeRank
         if rank > rankAtRunStart { rankUpThisRun = (rankAtRunStart, rank) }
     }
@@ -309,6 +719,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         lastRunEmbersEarned = 0
         lastRunCompletedQuests = []
         newlyDiscoveredThisRun = []
+        newAchievementsThisRun = []
+        earnedTools = []
+        usedTools = []
         rankUpThisRun = nil
         rankAtRunStart = forgeRank
         defaults.set(0, forKey: MergeGame.settledScoreKey)
@@ -321,6 +734,8 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         persistQuests()
         SoundManager.shared.play(.click)
         Haptics.selection()
+        // A daily run re-deals the same seeded sequence after a restart.
+        scene?.setDailySeed(isDailyRun ? dailySeed : nil)
         scene?.reset()
         updateSuspension()
         saveRun()
@@ -364,22 +779,37 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     }
 
     /// One merge happened: counts it for quests, pays Forge Rank XP, and
-    /// discovers the created tier (or the Supernova) in the Codex.
+    /// discovers the created tier (or the Supernova) in the Codex. Also
+    /// banks weekly totals, earns jar tools, and checks achievements.
     func mergeScene(_ scene: MergeScene, didMerge outcome: MergeOutcome) {
+        // Weekly totals bank on every merge; they reset when the week
+        // rolls over.
+        ensureCurrentWeek()
+        weeklyTotals.merges += 1
         switch outcome {
         case .tier(let tier):
             runMerges += 1
             runMergesByTier[tier, default: 0] += 1
             lifetimeQuestStats.mergesByTier[tier.rawValue, default: 0] += 1
-            if tier == .prism { runPrisms += 1 }
+            if tier == .prism {
+                runPrisms += 1
+                weeklyTotals.prisms += 1
+            }
             grant(embers: 0, xp: Retention.xpForMerge(creating: tier))
             if let entry = CodexEntry(tier: tier) { discover(entry) }
+            if let tool = JarTool.earnedByMerge(creating: tier) { earnTool(tool) }
         case .supernova:
             runMerges += 1
             runSupernovas += 1
+            lifetimeQuestStats.lifetimeSupernovas += 1
+            weeklyTotals.supernovas += 1
             grant(embers: 0, xp: Retention.supernovaXP)
             discover(.supernova)
+            earnTool(.bomb)
         }
+        persistLifetimeQuestStats()
+        persistWeeklyTotals()
+        checkAchievements()
     }
 
     func mergeScene(_ scene: MergeScene, didReachMilestone milestone: ScoreMilestone) {
@@ -447,6 +877,36 @@ struct GameView: View {
                 HUDView(viewModel: viewModel)
                 VStack {
                     Spacer()
+                    // Earned jar tools: play controls, not a task list.
+                    // They appear only once earned, and only during a run.
+                    if !viewModel.earnedTools.isEmpty && !viewModel.isGameOver {
+                        HStack(spacing: 16) {
+                            ForEach(JarTool.allCases) { tool in
+                                if viewModel.earnedTools.contains(tool) {
+                                    let used = viewModel.usedTools.contains(tool)
+                                    Button {
+                                        SoundManager.shared.play(.click)
+                                        Haptics.selection()
+                                        _ = viewModel.useTool(tool)
+                                    } label: {
+                                        VStack(spacing: 2) {
+                                            Image(systemName: used ? "checkmark.circle.fill" : tool.systemImage)
+                                                .font(.title3)
+                                            Text(tool.name)
+                                                .font(.caption2.weight(.bold))
+                                        }
+                                        .foregroundColor(.white.opacity(used ? 0.45 : 0.95))
+                                        .padding(10)
+                                        .background(.white.opacity(0.12))
+                                        .clipShape(Circle())
+                                    }
+                                    .disabled(used)
+                                    .accessibilityLabel("\(tool.name) tool: \(tool.detail)")
+                                }
+                            }
+                        }
+                        .padding(.bottom, 8)
+                    }
                     Text("Tap to drop · Match two to merge")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.75))
@@ -545,6 +1005,12 @@ private struct HUDView: View {
                         .font(.caption2.weight(.semibold))
                         .foregroundColor(.white.opacity(0.55))
                         .lineLimit(1)
+                }
+                // A daily run is seeded: same drops for everyone today.
+                if viewModel.isDailyRun {
+                    Text("DAILY CHALLENGE")
+                        .font(.caption2.weight(.black))
+                        .foregroundColor(Palette.best.swiftUIColor)
                 }
             }
             .animation(.easeInOut(duration: 0.15), value: viewModel.combo)

@@ -74,14 +74,30 @@ enum GlassRenderer {
 
     /// Dark studio backdrop. Children are laid out around the node's center
     /// (caller positions the returned node, e.g. at the scene center).
-    static func studioBackground(size: CGSize) -> SKNode {
+    /// `glowLevel` is the number of restored Forge pieces (0...6): each one
+    /// brightens the furnace glow and quickens the embers. `style` is the
+    /// equipped shop background.
+    static func studioBackground(size: CGSize, glowLevel: Int = 0,
+                                 style: ForgeBackgroundStyle = .classic) -> SKNode {
         let root = SKNode()
+        let level = min(max(glowLevel, 0), ForgePiece.all.count)
 
         // 1. Full-screen vertical gradient: deep blue-black top -> warm dark brown bottom.
+        let top: UIColor
+        let bottom: UIColor
+        switch style {
+        case .classic:
+            top = UIColor(red: 0x0A / 255.0, green: 0x0A / 255.0, blue: 0x14 / 255.0, alpha: 1)
+            bottom = UIColor(red: 0x1A / 255.0, green: 0x0F / 255.0, blue: 0x08 / 255.0, alpha: 1)
+        case .emberGlow:
+            top = UIColor(red: 0x12 / 255.0, green: 0x0A / 255.0, blue: 0x08 / 255.0, alpha: 1)
+            bottom = UIColor(red: 0x2A / 255.0, green: 0x12 / 255.0, blue: 0x05 / 255.0, alpha: 1)
+        case .prismHall:
+            top = UIColor(red: 0x10 / 255.0, green: 0x0C / 255.0, blue: 0x22 / 255.0, alpha: 1)
+            bottom = UIColor(red: 0x1E / 255.0, green: 0x14 / 255.0, blue: 0x30 / 255.0, alpha: 1)
+        }
         let bgImage = UIGraphicsImageRenderer(size: size).image { ctx in
             let c = ctx.cgContext
-            let top = UIColor(red: 0x0A / 255.0, green: 0x0A / 255.0, blue: 0x14 / 255.0, alpha: 1)
-            let bottom = UIColor(red: 0x1A / 255.0, green: 0x0F / 255.0, blue: 0x08 / 255.0, alpha: 1)
             let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
                                       colors: [top.cgColor, bottom.cgColor] as CFArray,
                                       locations: [0, 1])!
@@ -95,12 +111,23 @@ enum GlassRenderer {
         bg.zPosition = -10
         root.addChild(bg)
 
-        // 2. Warm furnace glow near bottom-center.
+        // 2. Warm furnace glow near bottom-center. Restored Forge pieces
+        // brighten it; the Prism Hall style cools it to white-violet.
+        let glowCore: UIColor
+        let glowMid: UIColor
+        switch style {
+        case .classic, .emberGlow:
+            glowCore = UIColor(red: 1.0, green: 0.45, blue: 0.12, alpha: 0.55 + 0.06 * CGFloat(level))
+            glowMid = UIColor(red: 0.9, green: 0.30, blue: 0.08, alpha: 0.18)
+        case .prismHall:
+            glowCore = UIColor(red: 0.85, green: 0.80, blue: 1.0, alpha: 0.55 + 0.06 * CGFloat(level))
+            glowMid = UIColor(red: 0.55, green: 0.45, blue: 1.0, alpha: 0.18)
+        }
         let glow = SKSpriteNode(texture: radialTexture(
             size: CGSize(width: size.width * 1.1, height: size.height * 0.55),
             stops: [
-                (0.0, UIColor(red: 1.0, green: 0.45, blue: 0.12, alpha: 0.55)),
-                (0.5, UIColor(red: 0.9, green: 0.30, blue: 0.08, alpha: 0.18)),
+                (0.0, glowCore),
+                (0.5, glowMid),
                 (1.0, UIColor(red: 0.9, green: 0.30, blue: 0.08, alpha: 0.0)),
             ]))
         glow.position = CGPoint(x: 0, y: -size.height * 0.32)
@@ -120,9 +147,11 @@ enum GlassRenderer {
         vignette.zPosition = 10
         root.addChild(vignette)
 
-        // 4. Two ambient ember emitters low on screen.
+        // 4. Two ambient ember emitters low on screen. Restored pieces
+        // quicken them.
         for x in [-size.width * 0.28, size.width * 0.28] {
             let emitter = emberEmitter()
+            emitter.particleBirthRate = 10 + CGFloat(3 * level)
             emitter.position = CGPoint(x: x, y: -size.height * 0.38)
             emitter.zPosition = -8
             root.addChild(emitter)
@@ -273,7 +302,8 @@ enum GlassRenderer {
 
     /// Frosted-glass jar outline, open at the top. `rect` is in the caller's
     /// coordinate space; the node is positioned so children span the rect.
-    static func jarNode(rect: CGRect) -> SKNode {
+    /// `tint` recolors the outline for an equipped shop jar (nil = Classic).
+    static func jarNode(rect: CGRect, tint: UIColor? = nil) -> SKNode {
         let root = SKNode()
         let path = UIBezierPath()
         let bl = CGPoint(x: rect.minX, y: rect.minY)
@@ -284,7 +314,7 @@ enum GlassRenderer {
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
 
         let glass = SKShapeNode(path: path.cgPath)
-        glass.strokeColor = SKColor(white: 1, alpha: 0.28)
+        glass.strokeColor = tint ?? SKColor(white: 1, alpha: 0.28)
         glass.lineWidth = 5
         glass.lineCap = .round
         glass.zPosition = 4
