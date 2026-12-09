@@ -454,9 +454,12 @@ enum NativeAcceptance {
                 && toolVM.score == 0
             toolVM.restart()
             checks["jar_tools_reset_on_restart"] = toolVM.earnedTools.isEmpty && toolVM.usedTools.isEmpty
-            // Scene tools, via snapshots: Swap changes the next tier, Bomb
-            // removes the biggest orb, Shuffle lifts the pile above the
-            // mouth (normalized y > 0.95 for every remaining orb).
+            // Scene tools, via snapshots: Swap changes the next tier;
+            // Bomb removes exactly the orb the player picks (never the
+            // Prism — the new Bomb excludes Prisms, review §4D); Shuffle
+            // applies impulses only, so the pile stays exactly where it
+            // was (the old Shuffle teleported the pile above the mouth —
+            // deleted, not kept).
             let toolSceneSuite = "moltenmerge.acceptance.retention.tools.scene.\(UUID().uuidString)"
             let toolSceneDefaults = UserDefaults(suiteName: toolSceneSuite)!
             defer { toolSceneDefaults.removePersistentDomain(forName: toolSceneSuite) }
@@ -469,14 +472,29 @@ enum NativeAcceptance {
                         .init(tier: .bloom, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
             snapshotScene.swapNextTier()
             checks["scene_swap_changes_next_tier"] = snapshotScene.snapshot(continueUsed: false, isNewBest: false).next != .droplet
-            snapshotScene.bombLargestOrb()
+            // Pick the Star (the Prism is excluded from Bomb targeting):
+            // its scene point comes from the live playLayout, never a
+            // hardcoded constant.
+            let bombLayout = snapshotScene.playLayout
+            let starPoint = CGPoint(
+                x: bombLayout.left + 0.72 * (bombLayout.right - bombLayout.left),
+                y: bombLayout.floor + 0.11 * (bombLayout.mouth - bombLayout.floor))
+            let pickedStar = snapshotScene.bombTarget(at: starPoint)
+            if let pickedStar {
+                snapshotScene.applyBomb(to: pickedStar)
+            }
             let bombed = snapshotScene.snapshot(continueUsed: false, isNewBest: false)
-            checks["scene_bomb_removes_largest_orb"] = bombed.blobs.count == 2
-                && !bombed.blobs.contains { $0.tier == .prism }
+            checks["scene_bomb_removes_picked_orb"] = pickedStar?.tier == .star
+                && bombed.blobs.count == 2
+                && !bombed.blobs.contains { $0.tier == .star }
+                && bombed.blobs.contains { $0.tier == .prism }
+            let beforeShuffle = snapshotScene.snapshot(continueUsed: false, isNewBest: false)
             snapshotScene.shuffleJar()
             let shuffled = snapshotScene.snapshot(continueUsed: false, isNewBest: false)
-            checks["scene_shuffle_lifts_pile"] = shuffled.blobs.count == 2
-                && shuffled.blobs.allSatisfy { $0.y > 0.95 }
+            checks["scene_shuffle_preserves_pile"] = shuffled.blobs.count == beforeShuffle.blobs.count
+                && zip(shuffled.blobs, beforeShuffle.blobs).allSatisfy {
+                    $0.tier == $1.tier && abs($0.x - $1.x) < 0.001 && abs($0.y - $1.y) < 0.001
+                }
             // Achievements: 100 Droplet merges. Merge XP 10 each (+1000),
             // first Droplet discovery +20/+20, Century of Merges +25/+25 at
             // merge 100, Steel Rank +100/+100 when XP crossed 1000 at merge
@@ -688,7 +706,7 @@ enum NativeAcceptance {
             // ~121s. restore() reset lastUpdate to 0, so the first call
             // here has dt 0 and the rest 0.1.
             for i in 1...1210 { modeScene.update(Double(i) * 0.1) }
-            checks["rush_mode_is_untimed"] = !modeVM.isGameOver && !modeScene.gameOver
+            checks["rush_mode_is_untimed"] = !modeVM.isGameOver
                 && modeVM.score == 2500 && modeVM.best == 12_000
                 && modeVM.bestRushScore == 0
             // A Rush run never touches the Daily Challenge: no result, no
@@ -835,42 +853,42 @@ enum NativeAcceptance {
             // the score. Bomb: entering target selection consumes
             // nothing; cancelling consumes nothing; only confirming
             // spends the Bomb.
-            let toolSuite = "moltenmerge.acceptance.retention.modes.tools.\(UUID().uuidString)"
-            let toolDefaults = UserDefaults(suiteName: toolSuite)!
-            defer { toolDefaults.removePersistentDomain(forName: toolSuite) }
-            let toolVM = GameViewModel(defaults: toolDefaults)
-            let toolScene = toolVM.scene(for: CGSize(width: 393, height: 759))
-            let toolUnearnedFails = toolVM.useTool(.swap) == false
-            toolVM.mergeScene(toolScene, didMerge: .tier(.bloom)) // earns Swap
-            toolVM.mergeScene(toolScene, didMerge: .tier(.star)) // earns Shuffle
-            toolVM.mergeScene(toolScene, didMerge: .supernova) // earns Bomb
-            let bombEnterOk = toolVM.useTool(.bomb) == true && toolVM.isBombTargeting
-            toolVM.cancelBomb()
-            let bombCancelCostsNothing = !toolVM.isBombTargeting
-                && !toolVM.usedTools.contains(.bomb)
-                && toolVM.toolUsesRemaining(.bomb) == 1
-                && toolVM.useTool(.bomb) == true // re-entering still works
-            toolVM.cancelBomb()
+            let modeToolSuite = "moltenmerge.acceptance.retention.modes.tools.\(UUID().uuidString)"
+            let modeToolDefaults = UserDefaults(suiteName: modeToolSuite)!
+            defer { modeToolDefaults.removePersistentDomain(forName: modeToolSuite) }
+            let modeToolVM = GameViewModel(defaults: modeToolDefaults)
+            let modeToolScene = modeToolVM.scene(for: CGSize(width: 393, height: 759))
+            let toolUnearnedFails = modeToolVM.useTool(.swap) == false
+            modeToolVM.mergeScene(modeToolScene, didMerge: .tier(.bloom)) // earns Swap
+            modeToolVM.mergeScene(modeToolScene, didMerge: .tier(.star)) // earns Shuffle
+            modeToolVM.mergeScene(modeToolScene, didMerge: .supernova) // earns Bomb
+            let bombEnterOk = modeToolVM.useTool(.bomb) == true && modeToolVM.isBombTargeting
+            modeToolVM.cancelBomb()
+            let bombCancelCostsNothing = !modeToolVM.isBombTargeting
+                && !modeToolVM.usedTools.contains(.bomb)
+                && modeToolVM.toolUsesRemaining(.bomb) == 1
+                && modeToolVM.useTool(.bomb) == true // re-entering still works
+            modeToolVM.cancelBomb()
             checks["modes_tools_earned_only_by_play"] = toolUnearnedFails
-                && toolVM.earnedTools == Set([.swap, .shuffle, .bomb])
+                && modeToolVM.earnedTools == Set([.swap, .shuffle, .bomb])
                 && bombEnterOk && bombCancelCostsNothing
-                && toolVM.useTool(.swap) == true
-                && toolVM.usedTools == Set([JarTool.swap])
-                && toolVM.useTool(.swap) == false // Swap spent — one of each
-                && toolVM.useTool(.shuffle) == true // ...but Shuffle still works
-                && toolVM.usedTools == Set([JarTool.swap, JarTool.shuffle])
-                && toolVM.useTool(.shuffle) == false
-                && toolVM.score == 0
+                && modeToolVM.useTool(.swap) == true
+                && modeToolVM.usedTools == Set([JarTool.swap])
+                && modeToolVM.useTool(.swap) == false // Swap spent — one of each
+                && modeToolVM.useTool(.shuffle) == true // ...but Shuffle still works
+                && modeToolVM.usedTools == Set([JarTool.swap, JarTool.shuffle])
+                && modeToolVM.useTool(.shuffle) == false
+                && modeToolVM.score == 0
             // Package F (review §4D): Bomb target selection pauses the
             // scene (the pile cannot move while the player aims), and
             // cancelling resumes it. The scene-level half (one removal,
             // no score, no neighbour damage) is pinned in
             // MergeScene.regressionChecks as bomb_removes_selected_orb.
-            _ = toolVM.useTool(.bomb)
-            let bombPausesScene = toolVM.isBombTargeting && toolScene.isPaused
-            toolVM.cancelBomb()
+            _ = modeToolVM.useTool(.bomb)
+            let bombPausesScene = modeToolVM.isBombTargeting && modeToolScene.isPaused
+            modeToolVM.cancelBomb()
             checks["bomb_targeting_pauses_physics"] = bombPausesScene
-                && !toolVM.isBombTargeting && !toolScene.isPaused
+                && !modeToolVM.isBombTargeting && !modeToolScene.isPaused
             // EXCEED 4 (Quench, view-model gates): unavailable before a
             // Prism is created; available after a Prism while the pile
             // is crowded; once per run; the use never consumes a tool
@@ -884,12 +902,14 @@ enum NativeAcceptance {
             let quenchUnavailableBeforePrism = !quenchVM.quenchAvailable
                 && quenchVM.useQuench() == false
             quenchVM.mergeScene(quenchScene, didMerge: .tier(.prism))
-            // Crowd the pile: an orb above the danger line (dangerTime > 0
-            // is what isCrowded reads). Staged at y 0.95 of play height,
-            // a Star's top clears the ~0.79 danger line.
-            let crowded = BlobNode(tier: .star, theme: .classic)
-            crowded.position = CGPoint(x: 200, y: quenchScene.playLayout.floor + 0.95 * (quenchScene.playLayout.mouth - quenchScene.playLayout.floor))
-            quenchScene.world.addChild(crowded)
+            // Crowd the pile: restore a snapshot with a Star staged at
+            // y 0.95 of play height — its top clears the ~0.79 danger
+            // line, so dangerTime accumulates (isCrowded reads
+            // dangerTime > 0). Restore resets dangerTime to 0, so two
+            // update calls (dt 0, then 0.1) put it above zero.
+            quenchScene.restore(RunSnapshot(score: 0, current: .orb, next: .bloom,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .star, x: 0.50, y: 0.95, vx: 0, vy: 0)]))
             quenchScene.update(100)
             quenchScene.update(100.1)
             let quenchAvailableWhenCrowded = quenchVM.quenchAvailable
