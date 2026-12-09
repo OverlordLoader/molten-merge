@@ -442,20 +442,20 @@ enum NativeAcceptance {
             let toolSceneDefaults = UserDefaults(suiteName: toolSceneSuite)!
             defer { toolSceneDefaults.removePersistentDomain(forName: toolSceneSuite) }
             let sceneVM = GameViewModel(defaults: toolSceneDefaults)
-            let scene = sceneVM.scene(for: CGSize(width: 393, height: 759))
-            scene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+            let snapshotScene = sceneVM.scene(for: CGSize(width: 393, height: 759))
+            snapshotScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
                 gameOver: false, continueUsed: false, isNewBest: false,
                 blobs: [.init(tier: .prism, x: 0.23, y: 0.12, vx: 0, vy: 0),
                         .init(tier: .star, x: 0.72, y: 0.11, vx: 0, vy: 0),
                         .init(tier: .bloom, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
-            scene.swapNextTier()
-            checks["scene_swap_changes_next_tier"] = scene.snapshot(continueUsed: false, isNewBest: false).next != .droplet
-            scene.bombLargestOrb()
-            let bombed = scene.snapshot(continueUsed: false, isNewBest: false)
+            snapshotScene.swapNextTier()
+            checks["scene_swap_changes_next_tier"] = snapshotScene.snapshot(continueUsed: false, isNewBest: false).next != .droplet
+            snapshotScene.bombLargestOrb()
+            let bombed = snapshotScene.snapshot(continueUsed: false, isNewBest: false)
             checks["scene_bomb_removes_largest_orb"] = bombed.blobs.count == 2
                 && !bombed.blobs.contains { $0.tier == .prism }
-            scene.shuffleJar()
-            let shuffled = scene.snapshot(continueUsed: false, isNewBest: false)
+            snapshotScene.shuffleJar()
+            let shuffled = snapshotScene.snapshot(continueUsed: false, isNewBest: false)
             checks["scene_shuffle_lifts_pile"] = shuffled.blobs.count == 2
                 && shuffled.blobs.allSatisfy { $0.y > 0.95 }
             // Achievements: 100 Droplet merges. Merge XP 10 each (+1000),
