@@ -14,27 +14,62 @@ from pathlib import Path
 OUTPUT = Path("simulator-output")
 
 
-def run(*args, timeout=120):
+def run(*args, timeout=120, attempts=3, pause=45):
     # Every call is bounded: an unbounded simctl call (boot, launch,
     # screenshot) once hung the job until the 25-minute workflow timeout
     # with no output and no failure — the run just died silently after
     # all 126 checks had already passed. A timeout turns that into a
     # fast, named failure instead.
     #
-    # Retried once on timeout: the last three runs stalled on three
-    # DIFFERENT simctl calls (install, then io screenshot, then an
-    # unbounded call post-relaunch) while the app itself stayed green
-    # (126/126 checks, 4/4 relaunch, twice). That is a flaky simulator
-    # service on the runner, not the app — a fresh call usually goes
-    # through once the service recovers. Only timeouts retry; a real
-    # non-zero exit still fails immediately.
-    for attempt in range(2):
+    # Retried on timeout: the simulator service on the runner wedges for
+    # minutes at a time — five straight runs stalled on a simctl call
+    # (install, then io screenshot, then terminate twice) while the app
+    # itself stayed green (126/126 checks every time). A 5s pause was not
+    # enough to outlast a wedge that held for 240s+; attempts are now
+    # spread 45s apart so a later one lands after the service recovers.
+    # Only timeouts retry; a real non-zero exit still fails immediately.
+    for attempt in range(attempts):
         try:
             return subprocess.check_output(args, text=True, stderr=subprocess.STDOUT, timeout=timeout)
         except subprocess.TimeoutExpired:
-            if attempt == 1:
+            if attempt == attempts - 1:
                 raise
-            time.sleep(5)
+            print(f"[smoke] simctl call timed out, retrying in {pause}s: {' '.join(args)}", flush=True)
+            time.sleep(pause)
+
+
+def parse_launch_pid(output):
+    # `simctl launch` prints "<bundle>: <pid>". The pid is the host pid of
+    # the simulated app process, which lets us kill it directly if a
+    # graceful terminate wedges.
+    try:
+        return int(output.rsplit(":", 1)[-1].strip())
+    except (ValueError, IndexError):
+        return None
+
+
+def terminate_app(device_id, bundle, pid):
+    # Graceful terminate goes through SpringBoard on the device; when the
+    # simulator service is wedged it hangs even though the service still
+    # answers other calls (shutdown/delete went through right after two
+    # hung terminates). Fall back to killing the host process directly:
+    # the acceptance report and all persisted state are already on disk
+    # by the time we terminate, so a SIGKILL still exercises a true
+    # process relaunch — it just skips the graceful exit.
+    try:
+        run("xcrun", "simctl", "terminate", device_id, bundle, timeout=60, attempts=1)
+        return
+    except subprocess.TimeoutExpired:
+        print("[smoke] graceful terminate wedged; killing app process directly", flush=True)
+    if pid is None:
+        raise RuntimeError("simctl terminate timed out and no launch pid is known to kill")
+    subprocess.run(["kill", "-9", str(pid)], check=False, capture_output=True, timeout=10)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if subprocess.run(["kill", "-0", str(pid)], check=False, capture_output=True).returncode != 0:
+            return
+        time.sleep(0.5)
+    raise RuntimeError(f"app process {pid} would not die after SIGKILL")
 
 
 def main():
@@ -72,16 +107,19 @@ def main():
         runtime, device = candidates[0]
         device_id = run("xcrun", "simctl", "create", "MoltenMerge-Acceptance",
                         device["deviceTypeIdentifier"], runtime).strip()
-        run("xcrun", "simctl", "boot", device_id, timeout=300)
-        run("xcrun", "simctl", "bootstatus", device_id, "-b", timeout=300)
+        run("xcrun", "simctl", "boot", device_id, timeout=300, attempts=1)
+        run("xcrun", "simctl", "bootstatus", device_id, "-b", timeout=300, attempts=1)
         run("xcrun", "simctl", "install", device_id, str(app))
         proof["launch"] = run("xcrun", "simctl", "launch", device_id, bundle, "--acceptance").strip()
+        pid = parse_launch_pid(proof["launch"])
+        print(f"[smoke] launched, pid={pid}", flush=True)
         container = Path(run("xcrun", "simctl", "get_app_container", device_id, bundle, "data").strip())
         for filename, phase_args in [("acceptance.json", []),
                                      ("acceptance-relaunch.json", ["--acceptance", "--acceptance-relaunch"])]:
             if phase_args:
-                run("xcrun", "simctl", "terminate", device_id, bundle)
-                run("xcrun", "simctl", "launch", device_id, bundle, *phase_args)
+                terminate_app(device_id, bundle, pid)
+                pid = parse_launch_pid(run("xcrun", "simctl", "launch", device_id, bundle, *phase_args).strip())
+                print(f"[smoke] relaunched, pid={pid}", flush=True)
             report = container / "Documents" / filename
             # 120s, not 45s: the suite has doubled to 126 checks since the
             # 45s deadline was chosen, and a loaded runner runs it slower.
@@ -92,6 +130,7 @@ def main():
                 raise RuntimeError(f"Native report missing: {filename}")
             result = json.loads(report.read_text())
             (OUTPUT / filename).write_text(json.dumps(result, indent=2))
+            print(f"[smoke] {filename}: {result.get('count')} checks, passed={result.get('passed')}", flush=True)
             if not result.get("passed") or not result.get("count"):
                 raise RuntimeError(f"Native regression failed: {result}")
         time.sleep(3)
@@ -107,11 +146,12 @@ def main():
         # until the report file is actually rewritten for this launch, then
         # give the sheet/overlay 2s to present before screenshotting.
         for screen in ("settings", "forge", "gameover"):
-            run("xcrun", "simctl", "terminate", device_id, bundle)
+            terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0
-            run("xcrun", "simctl", "launch", device_id, bundle,
-                "--acceptance", "--acceptance-relaunch", f"--show-{screen}")
+            pid = parse_launch_pid(run("xcrun", "simctl", "launch", device_id, bundle,
+                "--acceptance", "--acceptance-relaunch", f"--show-{screen}").strip())
+            print(f"[smoke] launched --show-{screen}, pid={pid}", flush=True)
             deadline = time.monotonic() + 120
             while time.monotonic() < deadline:
                 if relaunch_report.exists() and relaunch_report.stat().st_mtime_ns > before_ns:
