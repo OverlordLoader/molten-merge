@@ -76,6 +76,39 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     @Published var showForge = false {
         didSet { updateSuspension(); saveRun() }
     }
+
+    /// The single sheet the app may present. Settings and Forge share one
+    /// `.sheet(item:)` modifier (see GameView): iOS presents only one
+    /// sheet per view, so a second `.sheet(isPresented:)` modifier leaves
+    /// the Forge sheet unpresented on iOS 18 while its flag stays true —
+    /// and the failed presentation leaves the SpriteKit scene blank grey
+    /// behind the HUD. Both flags route through this one item instead.
+    enum ActiveSheet: Identifiable {
+        case settings, forge
+        var id: Self { self }
+    }
+
+    /// Which sheet is up, if any. Settings wins when both flags are set —
+    /// the same precedence the two-modifier layout gave the first sheet.
+    var activeSheet: ActiveSheet? {
+        if showSettings { return .settings }
+        if showForge { return .forge }
+        return nil
+    }
+
+    /// Applies a sheet change from the single `.sheet(item:)` binding:
+    /// dismissal (nil) clears both flags; selecting a sheet sets its flag.
+    /// The flags stay the source of truth for suspension (updateSuspension
+    /// reads them, not this property).
+    func setActiveSheet(_ sheet: ActiveSheet?) {
+        switch sheet {
+        case .settings: showSettings = true
+        case .forge: showForge = true
+        case nil:
+            showSettings = false
+            showForge = false
+        }
+    }
     /// Current Forge Rank from lifetime XP.
     var forgeRank: Int { ForgeRank.rank(forLifetimeXP: forgeXP) }
     var forgeRankProgress: (rank: Int, intoRank: Int, needed: Int) {
@@ -944,11 +977,21 @@ struct GameView: View {
         } message: {
             Text(viewModel.recoveryNotice ?? "")
         }
-        .sheet(isPresented: $viewModel.showSettings) {
-            SettingsView()
-        }
-        .sheet(isPresented: $viewModel.showForge) {
-            ForgeView(viewModel: viewModel)
+        // One sheet modifier for both sheets: see activeSheet on the view
+        // model. Two `.sheet(isPresented:)` modifiers on this view left
+        // the Forge sheet unpresented on iOS 18 (Xcode 16.4 CI) while its
+        // flag stayed true, and the SpriteKit scene behind it went blank
+        // grey — Settings (the first modifier) presented, Forge never did.
+        .sheet(item: Binding<GameViewModel.ActiveSheet?>(
+            get: { viewModel.activeSheet },
+            set: { viewModel.setActiveSheet($0) }
+        )) { sheet in
+            switch sheet {
+            case .settings:
+                SettingsView()
+            case .forge:
+                ForgeView(viewModel: viewModel)
+            }
         }
         .onChange(of: store.selectedThemeID) { _, newValue in
             if let theme = BlobTheme(rawValue: newValue) {

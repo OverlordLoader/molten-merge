@@ -39,6 +39,16 @@ enum NativeAcceptance {
             checks["closing_settings_in_background_stays_paused"] = scene.isPaused
             vm.setAppActive(true)
             checks["foreground_resumes_scene"] = !scene.isPaused
+            // The Forge sheet shares one `.sheet(item:)` modifier with
+            // Settings (GameView): the flag must pause the scene and map
+            // to exactly one active sheet, and closing it must resume.
+            // (Whether that sheet actually presents is proven by the CI
+            // forge.png screenshot, not in-process.)
+            vm.showForge = true
+            checks["forge_pauses_scene"] = scene.isPaused
+            checks["forge_sheet_is_single_active_sheet"] = vm.activeSheet == .forge
+            vm.showForge = false
+            checks["closing_forge_resumes_scene"] = !scene.isPaused
             let resized = vm.scene(for: CGSize(width: 375, height: 667))
             checks["resize_keeps_scene_and_pile"] = resized === scene && scene.snapshot(continueUsed: false, isNewBest: false).blobs.count == count
             var end = scene.snapshot(continueUsed: false, isNewBest: false)
