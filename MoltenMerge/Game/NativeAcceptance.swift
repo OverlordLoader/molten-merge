@@ -1085,25 +1085,30 @@ enum NativeAcceptance {
             // heap) plus a touching Prism pair in mid-air above it, so
             // real physics merges them into a real Supernova — the Forge
             // fires, the jar glows hotter, the HUD shows the SUPERNOVA
-            // pill in its slot. The pair sits at y 0.60, 22–42pt above
-            // the heap top and clear of it, 99–102pt apart (touching:
-            // two Prism diameters is 104), tops at 0.69–0.71, below the
-            // danger line at 0.76 — verified numerically for 393x759,
-            // 390x844, and 402x874. They merge on contact before they
-            // can fall, so the heap underneath is never disturbed by a
-            // landing. The pair lives in the hook, not in the pile: two
-            // r52 Prisms cannot touch on the heap's surface (the nestled
-            // cap positions there are 110+pt apart). Classic first: a
-            // previous screenshot launch may have left Rush/Rescue
-            // selected, and the mode persists.
+            // pill in its slot. The pair sits at y 0.70, 71–102pt above
+            // the heap top: far enough that the Supernova shockwave
+            // (2.6 x 52 = 135pt) reaches NO heap orb — at y 0.60 the
+            // shockwave cascaded the heap 23 -> 15 (CI 48298832195,
+            // score 8,450 -> 16,500), so the full-jar shot read as a
+            // single sparse row. They still touch (99–102pt apart;
+            // two Prism diameters is 104) and merge on contact before
+            // they can fall. Their centers sit at 0.70, below the
+            // danger line at 0.76 (only their tops cross it, and they
+            // are gone in the first physics step), so the danger
+            // countdown never starts. Verified numerically for 393x759,
+            // 390x844, and 402x874. The pair lives in the hook, not in
+            // the pile: two r52 Prisms cannot touch on the heap's
+            // surface (the nestled cap positions there are 110+pt
+            // apart). Classic first: a previous screenshot launch may
+            // have left Rush/Rescue selected, and the mode persists.
             live.startClassicRun()
             liveScene.restore(RunSnapshot(score: 8450, current: .orb, next: .bloom,
                 gameOver: false, continueUsed: false, isNewBest: true,
                 blobs: MergeScene.lookfixTestPile.map {
                     .init(tier: $0.tier, x: Double($0.x), y: Double($0.y), vx: 0, vy: 0)
                 } + [
-                    .init(tier: .prism, x: 0.365, y: 0.60, vx: 0, vy: 0),
-                    .init(tier: .prism, x: 0.635, y: 0.60, vx: 0, vy: 0),
+                    .init(tier: .prism, x: 0.365, y: 0.70, vx: 0, vy: 0),
+                    .init(tier: .prism, x: 0.635, y: 0.70, vx: 0, vy: 0),
                 ]))
             live.setAppActive(true)
             try? await Task.sleep(for: .seconds(3))

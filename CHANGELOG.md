@@ -104,8 +104,12 @@ entries are added per change. The VISION.md changelog mirrors these.
       Prisms — two r52 Prisms cannot touch on the heap's surface (the
       nestled cap positions there are 110+pt apart) — so the
       --show-fired-forge hook adds the touching pair in mid-air above
-      the heap (99–102pt apart, clear of it, tops below the danger
-      line); they merge on contact before they can fall. A tight heap
+      the heap (99–102pt apart, clear of it; their centers sit below
+      the danger line and they merge on contact before they can fall).
+      The pair was first staged at y 0.60, where the Supernova
+      shockwave (135pt) cascaded the heap 23 -> 15 in the CI
+      48298832195 screenshots; it now sits at y 0.70, 71–102pt above
+      the heap top, outside the shockwave's reach entirely. A tight heap
       staged as fractions is verified at 393x759, 390x844, and
       402x874; it does not survive the SE 375x667 size (anisotropic
       scaling vs fixed radii) and never has to — the pile is a test
