@@ -774,7 +774,6 @@ extension MergeScene {
     func snapshot(continueUsed: Bool, isNewBest: Bool) -> RunSnapshot {
         RunSnapshot(score: score, current: currentTier, next: nextTier,
                     gameOver: gameOver, continueUsed: continueUsed, isNewBest: isNewBest,
-                    forgeFired: forgeFired,
                     blobs: world.children.compactMap { node in
             guard let blob = node as? BlobNode else { return nil }
             let velocity = blob.physicsBody?.velocity ?? .zero
@@ -782,7 +781,10 @@ extension MergeScene {
                 x: Double((blob.position.x - jarLeft) / (jarRight - jarLeft)),
                 y: Double((blob.position.y - floorY) / (mouthY - floorY)),
                 vx: Double(velocity.dx), vy: Double(velocity.dy))
-        })
+        },
+                    // Memberwise-init order is declaration order: forgeFired
+                    // is declared after blobs, so it goes last.
+                    forgeFired: forgeFired)
     }
 
     func restore(_ saved: RunSnapshot) {
