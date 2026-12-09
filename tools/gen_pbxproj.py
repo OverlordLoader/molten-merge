@@ -54,6 +54,9 @@ SWIFT_SOURCES = [
     # Retention layer (Package D): appended at the end so existing object
     # IDs stay stable and the generated diff is additions-only.
     "Game/GameModes.swift",
+    # Package E, EXCEED 1: appended at the end so existing object IDs stay
+    # stable and the generated diff is additions-only.
+    "Game/SupernovaForge.swift",
 ]
 RESOURCE_FILES = [
     ("Assets.xcassets", "wrapper.assetcatalog"),

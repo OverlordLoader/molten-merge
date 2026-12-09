@@ -97,6 +97,21 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     @Published var showForge = false {
         didSet { updateSuspension(); saveRun() }
     }
+    // MARK: - Package E, EXCEED 1 state (Supernova Forge + Reforge)
+    /// True once a Supernova has fired the Forge this run: merge points
+    /// x2 for the rest of the run. Run-scoped — cleared by restart().
+    @Published var forgeFiredThisRun = false
+    /// Every Supernova ever recorded, with its unique shard pattern.
+    @Published var supernovaRecords: [SupernovaRecord] = []
+    /// Permanent Masterwork shards forged by Reforge.
+    @Published var masterworkShards: [MasterworkShard] = []
+    /// Reforges whose Masterwork Supernova hasn't happened yet. A purchased
+    /// flag, not run state: it survives restarts and relaunches.
+    @Published var masterworkPendingCount = 0
+    /// UTC date key of the last day a first-Supernova bonus was paid.
+    /// Internal (like rescueRunStartDate) so the acceptance suite can
+    /// assert it persists across view models.
+    var lastSupernovaBonusDateKey: String?
 
     /// The single sheet the app may present. Settings and Forge share one
     /// `.sheet(item:)` modifier (see GameView): iOS presents only one
@@ -223,6 +238,20 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         }
         eventSetsCompleted = defaults.integer(forKey: MergeGame.eventSetsCompletedKey)
         maxChainEver = defaults.integer(forKey: MergeGame.maxChainEverKey)
+        // Package E, EXCEED 1: Supernova records, Masterwork shards, the
+        // pending-Masterwork count, and the last first-of-day bonus day.
+        // Every load tolerates a missing key (fresh install or a save from
+        // before this package existed).
+        if let data = defaults.data(forKey: MergeGame.supernovaRecordsKey),
+           let saved = try? JSONDecoder().decode([SupernovaRecord].self, from: data) {
+            supernovaRecords = saved
+        }
+        if let data = defaults.data(forKey: MergeGame.masterworkShardsKey),
+           let saved = try? JSONDecoder().decode([MasterworkShard].self, from: data) {
+            masterworkShards = saved
+        }
+        masterworkPendingCount = defaults.integer(forKey: MergeGame.masterworkPendingKey)
+        lastSupernovaBonusDateKey = defaults.string(forKey: MergeGame.lastSupernovaBonusKey)
         weeklyTotals = WeeklyTotals(weekKey: WeeklyEvent.weekKey(for: Date()))
         if let data = defaults.data(forKey: MergeGame.weeklyTotalsKey),
            let saved = try? JSONDecoder().decode(WeeklyTotals.self, from: data) {
@@ -294,6 +323,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         if let saved = pendingSnapshot {
             scene.restore(saved)
             isNewBest = saved.isNewBest
+            // EXCEED 1: a relaunched run keeps its fired state (the scene
+            // restores its own flag from the same snapshot).
+            forgeFiredThisRun = saved.forgeFired
             pendingSnapshot = nil
         } else if mode == .rescue {
             // A fresh Rescue launch (no run to restore) starts packed.
@@ -430,6 +462,30 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         defaults.set(bestRescueTime, forKey: MergeGame.bestRescueTimeKey)
     }
 
+    // MARK: - Package E, EXCEED 1 persistence
+
+    private func persistSupernovaRecords() {
+        if let data = try? JSONEncoder().encode(supernovaRecords) {
+            defaults.set(data, forKey: MergeGame.supernovaRecordsKey)
+        }
+    }
+
+    private func persistMasterworkShards() {
+        if let data = try? JSONEncoder().encode(masterworkShards) {
+            defaults.set(data, forKey: MergeGame.masterworkShardsKey)
+        }
+    }
+
+    private func persistMasterworkPending() {
+        defaults.set(masterworkPendingCount, forKey: MergeGame.masterworkPendingKey)
+    }
+
+    private func persistLastSupernovaBonus() {
+        if let key = lastSupernovaBonusDateKey {
+            defaults.set(key, forKey: MergeGame.lastSupernovaBonusKey)
+        }
+    }
+
     // MARK: - MATCH 11: Restore the Forge
 
     /// Buys a Forge piece with Embers. Returns false when the rank isn't
@@ -445,6 +501,36 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         persistForgePieces()
         applyEquippedCosmeticsToScene()
         checkAchievements()
+        return true
+    }
+
+    // MARK: - EXCEED 1: Reforge the Prism
+
+    /// True when every Forge piece is restored — the gate for Reforge.
+    var forgeIsFullyRestored: Bool { forgePiecesOwned.count == ForgePiece.all.count }
+
+    /// Embers the NEXT Reforge costs: 1000, then x2 each time.
+    var nextReforgeCost: Int { Reforge.cost(forReforgeCount: masterworkShards.count) }
+
+    /// Reforge the Prism: spend Embers to forge a permanent Masterwork
+    /// shard, and mark the NEXT Supernova as a Masterwork one (it draws a
+    /// unique gold shard pattern in the Codex). Returns false when the
+    /// Forge isn't fully restored or the Embers are short. NO progress
+    /// reset: rank, XP, Forge pieces, and Codex are untouched — only the
+    /// Embers balance moves, and the collections grow.
+    @discardableResult
+    func reforgeMasterwork() -> Bool {
+        guard forgeIsFullyRestored, embers >= nextReforgeCost else { return false }
+        embers -= nextReforgeCost
+        defaults.set(embers, forKey: MergeGame.embersKey)
+        let index = masterworkShards.count + 1
+        let todayKey = DailyChallenge.todayKey()
+        masterworkShards.append(MasterworkShard(
+            index: index, dateKey: todayKey,
+            patternSeed: ShardPattern.seed(forIndex: index, dateKey: todayKey)))
+        persistMasterworkShards()
+        masterworkPendingCount += 1
+        persistMasterworkPending()
         return true
     }
 
@@ -877,6 +963,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         runPrisms = 0
         runSupernovas = 0
         runMaxChain = 0
+        // EXCEED 1: a fresh run starts with a cold Forge. Records, shards,
+        // and the pending-Masterwork count are permanent and survive.
+        forgeFiredThisRun = false
         lastSettledScore = 0
         settledThisRun = false
         settledForCurrentGameOver = false
@@ -995,6 +1084,28 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             grant(embers: 0, xp: Retention.supernovaXP)
             discover(.supernova)
             earnTool(.bomb)
+            // EXCEED 1: the Forge fires for the rest of this run (the
+            // scene doubles merge points from here on), the Supernova is
+            // recorded in the Codex with a unique shard pattern, and the
+            // first Supernova of the day pays 25 bonus Embers.
+            forgeFiredThisRun = true
+            let todayKey = DailyChallenge.todayKey()
+            let isMasterwork = masterworkPendingCount > 0
+            if isMasterwork {
+                masterworkPendingCount -= 1
+                persistMasterworkPending()
+            }
+            supernovaRecords.append(SupernovaRecord(
+                index: supernovaRecords.count + 1, dateKey: todayKey,
+                patternSeed: ShardPattern.seed(forIndex: supernovaRecords.count + 1, dateKey: todayKey),
+                masterwork: isMasterwork))
+            persistSupernovaRecords()
+            if lastSupernovaBonusDateKey != todayKey {
+                lastSupernovaBonusDateKey = todayKey
+                persistLastSupernovaBonus()
+                grant(embers: Reforge.firstSupernovaOfDayBonus,
+                      xp: Reforge.firstSupernovaOfDayBonus)
+            }
         }
         persistLifetimeQuestStats()
         persistWeeklyTotals()
@@ -1195,6 +1306,17 @@ private struct HUDView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "flame.fill")
                         Text("CHAIN ×\(viewModel.combo)")
+                    }
+                    .font(.caption.weight(.black))
+                    .foregroundColor(Palette.best.swiftUIColor)
+                    .transition(.scale.combined(with: .opacity))
+                }
+                // EXCEED 1: the fired Forge — a Supernova this run lit it,
+                // and every merge pays double for the rest of the run.
+                if viewModel.forgeFiredThisRun {
+                    HStack(spacing: 4) {
+                        Image(systemName: "flame.fill")
+                        Text("FORGE FIRED · ×2")
                     }
                     .font(.caption.weight(.black))
                     .foregroundColor(Palette.best.swiftUIColor)

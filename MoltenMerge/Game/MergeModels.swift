@@ -303,6 +303,16 @@ enum MergeGame {
     static let modeKey = "moltenmerge.mode.selected"
     static let bestRushScoreKey = "moltenmerge.mode.rush.bestScore"
     static let bestRescueTimeKey = "moltenmerge.mode.rescue.bestTime"
+
+    // Package E, EXCEED 1: Supernova Forge Event + Reforge the Prism.
+    // Supernova records and Masterwork shards are permanent collections;
+    // the pending-Masterwork count and the last first-of-day bonus day
+    // survive restarts and relaunches. The fired-Forge state itself is
+    // run-scoped and rides in RunSnapshot.forgeFired instead.
+    static let supernovaRecordsKey = "moltenmerge.supernova.records"
+    static let masterworkShardsKey = "moltenmerge.reforge.masterworks"
+    static let masterworkPendingKey = "moltenmerge.reforge.masterworkPending"
+    static let lastSupernovaBonusKey = "moltenmerge.supernova.lastBonusDay"
 }
 
 
@@ -323,6 +333,11 @@ struct RunSnapshot: Codable {
     var continueUsed: Bool
     var isNewBest: Bool
     var blobs: [Blob]
+    /// EXCEED 1: whether the Forge was fired in this run (a Supernova
+    /// happened). Defaults to false, so saves written before this field
+    /// existed decode as unfired. Restored by MergeScene.restore, so a
+    /// relaunched run keeps its x2 state instead of silently losing it.
+    var forgeFired: Bool = false
 
     var isValid: Bool {
         version == 1 && score >= 0 && score <= 1_000_000_000 && blobs.count <= 500

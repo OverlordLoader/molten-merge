@@ -85,6 +85,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             childNode(withName: "jar")?.removeAllActions()
             childNode(withName: "jar")?.position = .zero
         }
+        refreshForgePresentation()
     }
     private var prepared = false
     private var clock: () -> TimeInterval = { CACurrentMediaTime() }
@@ -137,6 +138,20 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private var backgroundStyle: ForgeBackgroundStyle = .classic
     private var forgeGlowLevel = 0
 
+    // EXCEED 1: the fired Forge. A Supernova fires the Forge for the rest
+    // of the run: merge points x2, the jar glows hotter, light spills.
+    // Presentation rule (code breakdown): the fired state is a
+    // decaying-but-refreshed scalar — every merge refreshes forgeHeat
+    // toward 1, update() cools it toward the fired floor (0.55), and the
+    // glow node + ember jet only read that scalar. Events drive
+    // presentation, NEVER the physics step: scoring reads forgeFired (a
+    // run-state boolean), physics reads nothing here, background nodes
+    // are created once and never rebuilt per merge.
+    private(set) var forgeFired = false
+    private var forgeHeat: CGFloat = 0
+    private var forgeGlowNode: SKSpriteNode?
+    private var forgeEmberNode: SKEmitterNode?
+
     // MARK: - Setup
 
     override func didMove(to view: SKView) {
@@ -158,6 +173,24 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         addChild(bg)
 
         layoutJar()
+        // EXCEED 1: fired-Forge presentation nodes, created ONCE here.
+        // They survive reset() (they are scene children, not world
+        // children) and are never rebuilt per merge — only their alpha /
+        // birth rate moves, driven by forgeHeat in update().
+        let glow = GlassRenderer.firedForgeGlow(
+            size: CGSize(width: size.width * 1.15, height: size.height * 0.6))
+        glow.name = "forgeGlow"
+        glow.position = CGPoint(x: size.width / 2, y: size.height * 0.30)
+        glow.alpha = 0
+        addChild(glow)
+        forgeGlowNode = glow
+        let jet = GlassRenderer.emberEmitter()
+        jet.name = "forgeEmbers"
+        jet.particleBirthRate = 0
+        jet.position = CGPoint(x: size.width / 2, y: floorY + 10)
+        jet.zPosition = -1
+        addChild(jet)
+        forgeEmberNode = jet
         currentTier = .spark
         nextTier = drawDropTier()
         gameDelegate?.mergeScene(self, didChangeScore: 0)
@@ -462,7 +495,18 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             gameDelegate?.mergeScene(self, didMerge: .supernova)
             world.addChild(GlassRenderer.burst(at: mid, color: .white))
             world.addChild(GlassRenderer.burst(at: mid, color: theme.skColor(for: .prism)))
-            addScore(MergeGame.supernovaBonus, at: mid, label: "SUPERNOVA!")
+            // EXCEED 1: the firing merge pays the flat bonus; a Supernova
+            // that lands while the Forge is ALREADY fired pays double.
+            // Then the Forge fires for the rest of the run: merge points
+            // x2 (see the tier branch below), the jar glows hotter, and
+            // the event is recorded by the view model (Codex + daily bonus).
+            addScore(MergeGame.supernovaBonus * (forgeFired ? 2 : 1), at: mid, label: "SUPERNOVA!")
+            forgeFired = true
+            forgeHeat = 1.0
+            refreshForgePresentation()
+            let firedLabel = GlassRenderer.popupLabel(text: "FORGE FIRED · ×2", color: .white, fontSize: 40)
+            firedLabel.position = CGPoint(x: mid.x, y: mid.y + 44)
+            world.addChild(firedLabel)
             SoundManager.shared.play(.combo)
             Haptics.heavy()
             shake(intensity: 9)
@@ -483,7 +527,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
 
         world.addChild(GlassRenderer.burst(at: mid, color: theme.skColor(for: next)))
-        let points = next.scoreValue * comboCount
+        // EXCEED 1: while the Forge is fired, every merge pays double.
+        // The heat refreshes here too — this merge IS the event the
+        // presentation scalar consumes (see update() for the decay).
+        let points = next.scoreValue * comboCount * (forgeFired ? 2 : 1)
+        if forgeFired {
+            forgeHeat = min(1, forgeHeat + 0.2)
+            refreshForgePresentation()
+        }
         addScore(points, at: mid, label: comboCount >= 3 ? "MERGE x\(comboCount)" : nil)
 
         SoundManager.shared.play(.merge(tier: next.rawValue))
@@ -519,6 +570,15 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         world.addChild(popup)
     }
 
+    /// Drives the fired-Forge presentation nodes from the forgeHeat
+    /// scalar. Called from update() every frame, from every merge that
+    /// refreshes the heat, and from reset()/restore(). No allocation, no
+    /// node rebuilds: only alpha and birth rate move.
+    private func refreshForgePresentation() {
+        forgeGlowNode?.alpha = forgeFired ? 0.35 + 0.5 * forgeHeat : 0
+        forgeEmberNode?.particleBirthRate = (forgeFired && !reduceMotion) ? 25 + 75 * forgeHeat : 0
+    }
+
     /// Gentle shake-lite on big merges: a quick jitter of the world node.
     private func shake(intensity: CGFloat) {
         guard !reduceMotion else { return }
@@ -548,6 +608,16 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             comboCount = 0
             gameDelegate?.mergeScene(self, didChangeCombo: 0)
         }
+
+        // EXCEED 1: the fired Forge cools between merges, toward the fired
+        // floor (0.55) — never to zero while the Forge burns. Presentation
+        // only: this scalar never feeds scoring or physics.
+        if forgeFired {
+            forgeHeat = max(0.55, forgeHeat - dt * 0.10)
+        } else if forgeHeat > 0 {
+            forgeHeat = max(0, forgeHeat - dt * 0.5)
+        }
+        refreshForgePresentation()
 
         // Rush clock: the run ends at the limit or on overflow, whichever
         // comes first. dt is 0 on the first frame (lastUpdate was 0).
@@ -621,6 +691,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         gameOver = false
         lastDropAt = -10
         lastMergeAt = -10
+        // EXCEED 1: a fresh run starts with a cold Forge. The fired state
+        // is run-scoped — a restart is a new run, so the x2 ends here.
+        forgeFired = false
+        forgeHeat = 0
+        refreshForgePresentation()
         // A restarted Rush run gets a full clock; the duration itself is
         // mode config and survives reset. A relaunched Rush run also
         // restarts the clock at full (the snapshot carries no timer state)
@@ -697,6 +772,7 @@ extension MergeScene {
     func snapshot(continueUsed: Bool, isNewBest: Bool) -> RunSnapshot {
         RunSnapshot(score: score, current: currentTier, next: nextTier,
                     gameOver: gameOver, continueUsed: continueUsed, isNewBest: isNewBest,
+                    forgeFired: forgeFired,
                     blobs: world.children.compactMap { node in
             guard let blob = node as? BlobNode else { return nil }
             let velocity = blob.physicsBody?.velocity ?? .zero
@@ -715,6 +791,12 @@ extension MergeScene {
         currentTier = saved.current
         nextTier = saved.next
         gameOver = saved.gameOver
+        // EXCEED 1: a relaunched run keeps its fired state — the glow is
+        // re-lit at 0.8 heat right away (update() is paused while the run
+        // is frozen, so the alpha is set here, not left for the next frame).
+        forgeFired = saved.forgeFired
+        forgeHeat = forgeFired ? 0.8 : 0
+        refreshForgePresentation()
         dangerTime = 0
         dangerCountdownLabel?.isHidden = true
         dangerCountdownLabel?.setScale(1)
@@ -752,6 +834,10 @@ extension MergeScene {
         bg.position = CGPoint(x: size.width / 2, y: size.height / 2)
         addChild(bg)
         layoutJar()
+        // The fired-Forge nodes survive the resize (they are scene
+        // children, not rebuilt), but their positions track the scene size.
+        forgeGlowNode?.position = CGPoint(x: newSize.width / 2, y: newSize.height * 0.30)
+        forgeEmberNode?.position = CGPoint(x: newSize.width / 2, y: floorY + 10)
         restore(saved)
         setSuspended(wasPaused)
     }
@@ -852,6 +938,53 @@ extension MergeScene {
             && rescueBlobs.count == 13
             && rescueBlobs.allSatisfy { $0.position.y + $0.tier.radius < scene.dangerY }
             && scene.blobCount() == 13
+        // EXCEED 1: the Supernova fires the Forge for the rest of the run.
+        // The firing merge pays the flat 2500; the NEXT merge pays double;
+        // a second Supernova while fired pays double too; the heat cools
+        // toward its floor but the glow stays lit; reset cools the Forge;
+        // and the fired state survives a snapshot round-trip.
+        scene.reset()
+        let novaA = BlobNode(tier: .prism, theme: .classic)
+        let novaB = BlobNode(tier: .prism, theme: .classic)
+        novaA.position = CGPoint(x: 170, y: 180)
+        novaB.position = CGPoint(x: 210, y: 180)
+        scene.world.addChild(novaA)
+        scene.world.addChild(novaB)
+        scene.mergeIfEligible(novaA, novaB)
+        checks["supernova_fires_forge"] = scene.score == 2500 && scene.forgeFired
+            && (scene.forgeGlowNode?.alpha ?? 0) > 0.4
+        testTime += MergeGame.comboWindow + 0.1
+        let sparkA = BlobNode(tier: .spark, theme: .classic)
+        let sparkB = BlobNode(tier: .spark, theme: .classic)
+        sparkA.position = CGPoint(x: 170, y: 180)
+        sparkB.position = CGPoint(x: 210, y: 180)
+        scene.world.addChild(sparkA)
+        scene.world.addChild(sparkB)
+        scene.mergeIfEligible(sparkA, sparkB)
+        checks["fired_forge_doubles_merges"] = scene.score == 2520
+        testTime += MergeGame.comboWindow + 0.1
+        let novaC = BlobNode(tier: .prism, theme: .classic)
+        let novaD = BlobNode(tier: .prism, theme: .classic)
+        novaC.position = CGPoint(x: 170, y: 180)
+        novaD.position = CGPoint(x: 210, y: 180)
+        scene.world.addChild(novaC)
+        scene.world.addChild(novaD)
+        scene.mergeIfEligible(novaC, novaD)
+        checks["second_supernova_pays_double_while_fired"] = scene.score == 7520 && scene.forgeFired
+        // Sixty 0.1s frames cool the heat 1.0 -> 0.55 floor; the glow
+        // alpha at the floor is 0.35 + 0.5 * 0.55 = 0.625.
+        for i in 1...60 { scene.update(10 + Double(i) * 0.1) }
+        checks["forge_heat_decays_but_stays_lit"] = (scene.forgeGlowNode?.alpha ?? 0) >= 0.6
+        let firedSnapshot = scene.snapshot(continueUsed: false, isNewBest: false)
+        checks["forge_fired_snapshot_carries_flag"] = firedSnapshot.forgeFired
+        scene.reset()
+        checks["forge_fired_resets_on_restart"] = !scene.forgeFired
+            && (scene.forgeGlowNode?.alpha ?? 1) == 0
+            && !scene.snapshot(continueUsed: false, isNewBest: false).forgeFired
+        scene.restore(firedSnapshot)
+        checks["forge_fired_survives_snapshot_restore"] = scene.forgeFired
+            && (scene.forgeGlowNode?.alpha ?? 0) > 0.4
+        scene.reset()
         let valid = scene.snapshot(continueUsed: false, isNewBest: false)
         var invalid = valid
         invalid.blobs = [.init(tier: .spark, x: 9, y: 0, vx: 0, vy: 0)]

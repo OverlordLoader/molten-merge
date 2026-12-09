@@ -10,15 +10,19 @@ import SwiftUI
 struct ForgeView: View {
     @ObservedObject var viewModel: GameViewModel
     @Environment(\.dismiss) private var dismiss
+    // DEBUG-only screenshot deep-link: the --show-codex launch arg pushes
+    // the Orb Codex on appear (see onAppear below). No effect in release.
+    @State private var navPath = NavigationPath()
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navPath) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     modesSection
                     rankSection
                     embersSection
                     restorationSection
+                    reforgeSection
                     if viewModel.isGameOver {
                         questsSection
                     }
@@ -30,6 +34,19 @@ struct ForgeView: View {
             }
             .background(Color.black.ignoresSafeArea())
             .navigationTitle("Forge")
+            .navigationDestination(for: String.self) { value in
+                if value == "codex" {
+                    CodexView(viewModel: viewModel)
+                }
+            }
+            .onAppear {
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("--show-codex"),
+                   navPath.isEmpty {
+                    navPath.append("codex")
+                }
+                #endif
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -218,6 +235,97 @@ struct ForgeView: View {
                 .padding(12)
                 .background(Color(white: 0.08))
                 .cornerRadius(12)
+            }
+        }
+    }
+
+    /// Reforge the Prism (EXCEED 1, Decisions #5): the repeatable Embers
+    /// sink, cosmetic-only. Once the Forge is fully restored, spend Embers
+    /// (1,000, doubling each time) to forge a permanent Masterwork shard —
+    /// and the next Supernova draws a unique gold pattern. No progress
+    /// reset: rank, XP, pieces, and Codex are untouched.
+    private var reforgeSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("REFORGE THE PRISM")
+                .font(.caption2.weight(.semibold))
+                .foregroundColor(.white.opacity(0.55))
+            if !viewModel.forgeIsFullyRestored {
+                Text("Restore all \(ForgePiece.all.count) Forge pieces to unlock Reforge — \(viewModel.forgePiecesOwned.count) of \(ForgePiece.all.count) restored.")
+                    .font(.caption)
+                    .foregroundColor(.white.opacity(0.6))
+            } else {
+                Text("Forge a permanent Masterwork shard. The next Supernova after a Reforge draws a unique gold shard pattern in the Codex. No progress resets — your Forge, rank, and Codex stay exactly as they are.")
+                    .font(.caption)
+                    .foregroundColor(.white.opacity(0.6))
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Next Reforge")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.white)
+                        Text("\(Reforge.formattedEmbers(viewModel.nextReforgeCost)) Embers · doubles each time")
+                            .font(.caption)
+                            .foregroundColor(.white.opacity(0.6))
+                        if viewModel.masterworkPendingCount > 0 {
+                            Text("Next Supernova will be a Masterwork Supernova.")
+                                .font(.caption2.weight(.bold))
+                                .foregroundColor(Palette.best.swiftUIColor)
+                        }
+                    }
+                    Spacer()
+                    Button {
+                        SoundManager.shared.play(.click)
+                        Haptics.selection()
+                        _ = viewModel.reforgeMasterwork()
+                    } label: {
+                        HStack(spacing: 2) {
+                            Image(systemName: "flame.fill")
+                            Text("Reforge")
+                        }
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Palette.score.swiftUIColor)
+                        .cornerRadius(10)
+                    }
+                    .disabled(viewModel.embers < viewModel.nextReforgeCost)
+                }
+                .padding(12)
+                .background(Color(white: 0.08))
+                .cornerRadius(12)
+                if viewModel.embers < viewModel.nextReforgeCost {
+                    Text("Need \(Reforge.formattedEmbers(viewModel.nextReforgeCost - viewModel.embers)) more Embers.")
+                        .font(.caption2.weight(.bold))
+                        .foregroundColor(Palette.score.swiftUIColor)
+                }
+            }
+            Text("MASTERWORK SHARDS · \(viewModel.masterworkShards.count) forged")
+                .font(.caption2.weight(.semibold))
+                .foregroundColor(.white.opacity(0.55))
+            if viewModel.masterworkShards.isEmpty {
+                Text("No Masterwork shards yet — Reforge to forge the first.")
+                    .font(.caption)
+                    .foregroundColor(.white.opacity(0.6))
+            } else {
+                ForEach(viewModel.masterworkShards) { shard in
+                    HStack(spacing: 10) {
+                        ShardPatternView(seed: shard.patternSeed, masterwork: true, size: 56)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(shard.displayName)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(.white)
+                            Text("Forged \(shard.dateKey) · unique gold pattern")
+                                .font(.caption)
+                                .foregroundColor(.white.opacity(0.6))
+                        }
+                        Spacer()
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(Palette.best.swiftUIColor)
+                    }
+                    .padding(12)
+                    .background(Color(white: 0.08))
+                    .cornerRadius(12)
+                }
             }
         }
     }

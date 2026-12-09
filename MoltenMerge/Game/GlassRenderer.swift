@@ -344,6 +344,24 @@ enum GlassRenderer {
 
     // MARK: - Jar, danger line, popups
 
+    /// EXCEED 1: the fired-Forge wash — a big warm radial glow that spills
+    /// light across the jar once a Supernova fires the Forge. Additive, so
+    /// it lights the pile instead of covering it. Alpha is driven by the
+    /// scene's forgeHeat scalar; the node itself is created once (in
+    /// MergeScene.prepareIfNeeded) and never rebuilt per merge.
+    static func firedForgeGlow(size: CGSize) -> SKSpriteNode {
+        let glow = SKSpriteNode(texture: radialTexture(
+            size: size,
+            stops: [
+                (0.0, UIColor(red: 1.0, green: 0.85, blue: 0.55, alpha: 0.85)),
+                (0.45, UIColor(red: 1.0, green: 0.5, blue: 0.15, alpha: 0.35)),
+                (1.0, UIColor(red: 1.0, green: 0.4, blue: 0.1, alpha: 0.0)),
+            ]))
+        glow.blendMode = .add
+        glow.zPosition = -1
+        return glow
+    }
+
     /// Frosted-glass jar outline, open at the top. `rect` is in the caller's
     /// coordinate space; the node is positioned so children span the rect.
     /// `tint` recolors the outline for an equipped shop jar (nil = Classic).

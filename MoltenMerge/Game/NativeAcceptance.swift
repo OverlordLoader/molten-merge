@@ -145,9 +145,10 @@ enum NativeAcceptance {
             questVM.mergeScene(questScene, didMerge: .supernova)
             // Supernova discovery pays +100, AND the Supernova earns a Bomb
             // (Package C), which unlocks Toolbelt +25 and Prism Breaker +50.
-            // Embers 10 + 20 + 100 + 25 + 50 = 205.
+            // EXCEED 1 adds the first Supernova of the day +25.
+            // Embers 10 + 20 + 100 + 25 + 50 + 25 = 230.
             checks["codex_supernova_discovery_pays"] = questVM.discoveredCodex.contains(CodexEntry.supernova.rawValue)
-                && questVM.embers == 205
+                && questVM.embers == 230
             questVM.mergeSceneDidEnd(questScene)
             checks["quest_completes_pays_and_refreshes"] = questVM.lastRunCompletedQuests.map(\.id).contains("merge-5-flames")
                 && questVM.activeQuests.count == 3
@@ -155,14 +156,16 @@ enum NativeAcceptance {
                 && Set(questVM.activeQuests.map(\.definitionID)).count == 3
             // Pre-settle, re-derived from the implementation (Package C
             // changed this: the Supernova earns a Bomb, unlocking Toolbelt
-            // +25 and Prism Breaker +50 on top of the Package B numbers).
-            // Embers 10 + 20 + 100 + 25 + 50 = 205; Forge XP 10 + 100 merge
+            // +25 and Prism Breaker +50 on top of the Package B numbers;
+            // EXCEED 1 adds the first Supernova of the day +25).
+            // Embers 10 + 20 + 100 + 25 + 50 + 25 = 230; Forge XP 10 + 100 merge
             // XP + 20 Droplet discovery + 50 Supernova + 100 Supernova
-            // discovery + 25 Toolbelt + 50 Prism Breaker = 355. Settle adds
-            // +5 Embers (score 0 floor) and +25/+25 for Merge 5 Flames:
-            // Embers 205 + 5 + 25 = 235, Forge XP 355 + 25 = 380.
-            checks["quest_payout_adds_embers_and_xp"] = questVM.embers == 235 && questVM.forgeXP == 380
-            // 305 XP reaches rank 3 (300 XP), not rank 2.
+            // discovery + 25 Toolbelt + 50 Prism Breaker + 25 first-of-day
+            // = 380. Settle adds +5 Embers (score 0 floor) and +25/+25 for
+            // Merge 5 Flames: Embers 230 + 5 + 25 = 260, Forge XP 380 + 25
+            // = 405.
+            checks["quest_payout_adds_embers_and_xp"] = questVM.embers == 260 && questVM.forgeXP == 405
+            // 405 XP reaches rank 3 (300 XP), not rank 2.
             checks["forge_rank_up_recorded"] = questVM.rankUpThisRun?.from == 1 && questVM.rankUpThisRun?.to == 3
             let embersBeforeMilestone = questVM.embers
             questVM.markMilestone(.firstPrism)
@@ -490,18 +493,118 @@ enum NativeAcceptance {
             let achieveReloaded = GameViewModel(defaults: achieveDefaults)
             checks["achievements_persist"] = achieveReloaded.unlockedAchievements == achieveVM.unlockedAchievements
             // One Supernova: +50 XP, +100/+100 Codex discovery, +25/+25
-            // Toolbelt, +50/+50 Prism Breaker. Embers 10 + 100 + 25 + 50
-            // = 185, Forge XP 10 + 50 + 100 + 25 + 50 = 235.
+            // Toolbelt, +50/+50 Prism Breaker, +25/+25 first Supernova of
+            // the day (EXCEED 1). Embers 10 + 100 + 25 + 50 + 25 = 210,
+            // Forge XP 10 + 50 + 100 + 25 + 50 + 25 = 260.
             let novaSuite = "moltenmerge.acceptance.retention.supernova.\(UUID().uuidString)"
             let novaDefaults = UserDefaults(suiteName: novaSuite)!
             defer { novaDefaults.removePersistentDomain(forName: novaSuite) }
             let novaVM = GameViewModel(defaults: novaDefaults)
             let novaScene = novaVM.scene(for: CGSize(width: 393, height: 759))
             novaVM.mergeScene(novaScene, didMerge: .supernova)
-            checks["supernova_achievements_pay_once"] = novaVM.embers == 185 && novaVM.forgeXP == 235
+            checks["supernova_achievements_pay_once"] = novaVM.embers == 210 && novaVM.forgeXP == 260
                 && novaVM.unlockedAchievements.contains("first-tool")
                 && novaVM.unlockedAchievements.contains("bomb-earned")
                 && novaVM.earnedTools == Set([JarTool.bomb])
+            // EXCEED 1: Supernova Forge Event + Reforge the Prism. Fresh
+            // suite keeps every number independent of the blocks above.
+            // Cost ladder is pure: 1000, 2000, 4000, 8000, ...
+            checks["exceed1_reforge_cost_escalates"] = Reforge.cost(forReforgeCount: 0) == 1000
+                && Reforge.cost(forReforgeCount: 1) == 2000
+                && Reforge.cost(forReforgeCount: 2) == 4000
+                && Reforge.cost(forReforgeCount: 3) == 8000
+                && Reforge.formattedEmbers(1000) == "1,000"
+            let exceedSuite = "moltenmerge.acceptance.retention.exceed1.\(UUID().uuidString)"
+            let exceedDefaults = UserDefaults(suiteName: exceedSuite)!
+            defer { exceedDefaults.removePersistentDomain(forName: exceedSuite) }
+            let exceedVM = GameViewModel(defaults: exceedDefaults)
+            let exceedScene = exceedVM.scene(for: CGSize(width: 393, height: 759))
+            // Reforge is gated on a fully restored Forge: with 0 pieces
+            // it fails and spends nothing.
+            checks["exceed1_reforge_requires_restored_forge"] = exceedVM.reforgeMasterwork() == false
+                && exceedVM.masterworkShards.isEmpty
+                && exceedVM.masterworkPendingCount == 0
+                && exceedVM.embers == CodexEntry.spark.discoveryEmbers
+            // Restore all six pieces from 5000 Embers at Rank 7 (2100 XP):
+            // same totals as forge_restoration_completes (5000 - 1800 +
+            // 100 Steel Rank + 250 Forge Restored = 3550 Embers,
+            // 2100 + 100 + 250 = 2450 XP).
+            exceedVM.embers = 5000
+            exceedVM.forgeXP = 2100
+            for piece in ForgePiece.all { _ = exceedVM.buyForgePiece(piece) }
+            checks["exceed1_forge_restoration_for_reforge_setup"] = exceedVM.forgePiecesOwned.count == 6
+                && exceedVM.embers == 3550 && exceedVM.forgeXP == 2450
+            // First Reforge: 1000 Embers, Masterwork I, one Masterwork
+            // Supernova pending, next cost 2000.
+            checks["exceed1_reforge_first_costs_1000"] = exceedVM.reforgeMasterwork() == true
+                && exceedVM.embers == 2550
+                && exceedVM.masterworkShards.count == 1
+                && exceedVM.masterworkShards.first?.displayName == "Masterwork I"
+                && exceedVM.masterworkPendingCount == 1
+                && exceedVM.nextReforgeCost == 2000
+            // Second Reforge: 2000 Embers, Masterwork II, two pending.
+            checks["exceed1_reforge_second_costs_2000"] = exceedVM.reforgeMasterwork() == true
+                && exceedVM.embers == 550
+                && exceedVM.masterworkShards.count == 2
+                && exceedVM.masterworkShards.last?.displayName == "Masterwork II"
+                && exceedVM.masterworkPendingCount == 2
+                && exceedVM.nextReforgeCost == 4000
+            // Third Reforge costs 4000; 550 Embers is short, so it fails
+            // and spends nothing.
+            checks["exceed1_reforge_rejects_short_balance"] = exceedVM.reforgeMasterwork() == false
+                && exceedVM.embers == 550
+                && exceedVM.masterworkShards.count == 2
+            // No progress reset: pieces, XP, and rank are untouched by
+            // both Reforges — only the Embers balance moved.
+            checks["exceed1_reforge_no_progress_reset"] = exceedVM.forgePiecesOwned.count == 6
+                && exceedVM.forgeXP == 2450 && exceedVM.forgeRank == 7
+            // First Supernova after the Reforges: it IS a Masterwork one
+            // (pending 2 -> 1), it fires the Forge for the run, it pays
+            // the first-of-day +25, and the discovery + achievement math
+            // lands: Embers 550 + 100 discovery + 25 first-of-day + 25
+            // Toolbelt + 50 Prism Breaker = 750; Forge XP 2450 + 50
+            // Supernova + 100 discovery + 25 + 25 + 50 = 2700.
+            exceedVM.mergeScene(exceedScene, didMerge: .supernova)
+            checks["exceed1_supernova_first_of_day_pays_25"] = exceedVM.embers == 750
+                && exceedVM.forgeXP == 2700
+                && exceedVM.forgeFiredThisRun
+                && exceedVM.supernovaRecords.count == 1
+                && exceedVM.supernovaRecords.first?.masterwork == true
+                && exceedVM.masterworkPendingCount == 1
+                && exceedVM.lastSupernovaBonusDateKey == DailyChallenge.todayKey()
+            // Second Supernova: Masterwork again (pending 1 -> 0), no new
+            // payouts — Embers stay 750, XP only +50 Supernova. Third:
+            // no longer Masterwork. A second Supernova the same day pays
+            // no second first-of-day bonus.
+            exceedVM.mergeScene(exceedScene, didMerge: .supernova)
+            exceedVM.mergeScene(exceedScene, didMerge: .supernova)
+            checks["exceed1_reforge_next_supernovas_are_masterwork"] = exceedVM.supernovaRecords.count == 3
+                && exceedVM.supernovaRecords[1].masterwork
+                && !exceedVM.supernovaRecords[2].masterwork
+                && exceedVM.masterworkPendingCount == 0
+                && exceedVM.embers == 750 && exceedVM.forgeXP == 2800
+            // Restart cools the Forge for the next run, but the permanent
+            // collections survive: 3 records, 2 shards, 0 pending.
+            exceedVM.restart()
+            checks["exceed1_forge_fired_clears_on_restart"] = !exceedVM.forgeFiredThisRun
+                && exceedVM.supernovaRecords.count == 3
+                && exceedVM.masterworkShards.count == 2
+                && exceedVM.masterworkPendingCount == 0
+            let exceedReloaded = GameViewModel(defaults: exceedDefaults)
+            checks["exceed1_state_persists"] = exceedReloaded.supernovaRecords.count == 3
+                && exceedReloaded.masterworkShards.count == 2
+                && exceedReloaded.masterworkPendingCount == 0
+                && exceedReloaded.lastSupernovaBonusDateKey == DailyChallenge.todayKey()
+                && exceedReloaded.embers == 750
+            // Shard patterns are deterministic: same (index, day) -> same
+            // seed and same six shards; a different index -> a different
+            // pattern.
+            let patternA = ShardPattern.specs(seed: ShardPattern.seed(forIndex: 1, dateKey: "2026-12-08"))
+            let patternB = ShardPattern.specs(seed: ShardPattern.seed(forIndex: 1, dateKey: "2026-12-08"))
+            let patternC = ShardPattern.specs(seed: ShardPattern.seed(forIndex: 2, dateKey: "2026-12-08"))
+            checks["exceed1_shard_pattern_deterministic"] = ShardPattern.seed(forIndex: 1, dateKey: "2026-12-08")
+                == ShardPattern.seed(forIndex: 1, dateKey: "2026-12-08")
+                && patternA == patternB && patternA != patternC && patternA.count == 6
             // Game Center: the leaderboard id is fixed, and reporting a
             // score while signed out is a silent no-op, never a crash.
             // (Whether the simulator is signed in is environment-dependent,
@@ -817,7 +920,20 @@ enum NativeAcceptance {
             live.saveRun()
         }
         if ProcessInfo.processInfo.arguments.contains("--show-settings") { live.showSettings = true }
-        if ProcessInfo.processInfo.arguments.contains("--show-forge") { live.showForge = true }
+        if ProcessInfo.processInfo.arguments.contains("--show-forge") {
+            // The Forge sheet shows the Reforge offer: restore the Forge
+            // through the real purchase path (Rank 7, 5000 Embers), then
+            // Reforge once through the real method — Masterwork I in the
+            // collection, next cost 2000, one Masterwork Supernova pending.
+            // (The pending Masterwork is what the --show-fired-forge
+            // launch's Supernova becomes, and the --show-codex launch
+            // then shows its gold pattern.)
+            live.forgeXP = 2100
+            live.embers = 5000
+            for piece in ForgePiece.all { _ = live.buyForgePiece(piece) }
+            _ = live.reforgeMasterwork()
+            live.showForge = true
+        }
         if ProcessInfo.processInfo.arguments.contains("--show-modes") {
             // Mode select lives at the top of the Forge sheet.
             live.showForge = true
@@ -860,6 +976,47 @@ enum NativeAcceptance {
             liveScene.restore(ended)
             live.continueUsed = false
             live.isGameOver = true
+        }
+        if ProcessInfo.processInfo.arguments.contains("--show-fired-forge") {
+            // EXCEED 1: a dense, colorful mid-run jar (15 orbs, every tier)
+            // whose two Prisms touch, so real physics merges them into a
+            // real Supernova — the Forge fires, the jar glows hotter, the
+            // HUD shows FORGE FIRED · x2. The pile is laid out from the
+            // Rescue-deal math (no two orbs overlap except the two Prisms,
+            // every top sits below the danger line), so it settles instead
+            // of exploding or ending the run before the screenshot.
+            // Classic first: a previous screenshot launch may have left
+            // Rush/Rescue selected, and the mode persists.
+            live.startClassicRun()
+            liveScene.restore(RunSnapshot(score: 8450, current: .orb, next: .bloom,
+                gameOver: false, continueUsed: false, isNewBest: true,
+                blobs: [
+                    .init(tier: .spark, x: 0.10, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .droplet, x: 0.24, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.38, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .orb, x: 0.56, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .droplet, x: 0.78, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.92, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .droplet, x: 0.16, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .orb, x: 0.36, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .bloom, x: 0.72, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.91, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .orb, x: 0.20, y: 0.3636, vx: 0, vy: 0),
+                    .init(tier: .star, x: 0.55, y: 0.3636, vx: 0, vy: 0),
+                    .init(tier: .prism, x: 0.30, y: 0.5556, vx: 0, vy: 0),
+                    .init(tier: .prism, x: 0.62, y: 0.6061, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.93, y: 0.6364, vx: 0, vy: 0),
+                ]))
+            live.setAppActive(true)
+            try? await Task.sleep(for: .seconds(3))
+        }
+        if ProcessInfo.processInfo.arguments.contains("--show-codex") {
+            // The Orb Codex, pushed from the Forge sheet by ForgeView's
+            // DEBUG --show-codex hook. Runs after --show-fired-forge in
+            // the harness, so the live run's Supernova (a Masterwork one,
+            // via the --show-forge Reforge) is recorded with its gold
+            // shard pattern by the time this shot is taken.
+            live.showForge = true
         }
         let report: [String: Any] = ["passed": checks.values.allSatisfy { $0 },
             "checks": checks, "count": checks.count, "phase": relaunch ? "relaunch" : "integration",

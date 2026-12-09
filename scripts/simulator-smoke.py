@@ -145,7 +145,12 @@ def main():
         # gameover.png caught the live game without the overlay. So wait
         # until the report file is actually rewritten for this launch, then
         # give the sheet/overlay 4s to present before screenshotting.
-        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover"):
+        # EXCEED 1 adds two screens the old loop could not capture: the
+        # fired-Forge mid-run jar (a real Supernova merges two Prisms in
+        # the scene) and the Orb Codex (pushed from the Forge sheet by the
+        # DEBUG --show-codex hook). They run last, so the fired-forge
+        # launch's Supernova is already recorded when the Codex is shot.
+        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "codex"):
             terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0
