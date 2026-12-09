@@ -1075,12 +1075,22 @@ enum NativeAcceptance {
         // only staging of real gameplay, not a mock. The pairs sit above
         // the pile (y 0.62) so their shockwaves push DOWN into it, never
         // up toward the danger line; the pile top is at y 0.36, the line
-        // at 0.76. TIMING (from the write — the first green run's pairs
-        // landed too early and the chain had expired by the shot): the
-        // last pair lands ~5.15s after the write, so the chain is live
-        // until ~6.55s and the heat until ~9.15s, covering the harness's
-        // ~4.5-6s capture window. The extra pair per screen (6th hot,
-        // 4th low) is the margin for a late capture.
+        // at 0.76. TIMING (from the write — the first TWO green runs both
+        // missed the chain: run 48257436136's pairs landed ~3.6-3.9s and
+        // the chain was dead by the shot; run 48260693528's pairs landed
+        // ~1.65-5.15s and the chain was STILL dead — and the danger line
+        // in both chain-hot shots measured at the NORMAL height (y 1050
+        // in all three shots), which proves the heat had decayed too,
+        // i.e. the simctl screenshot lands ~10s after the write, not the
+        // ~4.5-6s the harness's 4s sleep suggests. The staging therefore
+        // has to COVER a ~10s capture: the hot screen runs 14 pairs to
+        // ~10.3s (chain live to ~11.7s, heat to ~14.3s); the low screen
+        // cycles 4 pairs + a 1.8s gap three times, so a low chain x2-4 is
+        // live at any capture time in the window and the 1.8s gaps
+        // (longer than the 1.4s window, with margin for fall-time
+        // variance) keep it from ever reaching x5/heat. If this run
+        // still misses, the capture is past ~12s and the staging must
+        // loop until the app is terminated.
         if ProcessInfo.processInfo.arguments.contains("--show-chain")
             || ProcessInfo.processInfo.arguments.contains("--show-chain-hot") {
             let hot = ProcessInfo.processInfo.arguments.contains("--show-chain-hot")
@@ -1114,23 +1124,35 @@ enum NativeAcceptance {
                 let jarSpan = liveScene.size.width - 48
                 let floorY: CGFloat = 96
                 let jarHeight = liveScene.size.height - 168 - 96
-                let pairs: [(BlobTier, CGFloat)] = hot
-                    // Six pairs: the 6th (Spark, far left) is the margin
-                    // for a late capture — its Droplet newborn may merge
-                    // with the pile Droplet, which only extends the chain.
-                    ? [(.spark, 0.25), (.droplet, 0.40), (.orb, 0.55), (.bloom, 0.70), (.star, 0.85), (.spark, 0.12)]
-                    // Four pairs, max x4: the 4th (Bloom, far right) is
-                    // the margin for a late capture. Its Star newborn
-                    // falls clear of the pile Star (x 0.55), so the low
-                    // chain stays low — no fifth merge, no heat.
-                    : [(.spark, 0.30), (.droplet, 0.55), (.orb, 0.80), (.bloom, 0.88)]
-                try? await Task.sleep(for: .seconds(hot ? 1.2 : 2.6))
-                for pair in pairs {
+                // (tier, x, seconds to sleep after adding the pair).
+                let pairs: [(BlobTier, CGFloat, Double)] = hot
+                    // Fourteen pairs, one every 0.7s from ~1.2s to
+                    // ~10.3s: the chain climbs continuously and is live
+                    // at any capture time in the window; heat ignites at
+                    // the 5th pair and stays on (each further merge at
+                    // x5+ refreshes it) until ~14.3s. A star newborn may
+                    // roll into the pile Star and fire a Supernova —
+                    // that is real gameplay too, not a staging artefact.
+                    ? [(.spark, 0.25, 0.7), (.droplet, 0.40, 0.7), (.orb, 0.55, 0.7), (.bloom, 0.70, 0.7), (.star, 0.85, 0.7),
+                       (.spark, 0.12, 0.7), (.droplet, 0.25, 0.7), (.orb, 0.40, 0.7), (.bloom, 0.55, 0.7), (.star, 0.70, 0.7),
+                       (.spark, 0.85, 0.7), (.droplet, 0.12, 0.7), (.orb, 0.25, 0.7), (.bloom, 0.40, 0.7)]
+                    // Three cycles of four pairs (max x4 — no heat), a
+                    // 1.8s gap after each cycle's 4th pair: the gap is
+                    // longer than the 1.4s chain window, so the chain
+                    // resets and can never reach x5. The 4th pair's Star
+                    // newborn falls at x 0.88, clear of the pile Star
+                    // (x 0.55), so no spontaneous fifth merge extends
+                    // the cycle.
+                    : [(.spark, 0.30, 0.7), (.droplet, 0.55, 0.7), (.orb, 0.80, 0.7), (.bloom, 0.88, 1.8),
+                       (.spark, 0.30, 0.7), (.droplet, 0.55, 0.7), (.orb, 0.80, 0.7), (.bloom, 0.88, 1.8),
+                       (.spark, 0.30, 0.7), (.droplet, 0.55, 0.7), (.orb, 0.80, 0.7), (.bloom, 0.88, 0.7)]
+                try? await Task.sleep(for: .seconds(hot ? 1.2 : 1.9))
+                for step in pairs {
                     liveScene.debugAddTouchingPair(
-                        tier: pair.0,
-                        at: CGPoint(x: jarLeft + pair.1 * jarSpan,
+                        tier: step.0,
+                        at: CGPoint(x: jarLeft + step.1 * jarSpan,
                                     y: floorY + 0.62 * jarHeight))
-                    try? await Task.sleep(for: .seconds(0.7))
+                    try? await Task.sleep(for: .seconds(step.2))
                 }
             }
         }
