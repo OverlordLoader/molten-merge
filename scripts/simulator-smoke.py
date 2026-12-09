@@ -78,11 +78,27 @@ def main():
         if bundle not in processes:
             raise RuntimeError("Application did not survive acceptance/relaunch")
         run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / "startup.png"))
+        # Screenshot loop: the acceptance suite applies the --show-* flags
+        # near the END of its run (after a 3s physics settle + checks), and
+        # only then rewrites acceptance-relaunch.json. A fixed sleep after
+        # launch races that: forge.png came out an empty dark frame and
+        # gameover.png caught the live game without the overlay. So wait
+        # until the report file is actually rewritten for this launch, then
+        # give the sheet/overlay 2s to present before screenshotting.
         for screen in ("settings", "forge", "gameover"):
             run("xcrun", "simctl", "terminate", device_id, bundle)
+            relaunch_report = container / "Documents" / "acceptance-relaunch.json"
+            before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0
             run("xcrun", "simctl", "launch", device_id, bundle,
                 "--acceptance", "--acceptance-relaunch", f"--show-{screen}")
-            time.sleep(4)
+            deadline = time.monotonic() + 45
+            while time.monotonic() < deadline:
+                if relaunch_report.exists() and relaunch_report.stat().st_mtime_ns > before_ns:
+                    break
+                time.sleep(0.5)
+            else:
+                raise RuntimeError(f"Acceptance report not rewritten for --show-{screen}")
+            time.sleep(2)
             run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / f"{screen}.png"))
         proof.update(status="native_regressions_passed", bundle_id=bundle,
                      simulator=device["name"], process_alive_after_relaunch=True)
