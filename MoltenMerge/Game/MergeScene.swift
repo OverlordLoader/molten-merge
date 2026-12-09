@@ -336,14 +336,23 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         addChild(countdown)
         dangerCountdownLabel = countdown
 
-        // Drop guide line: faint dashed vertical from the drop point down
-        // into the jar, tracking the current aim column.
+        // Drop guide line: the Batch 1 dashed guide art, tracking the
+        // current aim column. Falls back to the procedural dashed line
+        // when the asset is missing.
         aimX = midX
         let guideHeight = dropY - floorY
-        let guide = SKSpriteNode(texture: GlassRenderer.verticalDashedLineTexture(height: guideHeight))
+        let guide: SKSpriteNode
+        if let guideArt = GlassRenderer.dropGuideArtTexture() {
+            guide = SKSpriteNode(texture: guideArt)
+            guide.size = CGSize(width: 12, height: guideHeight)
+            guide.name = "dropGuideArt"
+        } else {
+            guide = SKSpriteNode(texture: GlassRenderer.verticalDashedLineTexture(height: guideHeight))
+            guide.name = "dropGuideProcedural"
+        }
         guide.position = CGPoint(x: aimX, y: floorY + guideHeight / 2)
         guide.zPosition = 3
-        guide.alpha = 0.35
+        guide.alpha = 0.85
         addChild(guide)
         guideLine = guide
     }
@@ -484,7 +493,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
                 ? $0.position.y < $1.position.y
                 : $0.tier.radius < $1.tier.radius
         }) else { return }
-        world.addChild(GlassRenderer.burst(at: target.position, color: theme.skColor(for: target.tier)))
+        world.addChild(GlassRenderer.burst(at: target.position, color: theme.skColor(for: target.tier), radius: target.tier.radius))
         target.removeFromParent()
         SoundManager.shared.play(.combo)
         Haptics.heavy()
@@ -577,8 +586,8 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         if tier == .prism {
             gameDelegate?.mergeScene(self, didReachMilestone: .firstSupernova)
             gameDelegate?.mergeScene(self, didMerge: .supernova)
-            world.addChild(GlassRenderer.burst(at: mid, color: .white))
-            world.addChild(GlassRenderer.burst(at: mid, color: theme.skColor(for: .prism)))
+            world.addChild(GlassRenderer.burst(at: mid, color: .white, radius: BlobTier.prism.radius))
+            world.addChild(GlassRenderer.burst(at: mid, color: theme.skColor(for: .prism), radius: BlobTier.prism.radius))
             // EXCEED 2: a Supernova pops too — the annihilation shoves the
             // jar just like any merge, at Prism radius.
             applyMergeShockwave(at: mid, newbornRadius: BlobTier.prism.radius)
@@ -624,7 +633,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             ]))
         }
 
-        world.addChild(GlassRenderer.burst(at: mid, color: theme.skColor(for: next)))
+        world.addChild(GlassRenderer.burst(at: mid, color: theme.skColor(for: next), radius: next.radius))
         // EXCEED 1: while the Forge is fired, every merge pays double.
         // The heat refreshes here too — this merge IS the event the
         // presentation scalar consumes (see update() for the decay).
@@ -961,7 +970,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             }
             if rows > 3 { break }
             world.addChild(GlassRenderer.burst(at: blob.position,
-                                               color: theme.skColor(for: blob.tier)))
+                                               color: theme.skColor(for: blob.tier), radius: blob.tier.radius))
             blob.removeFromParent()
         }
         dangerTime = 0
@@ -1307,6 +1316,59 @@ extension MergeScene {
         scene.addScore(100, at: CGPoint(x: 200, y: 300), label: "CHAIN x9 · HOT")
         checks["chain_popup_replaces_previous"] =
             scene.world.children.compactMap { $0 as? SKLabelNode }.count == 1
+        // Batch 1 art wiring: the forge backdrop, glass jar, six tier
+        // orbs, burst shards, and drop guide are the shipped art, not the
+        // procedural renderer. The art must load; the Classic orbs must
+        // use it WITHOUT the old triple-glow (Job Zero — an art sprite
+        // under additive glow layers is the blowout again); the painted
+        // disc must equal the physics diameter per tier; non-Classic
+        // themes must stay procedural; the jar must anchor rim-to-mouth
+        // and inner-bottom-to-floor; the burst must carry the shards
+        // sprite.
+        checks["wiring_orb_art_loads"] = BlobTier.allCases.allSatisfy {
+            GlassRenderer.orbArtTexture(for: $0) != nil
+        }
+        checks["wiring_backdrop_jar_burst_guide_art_loads"] =
+            GlassRenderer.artTexture(named: "background-forge") != nil
+            && GlassRenderer.artTexture(named: "jar-glass") != nil
+            && GlassRenderer.artTexture(named: "burst-shards") != nil
+            && GlassRenderer.dropGuideArtTexture() != nil
+        let classicOrb = GlassRenderer.mergeBlobNode(radius: 27, tier: .droplet, theme: .classic)
+        let classicSprites = classicOrb.children.compactMap { $0 as? SKSpriteNode }
+        checks["wiring_classic_orb_uses_art_without_triple_glow"] =
+            classicSprites.count == 1
+            && classicSprites.allSatisfy { $0.blendMode != .add }
+        checks["wiring_orb_disc_matches_physics_radius"] = BlobTier.allCases.allSatisfy { tier in
+            let node = GlassRenderer.mergeBlobNode(radius: tier.radius, tier: tier, theme: .classic)
+            guard let sprite = node.children.compactMap({ $0 as? SKSpriteNode }).first else { return false }
+            let disc = sprite.size.width * GlassRenderer.orbArtDiscFraction(for: tier)
+            return abs(disc - tier.radius * 2) < 1
+        }
+        let sakuraOrb = GlassRenderer.mergeBlobNode(radius: 27, tier: .droplet, theme: .sakura)
+        let sakuraSprites = sakuraOrb.children.compactMap { $0 as? SKSpriteNode }
+        checks["wiring_nonclassic_theme_stays_procedural"] =
+            sakuraSprites.count >= 3
+            && sakuraSprites.contains { $0.blendMode == .add }
+        checks["wiring_jar_uses_art"] =
+            scene.childNode(withName: "jar")?.childNode(withName: "jarArt") != nil
+        if let jarArt = scene.childNode(withName: "jar")?.childNode(withName: "jarArt") as? SKSpriteNode {
+            let frame = jarArt.frame
+            // Rim top (y 0.013 of the image) at the mouth; the vessel's
+            // inner bottom (y 0.815) at the floor. Tolerance 8pt: the
+            // anchor math is exact, the sprite frame rounds it.
+            let rimTop = frame.maxY - 0.013 * frame.height
+            let innerBottom = frame.maxY - 0.815 * frame.height
+            checks["wiring_jar_geometry_anchors_to_physics_jar"] =
+                abs(rimTop - scene.mouthY) < 8 && abs(innerBottom - scene.floorY) < 8
+        } else {
+            checks["wiring_jar_geometry_anchors_to_physics_jar"] = false
+        }
+        checks["wiring_backdrop_uses_forge_art"] =
+            scene.childNode(withName: "background")?.childNode(withName: "forgeBackdrop") != nil
+        checks["wiring_drop_guide_uses_art"] = scene.guideLine?.name == "dropGuideArt"
+        let burstNode = GlassRenderer.burst(at: .zero, color: .white, radius: 27)
+        checks["wiring_burst_carries_shard_sprite"] =
+            burstNode.children.compactMap { $0 as? SKSpriteNode }.count == 1
         scene.reduceMotion = true
         scene.shake(intensity: 9)
         checks["reduced_motion_no_shake"] = scene.childNode(withName: "jar")?.action(forKey: "shake") == nil

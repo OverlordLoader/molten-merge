@@ -70,70 +70,164 @@ enum GlassRenderer {
         return SKTexture(image: image)
     }()
 
+    // MARK: - Batch 1 art (wired Dec 9)
+
+    /// Batch 1 art (Dec 8, verified): forge backdrop, glass jar, six tier
+    /// orbs, burst shards, drop guide. Loaded by asset-catalog name; nil
+    /// when the asset is missing, so every call site falls back to the
+    /// procedural renderer instead of crashing or drawing nothing.
+    static func artTexture(named name: String) -> SKTexture? {
+        guard let image = UIImage(named: name) else { return nil }
+        return SKTexture(image: image)
+    }
+
+    /// The orb art texture for a tier, or nil when the asset is missing.
+    static func orbArtTexture(for tier: BlobTier) -> SKTexture? {
+        switch tier {
+        case .spark: return artTexture(named: "orb-tier1-spark")
+        case .droplet: return artTexture(named: "orb-tier2-ember")
+        case .orb: return artTexture(named: "orb-tier3-flame")
+        case .bloom: return artTexture(named: "orb-tier4-ruby")
+        case .star: return artTexture(named: "orb-tier5-violet")
+        case .prism: return artTexture(named: "orb-tier6-prism")
+        }
+    }
+
+    /// Fraction of the 256px orb PNG the painted disc actually fills.
+    /// Measured from the PNGs' alpha bboxes (disc px / 256): the discs
+    /// grow with the tier (134 -> 240), so each tier's sprite must be
+    /// scaled by its own fraction for the painted disc to equal the
+    /// physics diameter (2r). Displaying every PNG at 2r x 2r would
+    /// shrink Spark to half its collision size and leave Prism nearly
+    /// right — the pile would read wrong and merges would look like
+    /// orbs touching before their visuals meet.
+    static func orbArtDiscFraction(for tier: BlobTier) -> CGFloat {
+        switch tier {
+        case .spark: return 134 / 256
+        case .droplet: return 165 / 256
+        case .orb: return 185 / 256
+        case .bloom: return 205 / 256
+        case .star: return 225 / 256
+        case .prism: return 240 / 256
+        }
+    }
+
+    /// The drop-guide art texture, or nil when the asset is missing.
+    static func dropGuideArtTexture() -> SKTexture? {
+        artTexture(named: "drop-guide")
+    }
+
     // MARK: - Studio background
 
-    /// Dark studio backdrop. Children are laid out around the node's center
-    /// (caller positions the returned node, e.g. at the scene center).
-    /// `glowLevel` is the number of restored Forge pieces (0...6): each one
-    /// brightens the furnace glow and quickens the embers. `style` is the
-    /// equipped shop background.
+    /// Backdrop: the Batch 1 forge image (opaque dark ember forge), dimmed
+    /// so the furnace core never washes the orbs out, with a vignette and
+    /// ambient ember emitters. Children are laid out around the node's
+    /// center (caller positions the returned node, e.g. at the scene
+    /// center). `glowLevel` is the number of restored Forge pieces
+    /// (0...6): each one brightens the forge (less dim). `style` is the
+    /// equipped shop background — a tint over the same forge image, so
+    /// the forge never disappears when a background is equipped. Falls
+    /// back to the old procedural gradient + furnace glow when the
+    /// asset is missing.
     static func studioBackground(size: CGSize, glowLevel: Int = 0,
                                  style: ForgeBackgroundStyle = .classic) -> SKNode {
         let root = SKNode()
         let level = min(max(glowLevel, 0), ForgePiece.all.count)
 
-        // 1. Full-screen vertical gradient: deep blue-black top -> warm dark brown bottom.
-        let top: UIColor
-        let bottom: UIColor
-        switch style {
-        case .classic:
-            top = UIColor(red: 0x0A / 255.0, green: 0x0A / 255.0, blue: 0x14 / 255.0, alpha: 1)
-            bottom = UIColor(red: 0x1A / 255.0, green: 0x0F / 255.0, blue: 0x08 / 255.0, alpha: 1)
-        case .emberGlow:
-            top = UIColor(red: 0x12 / 255.0, green: 0x0A / 255.0, blue: 0x08 / 255.0, alpha: 1)
-            bottom = UIColor(red: 0x2A / 255.0, green: 0x12 / 255.0, blue: 0x05 / 255.0, alpha: 1)
-        case .prismHall:
-            top = UIColor(red: 0x10 / 255.0, green: 0x0C / 255.0, blue: 0x22 / 255.0, alpha: 1)
-            bottom = UIColor(red: 0x1E / 255.0, green: 0x14 / 255.0, blue: 0x30 / 255.0, alpha: 1)
-        }
-        let bgImage = UIGraphicsImageRenderer(size: size).image { ctx in
-            let c = ctx.cgContext
-            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                      colors: [top.cgColor, bottom.cgColor] as CFArray,
-                                      locations: [0, 1])!
-            // Image space is y-down: y = 0 is the top of the screen.
-            c.drawLinearGradient(gradient,
-                                 start: CGPoint(x: size.width / 2, y: 0),
-                                 end: CGPoint(x: size.width / 2, y: size.height),
-                                 options: [])
-        }
-        let bg = SKSpriteNode(texture: SKTexture(image: bgImage), size: size)
-        bg.zPosition = -10
-        root.addChild(bg)
+        // 1. The Batch 1 forge backdrop (opaque 1170x2532). Cover-scale it
+        // and shift it down so the furnace mouth sits behind the jar
+        // floor instead of behind the bottom orbs: un-dimmed, the
+        // near-white furnace core washes the orange tiers out. The dim
+        // is the brightness control — restored Forge pieces brighten it
+        // (the old procedural furnace glow is gone; the image IS the
+        // furnace). Shop backgrounds tint the same image instead of
+        // swapping it, so an equipped background stays visibly different
+        // and the forge never disappears.
+        if let forge = artTexture(named: "background-forge") {
+            let scale = max(size.width / 1170, size.height / 2532)
+            let sprite = SKSpriteNode(texture: forge)
+            sprite.size = CGSize(width: 1170 * scale, height: 2532 * scale)
+            sprite.position = CGPoint(x: 0, y: -size.height * 0.066)
+            sprite.zPosition = -10
+            sprite.name = "forgeBackdrop"
+            root.addChild(sprite)
+            let dimAlpha: CGFloat
+            let tint: UIColor?
+            switch style {
+            case .classic:
+                dimAlpha = 0.32
+                tint = nil
+            case .emberGlow:
+                dimAlpha = 0.18
+                tint = UIColor(red: 1.0, green: 0.5, blue: 0.15, alpha: 0.10)
+            case .prismHall:
+                dimAlpha = 0.30
+                tint = UIColor(red: 0.55, green: 0.45, blue: 1.0, alpha: 0.14)
+            }
+            let dim = SKSpriteNode(color: .black, size: size)
+            dim.alpha = max(0.05, dimAlpha - 0.03 * CGFloat(level))
+            dim.zPosition = -9.5
+            root.addChild(dim)
+            if let tint {
+                let tintNode = SKSpriteNode(color: tint, size: size)
+                tintNode.zPosition = -9.4
+                root.addChild(tintNode)
+            }
+        } else {
+            // Fallback when the asset is missing: the old procedural
+            // gradient + furnace glow, so the game still has a backdrop.
+            let top: UIColor
+            let bottom: UIColor
+            switch style {
+            case .classic:
+                top = UIColor(red: 0x0A / 255.0, green: 0x0A / 255.0, blue: 0x14 / 255.0, alpha: 1)
+                bottom = UIColor(red: 0x1A / 255.0, green: 0x0F / 255.0, blue: 0x08 / 255.0, alpha: 1)
+            case .emberGlow:
+                top = UIColor(red: 0x12 / 255.0, green: 0x0A / 255.0, blue: 0x08 / 255.0, alpha: 1)
+                bottom = UIColor(red: 0x2A / 255.0, green: 0x12 / 255.0, blue: 0x05 / 255.0, alpha: 1)
+            case .prismHall:
+                top = UIColor(red: 0x10 / 255.0, green: 0x0C / 255.0, blue: 0x22 / 255.0, alpha: 1)
+                bottom = UIColor(red: 0x1E / 255.0, green: 0x14 / 255.0, blue: 0x30 / 255.0, alpha: 1)
+            }
+            let bgImage = UIGraphicsImageRenderer(size: size).image { ctx in
+                let c = ctx.cgContext
+                let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                          colors: [top.cgColor, bottom.cgColor] as CFArray,
+                                          locations: [0, 1])!
+                // Image space is y-down: y = 0 is the top of the screen.
+                c.drawLinearGradient(gradient,
+                                     start: CGPoint(x: size.width / 2, y: 0),
+                                     end: CGPoint(x: size.width / 2, y: size.height),
+                                     options: [])
+            }
+            let bg = SKSpriteNode(texture: SKTexture(image: bgImage), size: size)
+            bg.zPosition = -10
+            root.addChild(bg)
 
-        // 2. Warm furnace glow near bottom-center. Restored Forge pieces
-        // brighten it; the Prism Hall style cools it to white-violet.
-        let glowCore: UIColor
-        let glowMid: UIColor
-        switch style {
-        case .classic, .emberGlow:
-            glowCore = UIColor(red: 1.0, green: 0.45, blue: 0.12, alpha: 0.55 + 0.06 * CGFloat(level))
-            glowMid = UIColor(red: 0.9, green: 0.30, blue: 0.08, alpha: 0.18)
-        case .prismHall:
-            glowCore = UIColor(red: 0.85, green: 0.80, blue: 1.0, alpha: 0.55 + 0.06 * CGFloat(level))
-            glowMid = UIColor(red: 0.55, green: 0.45, blue: 1.0, alpha: 0.18)
+            // 2. Warm furnace glow near bottom-center. Restored Forge pieces
+            // brighten it; the Prism Hall style cools it to white-violet.
+            let glowCore: UIColor
+            let glowMid: UIColor
+            switch style {
+            case .classic, .emberGlow:
+                glowCore = UIColor(red: 1.0, green: 0.45, blue: 0.12, alpha: 0.55 + 0.06 * CGFloat(level))
+                glowMid = UIColor(red: 0.9, green: 0.30, blue: 0.08, alpha: 0.18)
+            case .prismHall:
+                glowCore = UIColor(red: 0.85, green: 0.80, blue: 1.0, alpha: 0.55 + 0.06 * CGFloat(level))
+                glowMid = UIColor(red: 0.55, green: 0.45, blue: 1.0, alpha: 0.18)
+            }
+            let glow = SKSpriteNode(texture: radialTexture(
+                size: CGSize(width: size.width * 1.1, height: size.height * 0.55),
+                stops: [
+                    (0.0, glowCore),
+                    (0.5, glowMid),
+                    (1.0, UIColor(red: 0.9, green: 0.30, blue: 0.08, alpha: 0.0)),
+                ]))
+            glow.position = CGPoint(x: 0, y: -size.height * 0.32)
+            glow.blendMode = .add
+            glow.zPosition = -9
+            root.addChild(glow)
         }
-        let glow = SKSpriteNode(texture: radialTexture(
-            size: CGSize(width: size.width * 1.1, height: size.height * 0.55),
-            stops: [
-                (0.0, glowCore),
-                (0.5, glowMid),
-                (1.0, UIColor(red: 0.9, green: 0.30, blue: 0.08, alpha: 0.0)),
-            ]))
-        glow.position = CGPoint(x: 0, y: -size.height * 0.32)
-        glow.blendMode = .add
-        glow.zPosition = -9
-        root.addChild(glow)
 
         // 3. Vignette: darkened edges. Radius uses the full diagonal so corners are covered.
         let vignette = SKSpriteNode(texture: radialTexture(
@@ -168,10 +262,14 @@ enum GlassRenderer {
 
     // MARK: - Merge blob
 
-    /// A glowing glass blob: small hot point, saturated theme-colored body
-    /// with a dark outline and a thin rim-light crescent, a tight colored
-    /// glow haze, a specular dot, plus per-theme dressing (sakura petals,
-    /// nebula starfield, prism heat sparks).
+    /// A glowing glass blob. Classic theme: the Batch 1 orb art, scaled so
+    /// the painted disc equals the physics diameter, with NO additive glow
+    /// layers under it (Job Zero — the art carries its own light). Other
+    /// themes: the procedural blob — small hot point, saturated
+    /// theme-colored body with a dark outline and a thin rim-light
+    /// crescent, a tight colored glow haze, a specular dot, plus
+    /// per-theme dressing (sakura petals, nebula starfield, prism heat
+    /// sparks).
     ///
     /// Readability (Job Zero): the old build reused the core texture for
     /// the glow layers, so the white core and the rim crescent were drawn
@@ -185,6 +283,28 @@ enum GlassRenderer {
         let base: UIColor = theme.uiColor(for: tier)
         let d = radius * 2
         let box = CGSize(width: d, height: d)
+
+        // Batch 1 art path (Classic theme only): the orb PNG replaces the
+        // procedural core. Job Zero discipline is preserved by what is NOT
+        // here — no mid/halo additive glow layers under the art, no second
+        // specular dot. The art carries its own swirl, rim light, and
+        // specular; layering the old glow under it would reintroduce the
+        // blowout. Non-Classic themes keep the procedural core (they are
+        // alternate skins; the Batch 1 art IS the Classic look).
+        if theme == .classic, let art = orbArtTexture(for: tier) {
+            let spriteSize = d / orbArtDiscFraction(for: tier)
+            let artSprite = SKSpriteNode(texture: art)
+            artSprite.size = CGSize(width: spriteSize, height: spriteSize)
+            artSprite.zPosition = 2
+            root.addChild(artSprite)
+            if tier == .prism {
+                let sparks = emberEmitter()
+                sparks.particleColor = SKColor(white: 1, alpha: 1)
+                sparks.particleBirthRate = UIAccessibility.isReduceMotionEnabled ? 0 : 6
+                root.addChild(sparks)
+            }
+            return root
+        }
 
         // Core sprite: small white-hot point -> saturated body -> darkened
         // rim, opaque all the way to the edge. The old gradient faded to
@@ -381,11 +501,46 @@ enum GlassRenderer {
         return shimmer
     }
 
-    /// Frosted-glass jar outline, open at the top. `rect` is in the caller's
-    /// coordinate space; the node is positioned so children span the rect.
-    /// `tint` recolors the outline for an equipped shop jar (nil = Classic).
+    /// Batch 1 glass jar (1024x1280, transparent interior), replacing the
+    /// procedural outline. `rect` is in the caller's coordinate space; the
+    /// node is positioned so children span the rect. `tint` recolors the
+    /// jar for an equipped shop jar (nil = Classic).
+    ///
+    /// Anchor math, measured from the PNG: the rim + wall columns span x
+    /// 0.20..0.80 of the image, the rim top sits at y 0.013, and the
+    /// vessel's inner bottom at y 0.815. Scale X so the rim spans the
+    /// physics mouth (jarLeft..jarRight); scale Y so rim-top ->
+    /// inner-bottom spans mouthY -> floorY. The image jar is narrower
+    /// than the game jar, so the sprite renders ~16% wider than the
+    /// source — a wider jar, not a visibly stretched one. The sprite
+    /// sits BEHIND the orbs (z -2): the art's bright wall columns would
+    /// otherwise cover wall-adjacent orbs, the exact readability loss
+    /// Job Zero fixed. The jar reads as the frame around the pile; the
+    /// orbs stay fully readable. The base lands just below the floor
+    /// line, so the bright glass foot never covers the bottom row.
     static func jarNode(rect: CGRect, tint: UIColor? = nil) -> SKNode {
         let root = SKNode()
+        if let jarArt = artTexture(named: "jar-glass") {
+            let jarLeft = rect.minX + 12
+            let jarRight = rect.maxX - 12
+            let floorY = rect.minY + 12
+            let mouthY = rect.maxY - 24
+            let spriteW = (jarRight - jarLeft) / 0.60
+            let spriteH = (mouthY - floorY) / 0.8016
+            let sprite = SKSpriteNode(texture: jarArt)
+            sprite.size = CGSize(width: spriteW, height: spriteH)
+            sprite.position = CGPoint(x: (jarLeft + jarRight) / 2,
+                                      y: mouthY - 0.4867 * spriteH)
+            sprite.zPosition = -2
+            sprite.name = "jarArt"
+            if let tint {
+                sprite.color = tint
+                sprite.colorBlendFactor = 0.35
+            }
+            root.addChild(sprite)
+            return root
+        }
+        // Fallback when the asset is missing: the old procedural outline.
         let path = UIBezierPath()
         let bl = CGPoint(x: rect.minX, y: rect.minY)
         let br = CGPoint(x: rect.maxX, y: rect.minY)
@@ -509,11 +664,16 @@ enum GlassRenderer {
         return e
     }
 
-    /// One-shot merge burst. The caller positions the returned node;
-    /// it removes itself after firing.
-    static func burst(at point: CGPoint, color: SKColor) -> SKEmitterNode {
+    /// One-shot merge burst: the Batch 1 shard starburst over the colored
+    /// particle spray. The caller positions the returned node; it removes
+    /// itself after firing. The shards sprite is a normal-blend sprite,
+    /// NOT additive — its bright white core would blow out on `.add`
+    /// (Job Zero again). `radius` is the newborn orb's radius; the
+    /// starburst spans 1.6x its diameter.
+    static func burst(at point: CGPoint, color: SKColor, radius: CGFloat = 27) -> SKNode {
+        let root = SKNode()
+        root.position = point
         let e = SKEmitterNode()
-        e.position = point
         e.particleTexture = softDotTexture
         e.numParticlesToEmit = UIAccessibility.isReduceMotionEnabled ? 1 : 42
         e.particleBirthRate = 300
@@ -529,11 +689,35 @@ enum GlassRenderer {
         e.particleAlphaSpeed = -1.0
         e.particleBlendMode = .add
         e.yAcceleration = -120
+        root.addChild(e)
+        if let shards = artTexture(named: "burst-shards") {
+            let sprite = SKSpriteNode(texture: shards)
+            let d = radius * 2 * 1.6
+            sprite.size = CGSize(width: d, height: d)
+            sprite.zPosition = 1
+            if UIAccessibility.isReduceMotionEnabled {
+                sprite.run(.sequence([
+                    .fadeOut(withDuration: 0.4),
+                    .removeFromParent(),
+                ]))
+            } else {
+                sprite.setScale(0.7)
+                sprite.run(.sequence([
+                    .group([
+                        .scale(to: 1.1, duration: 0.18),
+                        .fadeAlpha(to: 0.9, duration: 0.18),
+                    ]),
+                    .fadeOut(withDuration: 0.3),
+                    .removeFromParent(),
+                ]))
+            }
+            root.addChild(sprite)
+        }
         // Self-cleanup: all 42 particles are out well before 1.4s.
-        e.run(.sequence([
+        root.run(.sequence([
             SKAction.wait(forDuration: 1.4),
             SKAction.removeFromParent(),
         ]))
-        return e
+        return root
     }
 }

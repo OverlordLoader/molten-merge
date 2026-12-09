@@ -14,6 +14,36 @@ entries are added per change. The VISION.md changelog mirrors these.
 ## [Unreleased]
 
 ### Added
+- Batch 1 art wiring (authorized Dec 8 22:52 by Henry's delegation): the
+  forge backdrop, glass jar, six tier orbs, burst shards, and drop guide
+  are now the shipped art (10 PNGs in `Assets.xcassets`), replacing the
+  procedural renderer for the Classic theme. App icon untouched.
+  - Orb art is scaled per tier so the painted disc equals the physics
+    diameter (the PNG discs grow 134 -> 240px); no additive glow layers
+    under the art and no second specular dot, so the Job Zero readability
+    tuning survives — the art carries its own light. Non-Classic themes
+    (Sakura, Nebula, Molten Gold, Emberflare, Frostbite) stay procedural.
+  - Glass jar anchors rim-to-mouth and inner-bottom-to-floor of the
+    current jar geometry and sits behind the orbs, so the bright wall
+    columns never cover a wall-adjacent orb. Shop jar tints apply as a
+    color blend on the art jar.
+  - Forge backdrop is cover-scaled with the furnace mouth behind the jar
+    floor and a dim overlay (restored Forge pieces brighten it); shop
+    backgrounds tint the same image instead of swapping it.
+  - Merge bursts carry the prismatic shard starburst over the particle
+    spray (normal blend, never additive). Drop guide is the dashed art.
+  - Every art call site falls back to the procedural renderer when its
+    asset is missing.
+  - 10 new native acceptance checks pin the wiring (art loads, Classic
+    orb is a single non-additive sprite, disc matches physics radius per
+    tier, non-Classic stays procedural, jar geometry anchors, backdrop /
+    guide / burst use the art).
+- Known flaw, unchanged from the Batch 1 disclosure: tiers 1-3 are all
+  warm orange-red swirls (mean hues 18/16/11 degrees), distinct mainly
+  by ascending size, not hue. Flagged in the wiring evidence, not
+  silently shipped.
+
+### Added
 - Retention layer, Package C (MATCH 11-17 + earned jar tools):
   - Restore the Forge: six pieces (Furnace Mouth, Anvil, Bellows, Hanging
     Lantern, Crucible, Shard Chandelier) bought with Embers by Forge Rank;
