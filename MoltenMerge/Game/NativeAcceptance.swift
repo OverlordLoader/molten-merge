@@ -1085,12 +1085,12 @@ enum NativeAcceptance {
         // ~4.5-6s the harness's 4s sleep suggests. The staging therefore
         // has to COVER a ~10s capture: the hot screen runs 14 pairs to
         // ~10.3s (chain live to ~11.7s, heat to ~14.3s); the low screen
-        // cycles 4 pairs + a 1.8s gap three times, so a low chain x2-4 is
+        // cycles 3 pairs + a 1.8s gap four times, so a low chain x2-3 is
         // live at any capture time in the window and the 1.8s gaps
         // (longer than the 1.4s window, with margin for fall-time
-        // variance) keep it from ever reaching x5/heat. If this run
-        // still misses, the capture is past ~12s and the staging must
-        // loop until the app is terminated.
+        // variance) keep it from ever reaching x5/heat on staged merges
+        // alone. If this run still misses, the capture is past ~12s and
+        // the staging must loop until the app is terminated.
         if ProcessInfo.processInfo.arguments.contains("--show-chain")
             || ProcessInfo.processInfo.arguments.contains("--show-chain-hot") {
             let hot = ProcessInfo.processInfo.arguments.contains("--show-chain-hot")
@@ -1136,16 +1136,22 @@ enum NativeAcceptance {
                     ? [(.spark, 0.25, 0.7), (.droplet, 0.40, 0.7), (.orb, 0.55, 0.7), (.bloom, 0.70, 0.7), (.star, 0.85, 0.7),
                        (.spark, 0.12, 0.7), (.droplet, 0.25, 0.7), (.orb, 0.40, 0.7), (.bloom, 0.55, 0.7), (.star, 0.70, 0.7),
                        (.spark, 0.85, 0.7), (.droplet, 0.12, 0.7), (.orb, 0.25, 0.7), (.bloom, 0.40, 0.7)]
-                    // Three cycles of four pairs (max x4 — no heat), a
-                    // 1.8s gap after each cycle's 4th pair: the gap is
-                    // longer than the 1.4s chain window, so the chain
-                    // resets and can never reach x5. The 4th pair's Star
-                    // newborn falls at x 0.88, clear of the pile Star
-                    // (x 0.55), so no spontaneous fifth merge extends
-                    // the cycle.
-                    : [(.spark, 0.30, 0.7), (.droplet, 0.55, 0.7), (.orb, 0.80, 0.7), (.bloom, 0.88, 1.8),
-                       (.spark, 0.30, 0.7), (.droplet, 0.55, 0.7), (.orb, 0.80, 0.7), (.bloom, 0.88, 1.8),
-                       (.spark, 0.30, 0.7), (.droplet, 0.55, 0.7), (.orb, 0.80, 0.7), (.bloom, 0.88, 0.7)]
+                    // Three cycles of three pairs (max x3 staged — no
+                    // heat), a 1.8s gap after each cycle's 3rd pair: the
+                    // gap is longer than the 1.4s chain window, so the
+                    // chain resets and can never reach x5 on staged
+                    // merges alone. Run 48264356831's low screen hit x6
+                    // HOT because the 4-pair cycles left one spontaneous
+                    // merge of headroom: a star newborn found the pile
+                    // Star and made a Prism at x5. With 3-pair cycles one
+                    // spontaneous merge only reaches x4 (still low); heat
+                    // needs two in the same cycle. The 3rd pair's Bloom
+                    // newborn may merge with the pile Bloom — that is the
+                    // one allowed spontaneous step, to x4.
+                    : [(.spark, 0.30, 0.7), (.droplet, 0.55, 0.7), (.orb, 0.80, 1.8),
+                       (.spark, 0.30, 0.7), (.droplet, 0.55, 0.7), (.orb, 0.80, 1.8),
+                       (.spark, 0.30, 0.7), (.droplet, 0.55, 0.7), (.orb, 0.80, 1.8),
+                       (.spark, 0.30, 0.7), (.droplet, 0.55, 0.7), (.orb, 0.80, 0.7)]
                 try? await Task.sleep(for: .seconds(hot ? 1.2 : 1.9))
                 for step in pairs {
                     liveScene.debugAddTouchingPair(

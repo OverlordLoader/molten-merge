@@ -588,6 +588,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             let firedLabel = GlassRenderer.popupLabel(text: "FORGE FIRED · ×2", color: .white, fontSize: 40)
             firedLabel.position = CGPoint(x: mid.x, y: mid.y + 44)
             world.addChild(firedLabel)
+            clampPopupX(firedLabel)
             SoundManager.shared.play(.combo)
             Haptics.heavy()
             shake(intensity: 9)
@@ -642,6 +643,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             let label = GlassRenderer.popupLabel(text: "PRISM!", color: .white, fontSize: 46)
             label.position = CGPoint(x: mid.x, y: mid.y + 40)
             world.addChild(label)
+            clampPopupX(label)
             SoundManager.shared.play(.combo)
             Haptics.success()
         }
@@ -659,6 +661,20 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
         popup.position = point
         world.addChild(popup)
+        clampPopupX(popup)
+    }
+
+    /// Keeps a popup label fully on screen: a long label centred on a
+    /// merge near the jar wall runs off the edge (the "CHAIN x12 · HOT"
+    /// popup did exactly that in the first screenshots that caught a
+    /// live chain — cut off at the left edge in one shot, the right in
+    /// the other). Call after the label is in the world, so frame.width
+    /// is the real text width. Only the x moves; the y stays where the
+    /// merge happened.
+    private func clampPopupX(_ label: SKLabelNode) {
+        let half = label.frame.width / 2
+        guard half > 0 else { return }
+        label.position.x = min(max(label.position.x, half + 8), size.width - half - 8)
     }
 
     /// Drives the fired-Forge presentation nodes from the forgeHeat
