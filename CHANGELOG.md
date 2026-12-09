@@ -98,9 +98,13 @@ entries are added per change. The VISION.md changelog mirrors these.
       orbs met, and the Supernova shockwave cascaded it 23 -> 11
       visible — below the sizing correction's ~15 acceptance test.
       Every heap orb already rests on the floor or is nestled on two
-      orbs below (raised 8pt, settling 8pt instead of 64pt), and no
+      orbs below (raised 1pt, settling 1pt instead of 64pt), and no
       two same-tier orbs touch (new check
-      `lookfix_test_pile_has_no_accidental_merges`). The pile holds no
+      `lookfix_test_pile_has_no_accidental_merges`). The first heap
+      used an 8pt raise; the simultaneous 8pt drop jostled the dense
+      pack into ~8 cascade merges (23 -> 13 visible, CI 48301450962),
+      so the raise is 1pt — negligible energy, verified clean at
+      393x759, 390x844, and 402x874. The pile holds no
       Prisms — two r52 Prisms cannot touch on the heap's surface (the
       nestled cap positions there are 110+pt apart) — so the
       --show-fired-forge hook adds the touching pair in mid-air above
