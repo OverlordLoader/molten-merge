@@ -723,16 +723,23 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// Records a Rescue win: the clear time (rounded to tenths) and the
     /// best time when it improves, then ends the run as a win. The run
     /// still settles normally (Embers + XP + quests) via mergeSceneDidEnd.
+    /// The win time is measured from the run start — which is only known
+    /// while this process started the run. After a relaunch the run
+    /// resumes without a start date (it isn't persisted), so no time is
+    /// recorded: a 0 must never overwrite a real best time, and the win
+    /// still counts (the game-over screen just shows no clear time).
     private func rescueWin() {
-        let elapsed = rescueRunStartDate.map { Date().timeIntervalSince($0) } ?? 0
-        let rounded = (elapsed * 10).rounded() / 10
-        lastRescueTime = rounded
-        rescueWinThisRun = true
-        if bestRescueTime == 0 || rounded < bestRescueTime {
-            bestRescueTime = rounded
-            isNewBestRescue = true
-            persistModes()
+        if let start = rescueRunStartDate {
+            let elapsed = Date().timeIntervalSince(start)
+            let rounded = (elapsed * 10).rounded() / 10
+            lastRescueTime = rounded
+            if bestRescueTime == 0 || rounded < bestRescueTime {
+                bestRescueTime = rounded
+                isNewBestRescue = true
+                persistModes()
+            }
         }
+        rescueWinThisRun = true
         scene?.completeRescueWin()
     }
 
