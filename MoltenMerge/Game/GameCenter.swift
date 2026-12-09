@@ -64,18 +64,6 @@ final class GameCenterManager: NSObject, ObservableObject {
         root.present(viewController, animated: true)
     }
 
-    /// Presents the Game Center leaderboard UI. No-op when not signed in.
-    func presentLeaderboard() {
-        guard isAuthenticated,
-              let root = UIApplication.shared.connectedScenes
-                .compactMap({ $0 as? UIWindowScene })
-                .flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController
-        else { return }
-        let viewController = GKGameCenterViewController(state: .leaderboards)
-        viewController.gameCenterDelegate = self
-        root.present(viewController, animated: true)
-    }
-
     /// Reports a best score. No-op (and no error) when not signed in or
     /// offline — the local best is the source of truth either way.
     func reportBestScore(_ score: Int) {
@@ -114,8 +102,9 @@ final class GameCenterManager: NSObject, ObservableObject {
     }
 }
 
-extension GameCenterManager: GKGameCenterControllerDelegate {
-    func gameCenterViewControllerDidFinish(_ gameCenterViewController: GKGameCenterViewController) {
-        gameCenterViewController.dismiss(animated: true)
-    }
-}
+// Package F (review §4G): the generic Game Center leaderboard UI is
+// gone — the in-game friends-only board (loadFriendsEntries, .friendsOnly,
+// weekly, 25 entries) is the only leaderboard. There is no fallback to
+// the global board, and no GKGameCenterViewController is presented
+// anywhere, so the GKGameCenterControllerDelegate conformance is gone
+// with it. Sign-in stays an explicit tap in the Leaderboard screen.

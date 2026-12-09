@@ -100,6 +100,15 @@ struct ForgeUnlock: Identifiable {
 
     func isUnlocked(atRank rank: Int) -> Bool { rank >= requiredRank }
 
+    /// Short display name for the retention strip: the kind suffix
+    /// (" background", " orb skin") is stripped, so "Ember Glow
+    /// background" reads as "Ember Glow" and "Frost Jar" stays "Frost
+    /// Jar". Package F: the strip's NEXT UNLOCK cell is narrow.
+    var shortName: String {
+        name.replacingOccurrences(of: " background", with: "")
+            .replacingOccurrences(of: " orb skin", with: "")
+    }
+
     static let all: [ForgeUnlock] = [
         ForgeUnlock(id: "jar-ember", name: "Ember Jar", kind: .jar, requiredRank: 2,
                     blurb: "A jar lined with banked coals."),
@@ -212,6 +221,22 @@ enum QuestKind: Codable, Equatable {
         default: return false
         }
     }
+
+    /// Short unit for the retention strip ("6/8 merges", "12,450/15,000
+    /// pts"). Package F: the strip shows the first incomplete quest as
+    /// a compact "progress/target unit" value.
+    var shortUnit: String {
+        switch self {
+        case .mergesInRun: return "merges"
+        case .mergesOfTierInRun(let tier, _): return "\(tier.name.lowercased())s"
+        case .prismsInRun: return "prisms"
+        case .supernovasInRun: return "novas"
+        case .scoreInRun: return "pts"
+        case .maxChainInRun: return "chain"
+        case .mergesOfTierTotal(let tier, _): return "\(tier.name.lowercased())s"
+        case .prismsTotal: return "prisms"
+        }
+    }
 }
 
 /// One quest definition. Three are always active; completing one pays out
@@ -225,6 +250,9 @@ struct QuestDefinition: Identifiable, Equatable {
     let xpReward: Int
 
     var target: Int { kind.target }
+
+    /// Short unit for the retention strip ("6/8 merges"). See QuestKind.
+    var shortUnit: String { kind.shortUnit }
 
     static func byID(_ id: String) -> QuestDefinition? {
         all.first { $0.id == id }

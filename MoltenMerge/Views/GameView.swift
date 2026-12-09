@@ -77,12 +77,13 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// The mode this run is playing. Persists across relaunch.
     @Published var mode: GameMode = .classic
     /// Best Rush score ever (0 = no Rush run yet). Separate from the
-    /// Classic best: a 120-second score attack is not an endless run.
+    /// Classic best: a Rush score attack is not an endless run. Rush is
+    /// untimed (Package F — the 120s countdown is removed, review §2 Q1)
+    /// and hidden from the mode picker until Henry defines an untimed
+    /// Rush rule; the mode, its unlock, and its best survive.
     @Published var bestRushScore = 0
     /// Best Rescue clear time in seconds (0 = never cleared). Lower wins.
     @Published var bestRescueTime: TimeInterval = 0
-    /// Rush countdown: seconds left, reported by the scene once per second.
-    @Published var rushTimeRemaining: TimeInterval = GameMode.rushDuration
     /// This Rescue run's clear time, when it was won (nil on a loss).
     @Published var lastRescueTime: TimeInterval?
     /// True when this run set a new Rush best / Rescue best time.
@@ -105,9 +106,32 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// Achievements unlocked, by achievement id.
     @Published var unlockedAchievements: Set<String> = []
     /// Jar tools earned in the current run, and the ones already used.
-    /// At most one of each per run; unused tools are lost on restart.
+    /// One use of each tool per run (Package F delegated decision —
+    /// see JarTool.maxUsesPerToolPerRun); unused tools are lost on
+    /// restart. Enforced in exactly one place (useTool, via
+    /// toolUsesRemaining).
     @Published var earnedTools: Set<JarTool> = []
     @Published var usedTools: Set<JarTool> = []
+    /// Bomb target selection (Package F, review §4D): true while the
+    /// player is picking the orb to remove. The scene is paused and
+    /// taps select instead of dropping. Confirm removes the orb and
+    /// consumes the Bomb; cancel consumes nothing.
+    @Published var isBombTargeting = false
+    /// The orb the player picked for the Bomb (scene coordinates), or
+    /// nil while no orb is picked yet.
+    var bombSelectedPoint: CGPoint?
+    /// EXCEED 4: Quench. Earned by creating a Prism this run; usable
+    /// once, only while the pile is crowded. Run-scoped, cleared by
+    /// restart(), carried in the snapshot so a relaunch does not
+    /// re-grant it.
+    @Published var quenchEarned = false
+    @Published var quenchUsed = false
+    /// True while a Quench is running (physics frozen, one orb being
+    /// dragged). The scene owns the timer; this mirrors it for the UI.
+    @Published var quenchActive = false
+    /// True once the Quench drag has grabbed an orb (the drag gesture
+    /// calls begin once, then moves). Reset on drag end / quench end.
+    var quenchDragInProgress = false
     /// Tools earned across all runs, by tool raw value.
     private var toolsEarnedEver: Set<String> = []
     /// Best chain ever reached, across runs.
@@ -316,21 +340,32 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     }
 
     private func updateSuspension() {
-        scene?.setSuspended(showSettings || showForge || !appActive)
+        // Bomb targeting pauses the scene too (review §4D: pause during
+        // Bomb target selection). The scene stays paused while ANY of
+        // these is true; closing the last one resumes it.
+        scene?.setSuspended(showSettings || showForge || !appActive || isBombTargeting)
     }
 
     func saveRun() {
         guard let scene else { return }
-        let saved = scene.snapshot(continueUsed: continueUsed, isNewBest: isNewBest)
+        var saved = scene.snapshot(continueUsed: continueUsed, isNewBest: isNewBest)
+        // EXCEED 4: the Quench state rides in the snapshot so a relaunch
+        // does not re-grant it (the scene does not own this bookkeeping).
+        saved.quenchEarned = quenchEarned
+        saved.quenchUsed = quenchUsed
         if saved.isValid, let data = try? JSONEncoder().encode(saved) {
             defaults.set(data, forKey: saveKey)
         }
     }
 
     /// Returns the (cached) scene for this view size, creating it on first call.
-    func scene(for size: CGSize) -> MergeScene {
+    /// The safe-area insets come from the SwiftUI host (the scene is
+    /// full-screen); the layout reserves them explicitly (review §4A).
+    func scene(for size: CGSize, safeTop: CGFloat = 0, safeBottom: CGFloat = 0) -> MergeScene {
         if let scene {
-            if sceneSize != size {
+            if sceneSize != size || scene.safeTop != safeTop || scene.safeBottom != safeBottom {
+                scene.safeTop = safeTop
+                scene.safeBottom = safeBottom
                 scene.resizePreservingRun(to: size)
                 sceneSize = size
             }
@@ -339,6 +374,8 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         let scene = MergeScene(size: size)
         scene.scaleMode = .resizeFill
         scene.theme = StoreManager.shared.selectedTheme
+        scene.safeTop = safeTop
+        scene.safeBottom = safeBottom
         self.scene = scene
         self.sceneSize = size
         scene.prepareIfNeeded()
@@ -353,12 +390,15 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             // EXCEED 1: a relaunched run keeps its fired state (the scene
             // restores its own flag from the same snapshot).
             forgeFiredThisRun = saved.forgeFired
+            // EXCEED 4: a relaunched run keeps its Quench state — an
+            // earned Quench stays earned, a used one stays used.
+            quenchEarned = saved.quenchEarned
+            quenchUsed = saved.quenchUsed
             pendingSnapshot = nil
         } else if mode == .rescue {
             // A fresh Rescue launch (no run to restore) starts packed.
             scene.dealRescuePile()
         }
-        scene.setRushDuration(mode == .rush ? GameMode.rushDuration : nil)
         scene.gameDelegate = self
         updateSuspension()
         return scene
@@ -802,25 +842,131 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         }
     }
 
+    /// Uses left for one tool this run. THE single enforcement point
+    /// for the tool budget (Package F delegated decision: one use of
+    /// each tool per run — JarTool.maxUsesPerToolPerRun). Nothing else
+    /// in the app counts tool uses.
+    func toolUsesRemaining(_ tool: JarTool) -> Int {
+        JarTool.maxUsesPerToolPerRun - (usedTools.contains(tool) ? 1 : 0)
+    }
+
     /// Uses an earned, unused tool. Returns false when nothing is
     /// available, the run is over, or a sheet is open. Tools work the same
-    /// in every mode — earned only by play in that run, max one of each,
-    /// never bought, never touching the score multiplier — and a Bomb that
-    /// clears the last Rescue orb can win the run (a merge is not the only
-    /// way the pile shrinks).
+    /// in every mode — earned only by play in that run, one use of each
+    /// per run, never bought, never touching the score multiplier — and
+    /// a Bomb that clears the last Rescue orb can win the run (a merge
+    /// is not the only way the pile shrinks). Bomb does NOT remove
+    /// anything here: it enters target selection (review §4D) — the
+    /// removal happens on confirm, and cancel consumes nothing.
     @discardableResult
     func useTool(_ tool: JarTool) -> Bool {
-        guard earnedTools.contains(tool), !usedTools.contains(tool),
+        guard earnedTools.contains(tool), toolUsesRemaining(tool) > 0,
               !isGameOver, !showSettings, !showForge, appActive,
               let scene else { return false }
         switch tool {
-        case .shuffle: scene.shuffleJar()
-        case .swap: scene.swapNextTier()
-        case .bomb: scene.bombLargestOrb()
+        case .shuffle:
+            scene.shuffleJar()
+            usedTools.insert(tool)
+        case .swap:
+            scene.swapNextTier()
+            usedTools.insert(tool)
+        case .bomb:
+            // Enter target selection; the budget is consumed on confirm,
+            // not on entry — a cancelled Bomb costs nothing.
+            isBombTargeting = true
+            bombSelectedPoint = nil
+            updateSuspension()
+            return true
         }
-        usedTools.insert(tool)
         checkRescueWin()
         return true
+    }
+
+    /// Picks the Bomb target at a SwiftUI view point (origin top-left).
+    /// Returns true when an orb was picked (the ring shows it).
+    func selectBombTarget(at point: CGPoint, in size: CGSize) -> Bool {
+        guard isBombTargeting, let scene else { return false }
+        // Convert the SwiftUI point to scene coordinates (y flipped).
+        let scenePoint = CGPoint(x: point.x, y: size.height - point.y)
+        guard let blob = scene.bombTarget(at: scenePoint) else { return false }
+        bombSelectedPoint = blob.position
+        return true
+    }
+
+    /// Confirms the Bomb: removes the picked orb (one atomic removal,
+    /// no score, no blast damage) and consumes the Bomb budget.
+    func confirmBomb() -> Bool {
+        guard isBombTargeting, let scene, let point = bombSelectedPoint else { return false }
+        // Re-resolve the orb at the picked point (the scene paused, so
+        // it has not moved since selection).
+        guard let blob = scene.bombTarget(at: point) else { return false }
+        scene.applyBomb(to: blob)
+        usedTools.insert(.bomb)
+        isBombTargeting = false
+        bombSelectedPoint = nil
+        updateSuspension()
+        checkRescueWin()
+        return true
+    }
+
+    /// Cancels Bomb target selection: nothing is removed, nothing is
+    /// consumed, the scene resumes.
+    func cancelBomb() {
+        guard isBombTargeting else { return }
+        scene?.clearBombTarget()
+        isBombTargeting = false
+        bombSelectedPoint = nil
+        updateSuspension()
+    }
+
+    /// Whether the Quench is available right now: earned by a Prism
+    /// this run, not used yet, pile crowded, run live. (EXCEED 4.)
+    var quenchAvailable: Bool {
+        quenchEarned && !quenchUsed && !isGameOver
+            && !showSettings && !showForge && appActive
+            && (scene?.isCrowded ?? false) && !quenchActive
+    }
+
+    /// Starts a Quench (EXCEED 4): freezes physics for 3s while the
+    /// player drags one orb. Returns false when unavailable.
+    func useQuench() -> Bool {
+        guard quenchAvailable, let scene else { return false }
+        scene.startQuench()
+        quenchActive = true
+        return true
+    }
+
+    /// The Quench ended (drag done or 3s expired): the use is spent,
+    /// physics has resumed. Called by the scene delegate.
+    func mergeSceneQuenchDidEnd(_ scene: MergeScene) {
+        quenchActive = false
+        quenchDragInProgress = false
+        quenchUsed = true
+        saveRun()
+    }
+
+    /// Begins the Quench drag at a SwiftUI view point. Returns true
+    /// when an orb was grabbed.
+    func beginQuenchDrag(at point: CGPoint, in size: CGSize) -> Bool {
+        guard quenchActive, let scene else { return false }
+        let scenePoint = CGPoint(x: point.x, y: size.height - point.y)
+        let grabbed = scene.beginQuenchDrag(at: scenePoint)
+        quenchDragInProgress = grabbed
+        return grabbed
+    }
+
+    /// Moves the dragged Quench orb to a SwiftUI view point.
+    func moveQuenchDrag(to point: CGPoint, in size: CGSize) {
+        guard quenchActive, quenchDragInProgress, let scene else { return }
+        let scenePoint = CGPoint(x: point.x, y: size.height - point.y)
+        scene.moveQuenchDrag(to: scenePoint)
+    }
+
+    /// Ends the Quench drag (the one move is spent).
+    func endQuenchDrag() {
+        guard quenchActive, let scene else { return }
+        quenchDragInProgress = false
+        scene.endQuenchDrag()
     }
 
     /// Rescue win check: the pile is at or under the win line. Runs after
@@ -860,15 +1006,16 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     /// Shareable run result. A daily run shares the daily card (score,
     /// streak, best) instead; neither card ever includes the daily seed.
-    /// Rush shares its 120-second score and best; Rescue shares its clear
-    /// time and best (or the score when the jar overflowed instead).
+    /// Rush shares its score and best (Package F: Rush is untimed — no
+    /// "120 seconds" anywhere); Rescue shares its clear time and best
+    /// (or the score when the jar overflowed instead).
     var runShareText: String {
         if isDailyRun {
             return "Molten Merge Daily \(DailyChallenge.todayKey()): \(score) pts · \(dailyStreak)-day streak · Best \(best) · Forge Rank \(forgeRank) \(ForgeRank.title(for: forgeRank))"
         }
         switch mode {
         case .rush:
-            return "Molten Merge Rush — I scored \(score) in 120 seconds (Best Rush \(bestRushScore)) · Forge Rank \(forgeRank) \(ForgeRank.title(for: forgeRank)) · Can you beat it?"
+            return "Molten Merge Rush — I scored \(score) (Best Rush \(bestRushScore)) · Forge Rank \(forgeRank) \(ForgeRank.title(for: forgeRank)) · Can you beat it?"
         case .rescue where rescueWinThisRun:
             return "Molten Merge Rescue — I cleared the jar in \(formatRescueTime(lastRescueTime ?? 0)) (Best \(formatRescueTime(bestRescueTime))) · Forge Rank \(forgeRank) \(ForgeRank.title(for: forgeRank)) · Can you beat it?"
         case .rescue:
@@ -896,6 +1043,35 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         case .mergesOfTierTotal(let tier, _): return lifetimeQuestStats.mergesByTier[tier.rawValue] ?? 0
         case .prismsTotal: return lifetimeQuestStats.prisms
         }
+    }
+
+    /// First active quest that is not yet complete (Package F, defect
+    /// e). The retention strip shows this one — never a completed quest
+    /// at 13/5 (over target). Nil when every active quest is complete.
+    var firstIncompleteQuest: QuestInstance? {
+        activeQuests.first { instance in
+            guard let def = instance.definition else { return false }
+            return progress(for: def) < def.target
+        }
+    }
+
+    /// Today's Daily status for the retention strip: "1/1 done" once
+    /// today's Daily has a result, "0/1 today" before that. A streak
+    /// is recognition only — a missed day never removes anything.
+    var dailyStatusText: String {
+        dailyResults[DailyChallenge.todayKey()] != nil ? "1/1 done" : "0/1 today"
+    }
+
+    /// Progress toward one unlock, as a whole percent, in the rank
+    /// interval that leads to it (review §4F: earned XP within the
+    /// relevant unlock interval divided by its XP span). The interval
+    /// for an unlock at rank R is [totalXP(R-1), totalXP(R)].
+    func unlockProgressPercent(for unlock: ForgeUnlock) -> Int {
+        let lo = ForgeRank.totalXP(for: unlock.requiredRank - 1)
+        let hi = ForgeRank.totalXP(for: unlock.requiredRank)
+        guard hi > lo else { return 100 }
+        let pct = Double(forgeXP - lo) / Double(hi - lo) * 100
+        return max(0, min(100, Int(pct)))
     }
 
     /// Pays out everything a finished run earned: run-score Embers/XP and
@@ -1006,11 +1182,19 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         newAchievementsThisRun = []
         earnedTools = []
         usedTools = []
+        // Package F: Bomb targeting and Quench are run-scoped too — a
+        // fresh run starts with neither active, and the Quench un-earned.
+        isBombTargeting = false
+        bombSelectedPoint = nil
+        scene?.clearBombTarget()
+        quenchEarned = false
+        quenchUsed = false
+        quenchActive = false
+        quenchDragInProgress = false
         rankUpThisRun = nil
         rankAtRunStart = forgeRank
-        // Package D: a fresh run resets the mode clock and win state. The
-        // selected mode itself survives restart (and relaunch).
-        rushTimeRemaining = GameMode.rushDuration
+        // Package D: a fresh run resets the mode win state. The selected
+        // mode itself survives restart (and relaunch).
         lastRescueTime = nil
         isNewBestRush = false
         isNewBestRescue = false
@@ -1028,10 +1212,10 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         Haptics.selection()
         // A daily run re-deals the same seeded sequence after a restart.
         scene?.setDailySeed(isDailyRun ? dailySeed : nil)
-        // Package D: the mode configures the scene before reset — a Rush
-        // run gets a full 120s clock, a Rescue run gets a fresh deal after
-        // reset (reset clears the pile; the deal is the run).
-        scene?.setRushDuration(mode == .rush ? GameMode.rushDuration : nil)
+        // Package D: the mode configures the scene before reset — a
+        // Rescue run gets a fresh deal after reset (reset clears the
+        // pile; the deal is the run). Rush is untimed (Package F), so
+        // there is no clock to set.
         scene?.reset()
         if mode == .rescue { scene?.dealRescuePile() }
         updateSuspension()
@@ -1082,7 +1266,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     func mergeScene(_ scene: MergeScene, didChangeScore score: Int) {
         if self.score != score { self.score = score }
-        // The Classic best is Classic-only: a Rush score (120s) or a
+        // The Classic best is Classic-only: a Rush score or a
         // Rescue score (a clearing run) must never overwrite it, and the
         // Game Center board reports Classic best. (Daily runs are Classic
         // runs, so they still count.) Rush keeps its own best, recorded
@@ -1123,11 +1307,6 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         }
     }
 
-    /// Rush countdown, once per second from the scene. The HUD reads this.
-    func mergeScene(_ scene: MergeScene, didChangeRushTimeRemaining remaining: TimeInterval) {
-        if rushTimeRemaining != remaining { rushTimeRemaining = remaining }
-    }
-
     /// One merge happened: counts it for quests, pays Forge Rank XP, and
     /// discovers the created tier (or the Supernova) in the Codex. Also
     /// banks weekly totals, earns jar tools, and checks achievements.
@@ -1144,6 +1323,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             if tier == .prism {
                 runPrisms += 1
                 weeklyTotals.prisms += 1
+                // EXCEED 4: creating a Prism earns the Quench for this
+                // run (usable once, only while the pile is crowded).
+                quenchEarned = true
             }
             grant(embers: 0, xp: Retention.xpForMerge(creating: tier))
             if let entry = CodexEntry(tier: tier) { discover(entry) }
@@ -1236,7 +1418,7 @@ struct GameView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .top) {
-                SpriteView(scene: viewModel.scene(for: geo.size))
+                SpriteView(scene: viewModel.scene(for: geo.size, safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom))
                     .modifier(ShakeEffect(animatableData: shakePhase))
                     .onChange(of: viewModel.shakeNonce) { _, _ in
                         guard !reduceMotion else { return }
@@ -1248,15 +1430,36 @@ struct GameView: View {
                         }
                     }
                     .onTapGesture { location in
-                        viewModel.drop(at: location, in: geo.size)
+                        // Bomb targeting: a tap picks the orb to remove,
+                        // it never drops. A tap during a Quench does
+                        // nothing (the drag moves the orb). Otherwise drop.
+                        if viewModel.isBombTargeting {
+                            _ = viewModel.selectBombTarget(at: location, in: geo.size)
+                        } else if !viewModel.quenchActive {
+                            viewModel.drop(at: location, in: geo.size)
+                        }
                     }
                     .gesture(
                         DragGesture(minimumDistance: 12)
                             .onChanged { value in
-                                viewModel.aim(at: value.location, in: geo.size)
+                                // Quench drag: move the one grabbed orb.
+                                // Bomb targeting: drags do not aim (taps
+                                // select). Otherwise aim.
+                                if viewModel.quenchActive {
+                                    if !viewModel.quenchDragInProgress {
+                                        _ = viewModel.beginQuenchDrag(at: value.startLocation, in: geo.size)
+                                    }
+                                    viewModel.moveQuenchDrag(to: value.location, in: geo.size)
+                                } else if !viewModel.isBombTargeting {
+                                    viewModel.aim(at: value.location, in: geo.size)
+                                }
                             }
                             .onEnded { value in
-                                viewModel.drop(at: value.location, in: geo.size)
+                                if viewModel.quenchActive {
+                                    viewModel.endQuenchDrag()
+                                } else if !viewModel.isBombTargeting {
+                                    viewModel.drop(at: value.location, in: geo.size)
+                                }
                             }
                     )
                     .accessibilityElement(children: .ignore)
@@ -1282,64 +1485,136 @@ struct GameView: View {
                 // (status mid-screen, hook strip at the bottom).
                 HUDView(viewModel: viewModel)
                     .fixedSize(horizontal: false, vertical: true)
-                // EXCEED 2: the Cascade Composer's rising flame, beside
-                // the jar. One flame per chain level (capped at 6 shown),
-                // stacked hottest-on-top and reddening from x5 — the chain
-                // you are holding, at a glance, without leaving the jar.
-                // Overlay only: it never takes taps.
-                if viewModel.combo >= 1 && !viewModel.isGameOver {
-                    VStack {
-                        Spacer()
-                        HStack {
-                            Spacer()
-                            VStack(spacing: 0) {
-                                ForEach((0..<min(viewModel.combo, 6)).reversed(), id: \.self) { level in
-                                    Image(systemName: "flame.fill")
-                                        .font(.system(size: 12 + CGFloat(level) * 3.5, weight: .black))
-                                        .foregroundColor(level >= 4 ? Palette.danger.swiftUIColor : Palette.best.swiftUIColor)
-                                }
-                                Text("×\(viewModel.combo)")
-                                    .font(.caption2.weight(.black))
-                                    .foregroundColor(.white.opacity(0.9))
-                            }
-                            .padding(.trailing, 2)
-                        }
-                        Spacer()
-                    }
-                    .allowsHitTesting(false)
-                    .animation(.easeInOut(duration: 0.15), value: viewModel.combo)
-                }
+                // EXCEED 2's rising flame column is REMOVED (Package F,
+                // defect f — it was clipped at the right screen edge).
+                // The chain lives in the headspace badge (scene, left of
+                // the claw) and the status line; the flame column's job
+                // is done by those two, without covering the pile.
                 VStack {
                     Spacer()
-                    // Earned jar tools: wide rounded-rect buttons below
-                    // the jar (look fix, review §1A), thumb-reachable,
-                    // never covering physics. They appear only once
-                    // earned, and only during a run.
-                    if !viewModel.earnedTools.isEmpty && !viewModel.isGameOver {
-                        HStack(spacing: 12) {
+                    // Bomb target selection bar (review §4D): appears
+                    // only while picking. REMOVE is disabled until an
+                    // orb is picked; CANCEL costs nothing.
+                    if viewModel.isBombTargeting {
+                        HStack(spacing: 10) {
+                            Text(viewModel.bombSelectedPoint == nil
+                                 ? "BOMB — tap an orb to remove it"
+                                 : "BOMB — orb picked. Remove it?")
+                                .font(.caption.weight(.bold))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            Spacer()
+                            Button("REMOVE") {
+                                SoundManager.shared.play(.click)
+                                _ = viewModel.confirmBomb()
+                            }
+                            .font(.caption.weight(.black))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Color(red: 0.85, green: 0.3, blue: 0.2))
+                            .clipShape(Capsule())
+                            .disabled(viewModel.bombSelectedPoint == nil)
+                            .opacity(viewModel.bombSelectedPoint == nil ? 0.5 : 1)
+                            .accessibilityLabel("Remove picked orb")
+                            Button("CANCEL") {
+                                SoundManager.shared.play(.click)
+                                viewModel.cancelBomb()
+                            }
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(.white.opacity(0.9))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(.white.opacity(0.15))
+                            .clipShape(Capsule())
+                            .accessibilityLabel("Cancel Bomb")
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 8)
+                    }
+                    // Quench button (EXCEED 4): appears only while the
+                    // Quench is available (Prism earned, pile crowded).
+                    // One button, one use — it starts the 3s freeze.
+                    if viewModel.quenchAvailable {
+                        Button {
+                            SoundManager.shared.play(.click)
+                            Haptics.medium()
+                            _ = viewModel.useQuench()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "snowflake")
+                                Text("QUENCH — freeze & drag one orb")
+                            }
+                            .font(.subheadline.weight(.bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 16)
+                            .frame(height: 44)
+                            .background(Color(red: 0.25, green: 0.5, blue: 0.75).opacity(0.9))
+                            .clipShape(Capsule())
+                        }
+                        .padding(.bottom, 8)
+                        .accessibilityLabel("Quench: freeze the jar for 3 seconds and drag one orb")
+                    }
+                    // Quench active hint: the freeze is running.
+                    if viewModel.quenchActive {
+                        Text("QUENCH — drag one orb to safety")
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Color(red: 0.25, green: 0.5, blue: 0.75).opacity(0.9))
+                            .clipShape(Capsule())
+                            .padding(.bottom, 8)
+                            .allowsHitTesting(false)
+                    }
+                    // Jar tools (review §4A): all three, always visible
+                    // during a run — never covering physics, below the
+                    // jar. Each 120x44 at the 390 reference (proportional
+                    // here: (width - 30) / 3). A locked tool is dimmed
+                    // with a lock; tapping it explains its earning rule
+                    // in the notification slot (review §4D). A ready
+                    // tool is highlighted; a used one shows a checkmark.
+                    // Per-tool state, never a shared "1 USE LEFT" badge
+                    // (Package F delegated decision: one use of EACH
+                    // tool per run — the mock's shared badge was drawn
+                    // under the overridden one-total reading).
+                    if !viewModel.isGameOver {
+                        let toolWidth = (geo.size.width - 30) / 3
+                        HStack(spacing: 5) {
                             ForEach(JarTool.allCases) { tool in
-                                if viewModel.earnedTools.contains(tool) {
-                                    let used = viewModel.usedTools.contains(tool)
-                                    Button {
-                                        SoundManager.shared.play(.click)
-                                        Haptics.selection()
+                                let earned = viewModel.earnedTools.contains(tool)
+                                let used = viewModel.usedTools.contains(tool)
+                                let ready = earned && !used
+                                let stateText = used ? "Used." : (earned ? "Ready." : "Locked. " + tool.earningRule)
+                                Button {
+                                    SoundManager.shared.play(.click)
+                                    Haptics.selection()
+                                    if !earned {
+                                        viewModel.showNotification(tool.earningRule, priority: 1)
+                                    } else if ready {
                                         _ = viewModel.useTool(tool)
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Image(systemName: used ? "checkmark.circle.fill" : tool.systemImage)
+                                    }
+                                } label: {
+                                    VStack(spacing: 1) {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: used ? "checkmark.circle.fill" : (earned ? tool.systemImage : "lock.fill"))
                                             Text(tool.name)
                                         }
                                         .font(.subheadline.weight(.bold))
-                                        .foregroundColor(.white.opacity(used ? 0.45 : 0.95))
-                                        .frame(minWidth: 100, minHeight: 54)
-                                        .background(.white.opacity(0.12))
-                                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                                        .overlay(RoundedRectangle(cornerRadius: 12)
-                                            .stroke(Color(red: 0.9, green: 0.65, blue: 0.25).opacity(0.5), lineWidth: 1))
+                                        Text(used ? "USED" : (earned ? "READY" : "LOCKED"))
+                                            .font(.caption2.weight(.bold))
+                                            .foregroundColor(.white.opacity(0.6))
                                     }
-                                    .disabled(used)
-                                    .accessibilityLabel("\(tool.name) tool: \(tool.detail)")
+                                    .foregroundColor(.white.opacity(earned ? 0.95 : 0.45))
+                                    .frame(width: toolWidth, height: 44)
+                                    .background(ready ? Color(red: 0.9, green: 0.65, blue: 0.25).opacity(0.25) : .white.opacity(0.12))
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                    .overlay(RoundedRectangle(cornerRadius: 12)
+                                        .stroke(Color(red: 0.9, green: 0.65, blue: 0.25).opacity(ready ? 0.9 : 0.5), lineWidth: 1))
                                 }
+                                .disabled(used)
+                                .accessibilityLabel(tool.name + " tool: " + tool.detail + " " + stateText)
                             }
                         }
                         .padding(.bottom, 8)
@@ -1348,10 +1623,15 @@ struct GameView: View {
                     // actual six tiers up to Prism, Batch 1 art, each
                     // orb sized by its real radius (Prism anchors the
                     // strip). Display-only; the dropper holds the orb.
+                    // Bottom padding is the real safe area + 8 (defect
+                    // b: the strip was clipped at the bottom edge).
                     HStack(spacing: 4) {
+                        Text("TIERS")
+                            .font(.caption2.weight(.black))
+                            .foregroundColor(.white.opacity(0.55))
                         ForEach(BlobTier.allCases) { tier in
                             BlobPreviewView(tier: tier, theme: store.selectedTheme,
-                                            size: 26, proportionalAnchor: .prism).equatable()
+                                            size: 20, proportionalAnchor: .prism).equatable()
                             if tier != .prism {
                                 Image(systemName: "chevron.right")
                                     .font(.caption2.weight(.bold))
@@ -1360,14 +1640,14 @@ struct GameView: View {
                         }
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 2)
                     .background(Color.black.opacity(0.35))
                     .clipShape(Capsule())
-                    .padding(.bottom, 20)
+                    .padding(.bottom, geo.safeAreaInsets.bottom + 8)
                 }
             }
             .onAppear {
-                let scene = viewModel.scene(for: geo.size)
+                let scene = viewModel.scene(for: geo.size, safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom)
                 scene.reduceMotion = reduceMotion
                 viewModel.reduceMotion = reduceMotion
                 let saved = scene.snapshot(continueUsed: viewModel.continueUsed, isNewBest: viewModel.isNewBest)
@@ -1375,7 +1655,7 @@ struct GameView: View {
                 viewModel.nextTier = saved.next
             }
             .onChange(of: reduceMotion) { _, value in
-                viewModel.scene(for: geo.size).reduceMotion = value
+                viewModel.scene(for: geo.size, safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom).reduceMotion = value
                 viewModel.reduceMotion = value
             }
         }
@@ -1429,14 +1709,20 @@ struct GameView: View {
 
 // MARK: - HUD
 
-/// Compact top band (look fix, review §1A): ~96pt tall, ~40% narrower
-/// than the old HUD. Row 1 is score / one status line / NEXT preview /
-/// Forge + Settings. Row 2 is a fixed-height (36pt) slot holding EITHER
-/// the hook strip (active quest + progress, Forge Rank + XP, streak,
-/// next unlock) OR the single event-notification pill — never both, so
-/// the row never changes height and no banner ever overlaps the play
-/// area. The DROP preview is gone: the dropper claw above the jar
-/// shows the current orb.
+/// Compact top band (Package F, review §4A): 86pt below the safe area.
+/// Row 1 is the score strip (42pt): SCORE / BEST / NEXT / Forge /
+/// Settings, all in one line — the review's "Score, best, next, Forge
+/// and settings" (x=10–380, y=47–89). Row 2 is the persistent
+/// retention strip (36pt): five equal cells — RANK, QUEST, DAILY,
+/// STREAK, NEXT UNLOCK — live model values, never decorative text
+/// (review §2 Q1). The strip replaces the old hook strip (defect a:
+/// "RANK 8 PRISM MAST…" truncated — five equal cells with scaled text
+/// cannot truncate; defect h, the mock's "DAILY 1/1 done" crowding
+/// the STREAK column, is fixed by the equal widths + gutters). The
+/// DROP preview is gone: the dropper claw inside the jar shows the
+/// current orb. Row 2 holds EITHER the strip OR the single event-
+/// notification pill — never both, so the row never changes height
+/// and no banner ever overlaps the play area.
 private struct HUDView: View {
     @ObservedObject var viewModel: GameViewModel
     @EnvironmentObject var store: StoreManager
@@ -1448,7 +1734,7 @@ private struct HUDView: View {
                         .font(.caption2.weight(.semibold))
                         .foregroundColor(Palette.score.swiftUIColor)
                     Text("\(viewModel.score)")
-                        .font(.system(.title2, design: .rounded, weight: .bold))
+                        .font(.system(.title3, design: .rounded, weight: .bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                         .foregroundColor(.white)
@@ -1462,15 +1748,17 @@ private struct HUDView: View {
                             .foregroundColor(Palette.best.swiftUIColor)
                     }
                 }
-                // One status line, highest priority wins: the chain you
-                // are holding, the fired Forge, the mode clock, then the
-                // next target. Never a stack of chips.
-                // NO vertical Spacer here: a Spacer inside the HUD makes
-                // the whole HUD flexible, and the ZStack's full-height
-                // proposal then stretches it to fill the screen — the
-                // status line landed mid-screen and the hook strip at the
-                // bottom (CI 48290179491). The line is a fixed child of
-                // the row, optically centered on the score value.
+                // One status line, highest priority wins: the fired
+                // Forge, the mode, then the next target. Never a stack
+                // of chips. The chain is NOT here — it lives in the
+                // headspace badge (scene, left of the claw, review §4A)
+                // and the ignition pill. NO vertical Spacer here: a
+                // Spacer inside the HUD makes the whole HUD flexible,
+                // and the ZStack's full-height proposal then stretches
+                // it to fill the screen — the status line landed
+                // mid-screen and the strip at the bottom (CI
+                // 48290179491). The line is a fixed child of the row,
+                // optically centered on the score value.
                 statusLine
                     .padding(.top, 16)
                 Spacer()
@@ -1479,7 +1767,7 @@ private struct HUDView: View {
                         .font(.caption2.weight(.semibold))
                         .foregroundColor(.white.opacity(0.55))
                     BlobPreviewView(tier: viewModel.nextTier,
-                                    theme: store.selectedTheme, size: 34,
+                                    theme: store.selectedTheme, size: 30,
                                     proportionalAnchor: .bloom).equatable()
                 }
                 Button {
@@ -1511,9 +1799,10 @@ private struct HUDView: View {
                 .accessibilityLabel("Settings")
                 .padding(.top, 2)
             }
+            .frame(height: 42)
             // Row 2: the separate layout zone. Notification pill wins
-            // while an event is live; the hook strip owns the slot the
-            // rest of the time.
+            // while an event is live; the retention strip owns the slot
+            // the rest of the time.
             if let note = viewModel.activeNotification {
                 Text(note)
                     .font(.caption.weight(.black))
@@ -1528,7 +1817,7 @@ private struct HUDView: View {
                     .frame(height: 36)
                     .transition(.scale.combined(with: .opacity))
             } else {
-                HookStripView(viewModel: viewModel)
+                RetentionStripView(viewModel: viewModel)
                     .frame(height: 36)
             }
         }
@@ -1539,35 +1828,13 @@ private struct HUDView: View {
 
     @ViewBuilder
     private var statusLine: some View {
-        if viewModel.chainHot && viewModel.combo >= 2 {
-            HStack(spacing: 4) {
-                Image(systemName: "flame.fill")
-                Text("CHAIN ×\(viewModel.combo) · HOT")
-            }
-            .font(.caption.weight(.black))
-            .foregroundColor(Palette.danger.swiftUIColor)
-        } else if viewModel.combo >= 2 {
-            HStack(spacing: 4) {
-                Image(systemName: "flame.fill")
-                Text("CHAIN ×\(viewModel.combo)")
-            }
-            .font(.caption.weight(.black))
-            .foregroundColor(Palette.best.swiftUIColor)
-        } else if viewModel.forgeFiredThisRun {
+        if viewModel.forgeFiredThisRun {
             HStack(spacing: 4) {
                 Image(systemName: "flame.fill")
                 Text("FORGE FIRED · ×2")
             }
             .font(.caption.weight(.black))
             .foregroundColor(Palette.best.swiftUIColor)
-        } else if viewModel.mode == .rush {
-            let remaining = viewModel.rushTimeRemaining
-            HStack(spacing: 4) {
-                Image(systemName: "timer")
-                Text("\(Int(remaining) / 60):\(String(format: "%02d", Int(remaining) % 60))")
-            }
-            .font(.title3.weight(.black))
-            .foregroundColor(remaining <= 30 ? Palette.danger.swiftUIColor : .white)
         } else if viewModel.mode == .rescue {
             Text("RESCUE · CLEAR THE JAR")
                 .font(.caption2.weight(.black))
@@ -1585,61 +1852,59 @@ private struct HUDView: View {
     }
 }
 
-/// The live hook strip: the first active quest with its progress bar,
-/// the Forge Rank with XP progress, the daily streak, and the next
-/// unlock. Compact, on the gameplay screen, never a sheet — the
-/// standing continuous-play rule. Shows only while no event
-/// notification owns the slot.
-private struct HookStripView: View {
+/// The persistent retention strip (review §4A): five equal cells —
+/// RANK, QUEST, DAILY, STREAK, NEXT UNLOCK — all live model values.
+/// Equal widths + gutters, so no cell can crowd or truncate its
+/// neighbour (defects a and h). Values are 12pt or larger where they
+/// fit, scaled down only when a long name (e.g. "Prism Master") needs
+/// it. Shows only while no event notification owns the slot.
+/// The QUEST cell shows the first INCOMPLETE quest (defect e: the old
+/// strip showed a completed quest at 13/5 — over target); when every
+/// quest is complete it shows "All done". Progress never exceeds its
+/// target in this cell.
+private struct RetentionStripView: View {
     @ObservedObject var viewModel: GameViewModel
     var body: some View {
-        HStack(spacing: 10) {
-            if let instance = viewModel.activeQuests.first,
-               let def = instance.definition {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(def.title) \(viewModel.progress(for: def))/\(def.target)")
-                        .font(.caption2.weight(.bold))
-                        .foregroundColor(.white.opacity(0.9))
-                        .lineLimit(1)
-                    ProgressView(value: Double(min(viewModel.progress(for: def), def.target)),
-                                 total: Double(def.target))
-                        .progressViewStyle(.linear)
-                        .tint(Palette.best.swiftUIColor)
-                        .frame(height: 3)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: 6) {
+            // RANK — the Forge Rank title (the rank number is in the
+            // Forge sheet; the strip shows the name, as the mock does).
+            stripCell(label: "RANK", value: ForgeRank.title(for: viewModel.forgeRank))
+            // QUEST — first incomplete quest, or "All done".
+            if let instance = viewModel.firstIncompleteQuest, let def = instance.definition {
+                stripCell(label: "QUEST",
+                          value: "\(min(viewModel.progress(for: def), def.target))/\(def.target) \(def.shortUnit)")
+            } else {
+                stripCell(label: "QUEST", value: "All done")
             }
-            VStack(alignment: .leading, spacing: 2) {
-                let progress = viewModel.forgeRankProgress
-                Text("RANK \(progress.rank) \(ForgeRank.title(for: progress.rank).uppercased())")
-                    .font(.caption2.weight(.black))
-                    .foregroundColor(Palette.best.swiftUIColor)
-                    .lineLimit(1)
-                Text("\(progress.intoRank)/\(progress.needed) XP")
-                    .font(.caption2)
-                    .foregroundColor(.white.opacity(0.55))
-                    .lineLimit(1)
-            }
-            VStack(alignment: .trailing, spacing: 2) {
-                HStack(spacing: 3) {
-                    Image(systemName: "flame.fill")
-                    Text("\(viewModel.dailyStreak)")
-                }
-                .font(.caption2.weight(.bold))
-                .foregroundColor(.white.opacity(0.9))
-                if let unlock = ForgeUnlock.all.first(where: { !$0.isUnlocked(atRank: viewModel.forgeRank) }) {
-                    Text("NEXT: \(unlock.name.uppercased())")
-                        .font(.caption2)
-                        .foregroundColor(.white.opacity(0.55))
-                        .lineLimit(1)
-                } else {
-                    Text("ALL UNLOCKED")
-                        .font(.caption2)
-                        .foregroundColor(.white.opacity(0.55))
-                        .lineLimit(1)
-                }
+            // DAILY — today's result (1/1 done when played, 0/1 today).
+            stripCell(label: "DAILY", value: viewModel.dailyStatusText)
+            // STREAK — consecutive days, recognition only.
+            stripCell(label: "STREAK", value: "\(viewModel.dailyStreak) days")
+            // NEXT UNLOCK — name + progress in its rank interval.
+            if let unlock = ForgeUnlock.all.first(where: { !$0.isUnlocked(atRank: viewModel.forgeRank) }) {
+                stripCell(label: "NEXT UNLOCK",
+                          value: "\(unlock.shortName) \(viewModel.unlockProgressPercent(for: unlock))%")
+            } else {
+                stripCell(label: "NEXT UNLOCK", value: "All unlocked")
             }
         }
+    }
+
+    /// One strip cell: label above value, equal width, scaled text.
+    @ViewBuilder
+    private func stripCell(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundColor(.white.opacity(0.55))
+                .lineLimit(1)
+            Text(value)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

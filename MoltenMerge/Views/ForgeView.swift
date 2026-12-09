@@ -74,7 +74,13 @@ struct ForgeView: View {
             Text("GAME MODES")
                 .font(.caption2.weight(.semibold))
                 .foregroundColor(.white.opacity(0.55))
-            ForEach(GameMode.allCases) { mode in
+            // Package F (review §4E): Rush is hidden from the mode
+            // picker — it is untimed now, and the picker shows only the
+            // two modes Henry has approved as visible. The Rush mode,
+            // its unlock, its best score, and its achievements still
+            // exist and still work programmatically; this filter only
+            // hides the row.
+            ForEach(GameMode.allCases.filter { $0 != .rush }) { mode in
                 let unlocked = mode.isUnlocked(bestClassicScore: viewModel.best)
                 let isCurrent = viewModel.mode == mode
                 HStack(spacing: 10) {
@@ -124,7 +130,7 @@ struct ForgeView: View {
                 .background(Color(white: 0.08))
                 .cornerRadius(12)
             }
-            Text("Modes unlock by playing Classic — never by purchase. Rush and Rescue settle exactly like Classic, and their scores never count toward the Daily Challenge.")
+            Text("Modes unlock by playing Classic — never by purchase. Rescue settles exactly like Classic, and its score never counts toward the Daily Challenge.")
                 .font(.caption)
                 .foregroundColor(.white.opacity(0.6))
         }

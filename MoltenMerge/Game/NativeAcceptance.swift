@@ -664,48 +664,48 @@ enum NativeAcceptance {
             modeVM.mergeScene(modeScene, didChangeScore: 12_000)
             checks["modes_start_unlocked_switches"] = modeVM.startMode(.rush) == true
                 && modeVM.mode == .rush && !modeVM.isDailyRun
-                && modeVM.rushTimeRemaining == GameMode.rushDuration
                 && modeVM.startMode(.rescue) == true
                 && modeVM.mode == .rescue
                 && modeScene.blobCount() == RescueDeal.orbs.count
-            // Rush timer expiry: the clock, not the jar, ends the run, and
-            // the score is kept. Driven directly on the scene (the same
-            // tick update() calls every frame). The mode switch above
-            // already restarted into Rescue, so switch back to Rush first.
+            // Package F (review §4E): Rush is untimed — there is no
+            // clock at all, so a Rush run with a restored score of 2500,
+            // advanced 121 simulated seconds (past the old 120s limit),
+            // never ends, keeps its score, and never touches the Classic
+            // best. Driven directly on the scene (the same update() the
+            // live loop calls every frame). The mode switch above already
+            // restarted into Rescue, so switch back to Rush first. The
+            // staged orbs sit low in the jar (y 0.11–0.36 of play
+            // height, danger line at ~0.79), so the danger clock can
+            // never fire during the 121s — the only thing that could
+            // end the run is a clock, and there is none.
             _ = modeVM.startMode(.rush)
             modeScene.restore(RunSnapshot(score: 2500, current: .orb, next: .bloom,
                 gameOver: false, continueUsed: true, isNewBest: true,
                 blobs: [.init(tier: .prism, x: 0.23, y: 0.12, vx: 0, vy: 0),
                         .init(tier: .star, x: 0.72, y: 0.11, vx: 0, vy: 0),
                         .init(tier: .bloom, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
-            modeScene.tickRushTimer(dt: 60)
-            let rushMidRun = modeVM.rushTimeRemaining == 60 && !modeVM.isGameOver
-            modeScene.tickRushTimer(dt: 61)
-            // Settle, score 2,500: +25 Embers / +25 XP on top of the 10
-            // Spark discovery + 25 for the 10k milestone reached above.
-            // Embers 10 + 25 + 25 = 60, Forge XP 10 + 25 + 25 = 60. The
-            // Rush score is a Rush best (2,500), never the Classic best
-            // (12,000), and the clock reads 0 at expiry.
-            checks["rush_timer_expiry_ends_run_keeps_score"] = rushMidRun
-                && modeVM.isGameOver && modeVM.score == 2500 && modeVM.best == 12_000
-                && modeVM.bestRushScore == 2500 && modeVM.isNewBestRush
-                && modeVM.embers == 60 && modeVM.forgeXP == 60
-                && modeVM.rushTimeRemaining == 0
+            // dt is capped at 0.1s per update call; 1,210 calls advance
+            // ~121s. restore() reset lastUpdate to 0, so the first call
+            // here has dt 0 and the rest 0.1.
+            for i in 1...1210 { modeScene.update(Double(i) * 0.1) }
+            checks["rush_mode_is_untimed"] = !modeVM.isGameOver && !modeScene.gameOver
+                && modeVM.score == 2500 && modeVM.best == 12_000
+                && modeVM.bestRushScore == 0
             // A Rush run never touches the Daily Challenge: no result, no
             // streak, no streak bonus — the daily stays Classic-only.
             checks["rush_scores_do_not_count_toward_daily"] = modeVM.dailyResults.isEmpty
                 && modeVM.dailyStreak == 0
             // The Rescue deal: 13 orbs, 64 Spark-equivalents of mass,
             // every tier Spark...Star present, and — computed from the
-            // deal itself, in points on a 393-wide jar (369pt) with rows
-            // lifted 60/150/240pt above the floor — NO two orbs touch at
-            // spawn (any pair, not just same-tier), every bottom sits
-            // above the floor, and every top sits below the danger line
-            // (floorY 114, dangerY 489 on the 393x759 scene; the line
-            // sits 375pt above the floor, as before).
+            // deal itself against the LIVE scene's playLayout (never
+            // hardcoded jar constants, so a layout change cannot
+            // silently de-sync this check) — NO two orbs touch at spawn
+            // (any pair, not just same-tier), every bottom sits above
+            // the floor, and every top sits below the danger line.
             let deal = RescueDeal.orbs
-            let jarWidth: Double = 369
-            let dangerTop: Double = 489 - 114
+            let dealLayout = modeScene.playLayout
+            let jarWidth = Double(dealLayout.right - dealLayout.left)
+            let dangerTop = Double(dealLayout.danger - dealLayout.floor)
             var dealStable = deal.count == 13 && RescueDeal.totalMass == 64
                 && Set(deal.map(\.tier)).count == 5
             for i in deal.indices {
@@ -827,28 +827,97 @@ enum NativeAcceptance {
                 && QuestDefinition.byID("score-15000-in-run")?.target == 15_000
                 && poolWithinSession
                 && auditVM.dailyStreak == 1
-            // Jar tools in Rush: unusable before they are earned (never
-            // bought), earned by the same merges as Classic, usable once,
-            // and the use never touches the score.
-            let rushToolSuite = "moltenmerge.acceptance.retention.modes.tools.\(UUID().uuidString)"
-            let rushToolDefaults = UserDefaults(suiteName: rushToolSuite)!
-            defer { rushToolDefaults.removePersistentDomain(forName: rushToolSuite) }
-            let rushToolVM = GameViewModel(defaults: rushToolDefaults)
-            let rushToolScene = rushToolVM.scene(for: CGSize(width: 393, height: 759))
-            rushToolVM.mergeScene(rushToolScene, didChangeScore: 12_000)
-            _ = rushToolVM.startMode(.rush)
-            let toolUnearnedFails = rushToolVM.useTool(.swap) == false
-            rushToolVM.mergeScene(rushToolScene, didMerge: .tier(.bloom))
+            // Jar tools in Classic: unusable before they are earned (never
+            // bought), earned by the same merges as every mode, usable
+            // ONCE EACH per run (Package F delegated decision — one use
+            // of each tool per run, max 3 total, NOT the review's
+            // one-activation-total reading), and the use never touches
+            // the score. Bomb: entering target selection consumes
+            // nothing; cancelling consumes nothing; only confirming
+            // spends the Bomb.
+            let toolSuite = "moltenmerge.acceptance.retention.modes.tools.\(UUID().uuidString)"
+            let toolDefaults = UserDefaults(suiteName: toolSuite)!
+            defer { toolDefaults.removePersistentDomain(forName: toolSuite) }
+            let toolVM = GameViewModel(defaults: toolDefaults)
+            let toolScene = toolVM.scene(for: CGSize(width: 393, height: 759))
+            let toolUnearnedFails = toolVM.useTool(.swap) == false
+            toolVM.mergeScene(toolScene, didMerge: .tier(.bloom)) // earns Swap
+            toolVM.mergeScene(toolScene, didMerge: .tier(.star)) // earns Shuffle
+            toolVM.mergeScene(toolScene, didMerge: .supernova) // earns Bomb
+            let bombEnterOk = toolVM.useTool(.bomb) == true && toolVM.isBombTargeting
+            toolVM.cancelBomb()
+            let bombCancelCostsNothing = !toolVM.isBombTargeting
+                && !toolVM.usedTools.contains(.bomb)
+                && toolVM.toolUsesRemaining(.bomb) == 1
+                && toolVM.useTool(.bomb) == true // re-entering still works
+            toolVM.cancelBomb()
             checks["modes_tools_earned_only_by_play"] = toolUnearnedFails
-                && rushToolVM.earnedTools.contains(.swap)
-                && rushToolVM.useTool(.swap) == true
-                && rushToolVM.usedTools == Set([JarTool.swap])
-                && rushToolVM.score == 0
-            // Time-based achievements: no time (0) never unlocks; 150s
-            // clears the 3-minute bar but not 90s; 75s clears both; Rush
-            // 5K needs a 5,000 Rush best. A 75s best pays both Rescue
-            // achievements on the explicit check: Embers 10 + 50 + 100
-            // = 160, same for Forge XP.
+                && toolVM.earnedTools == Set([.swap, .shuffle, .bomb])
+                && bombEnterOk && bombCancelCostsNothing
+                && toolVM.useTool(.swap) == true
+                && toolVM.usedTools == Set([JarTool.swap])
+                && toolVM.useTool(.swap) == false // Swap spent — one of each
+                && toolVM.useTool(.shuffle) == true // ...but Shuffle still works
+                && toolVM.usedTools == Set([JarTool.swap, JarTool.shuffle])
+                && toolVM.useTool(.shuffle) == false
+                && toolVM.score == 0
+            // Package F (review §4D): Bomb target selection pauses the
+            // scene (the pile cannot move while the player aims), and
+            // cancelling resumes it. The scene-level half (one removal,
+            // no score, no neighbour damage) is pinned in
+            // MergeScene.regressionChecks as bomb_removes_selected_orb.
+            _ = toolVM.useTool(.bomb)
+            let bombPausesScene = toolVM.isBombTargeting && toolScene.isPaused
+            toolVM.cancelBomb()
+            checks["bomb_targeting_pauses_physics"] = bombPausesScene
+                && !toolVM.isBombTargeting && !toolScene.isPaused
+            // EXCEED 4 (Quench, view-model gates): unavailable before a
+            // Prism is created; available after a Prism while the pile
+            // is crowded; once per run; the use never consumes a tool
+            // budget; and the earned/used state survives a snapshot
+            // round-trip (a relaunch cannot re-grant it).
+            let quenchSuite = "moltenmerge.acceptance.retention.modes.quench.\(UUID().uuidString)"
+            let quenchDefaults = UserDefaults(suiteName: quenchSuite)!
+            defer { quenchDefaults.removePersistentDomain(forName: quenchSuite) }
+            let quenchVM = GameViewModel(defaults: quenchDefaults)
+            let quenchScene = quenchVM.scene(for: CGSize(width: 393, height: 759))
+            let quenchUnavailableBeforePrism = !quenchVM.quenchAvailable
+                && quenchVM.useQuench() == false
+            quenchVM.mergeScene(quenchScene, didMerge: .tier(.prism))
+            // Crowd the pile: an orb above the danger line (dangerTime > 0
+            // is what isCrowded reads). Staged at y 0.95 of play height,
+            // a Star's top clears the ~0.79 danger line.
+            let crowded = BlobNode(tier: .star, theme: .classic)
+            crowded.position = CGPoint(x: 200, y: quenchScene.playLayout.floor + 0.95 * (quenchScene.playLayout.mouth - quenchScene.playLayout.floor))
+            quenchScene.world.addChild(crowded)
+            quenchScene.update(100)
+            quenchScene.update(100.1)
+            let quenchAvailableWhenCrowded = quenchVM.quenchAvailable
+            let quenchUseOk = quenchVM.useQuench() == true && quenchVM.quenchActive
+                && quenchScene.physicsWorld.speed == 0
+            // The Quench is not a jar tool: using it leaves every tool
+            // budget untouched.
+            let quenchCostsNoToolBudget = JarTool.allCases.allSatisfy {
+                quenchVM.toolUsesRemaining($0) == JarTool.maxUsesPerToolPerRun
+            }
+            // End the Quench by expiry (31 frames of 0.1s drain the 3s
+            // timer) — the delegate marks it used and physics resumes.
+            for i in 1...31 { quenchScene.update(200 + Double(i) * 0.1) }
+            let quenchOncePerRun = !quenchVM.quenchActive && quenchVM.quenchUsed
+                && quenchScene.physicsWorld.speed == 1
+                && !quenchVM.quenchAvailable && quenchVM.useQuench() == false
+            // Snapshot round-trip: the view model's saveRun() patches
+            // the earned/used flags into the saved snapshot, so a fresh
+            // view model on the same defaults (relaunch) restores them
+            // and cannot re-grant the Quench.
+            quenchVM.saveRun()
+            let quenchReloaded = GameViewModel(defaults: quenchDefaults)
+            _ = quenchReloaded.scene(for: CGSize(width: 393, height: 759))
+            checks["quench_view_model_gates"] = quenchUnavailableBeforePrism
+                && quenchAvailableWhenCrowded && quenchUseOk
+                && quenchCostsNoToolBudget && quenchOncePerRun
+                && quenchReloaded.quenchEarned && quenchReloaded.quenchUsed
+                && !quenchReloaded.quenchAvailable
             checks["rescue_rush_achievements_time_based"] = Achievement.byID("rescue-3min")!.isUnlocked(AchievementStats(bestRescueTime: 0)) == false
                 && Achievement.byID("rescue-3min")!.isUnlocked(AchievementStats(bestRescueTime: 150)) == true
                 && Achievement.byID("rescue-90s")!.isUnlocked(AchievementStats(bestRescueTime: 150)) == false
@@ -1042,7 +1111,8 @@ enum NativeAcceptance {
             live.showForge = true
         }
         if ProcessInfo.processInfo.arguments.contains("--show-rush") {
-            // A Rush run in progress: full 120s clock, a pile, Rush HUD.
+            // A Rush run in progress: an untimed Rush run (Package F —
+            // the 120s clock is gone), a pile, Rush HUD.
             // The live best is 2,500 from the representative pile above,
             // which already clears the 1,000 Rush unlock.
             if !live.startMode(.rush) {
@@ -1081,40 +1151,44 @@ enum NativeAcceptance {
             live.isGameOver = true
         }
         if ProcessInfo.processInfo.arguments.contains("--show-fired-forge") {
-            // Look fix: a dense, colorful mid-run jar (23-orb settled
-            // heap) plus a touching Prism pair in mid-air above it, so
-            // real physics merges them into a real Supernova — the Forge
-            // fires, the jar glows hotter, the HUD shows the SUPERNOVA
-            // pill in its slot. The pair sits at y 0.70, 71–102pt above
-            // the heap top: far enough that the Supernova shockwave
-            // (2.6 x 52 = 135pt) reaches NO heap orb — at y 0.60 the
-            // shockwave cascaded the heap 23 -> 15 (CI 48298832195,
-            // score 8,450 -> 16,500), so the full-jar shot read as a
-            // single sparse row. The pair overlaps DEEPLY (57pt apart,
-            // the same 1.1 x r spacing debugAddTouchingPair uses — the
-            // spacing the live Supernova check proves fires didBegin
-            // reliably). A barely-touching pair (99–102pt apart) did
-            // NOT merge in CI 48303676107: no didBegin fired, the Forge
-            // never fired (status stayed "TARGET FIRST PRISM", score
-            // 8,450 -> 10,180 with no Supernova bonus), and the two
-            // heavy Prisms fell 148pt onto the heap and caused ~6
-            // merges landing on it. They merge on contact in the first
-            // frame and never fall. Their centers sit at 0.70, below
-            // the danger line at 0.76 (only their tops cross it, and
-            // they are gone in the first physics step), so the danger
-            // countdown never starts. Verified numerically for 393x759
-            // and 402x874. The pair lives in the hook, not in the
-            // pile: two r52 Prisms cannot touch on the heap's surface
-            // (the nestled cap positions there are 110+pt apart).
-            // The pile is ABSOLUTE offsets from (jarLeft, floorY) —
-            // fractions of play height do NOT preserve nestled geometry
-            // (play height varies 493pt at 393x759 to 592pt at 402x874,
-            // so a fraction-exact pile at one size floats ~6pt per row
-            // at the other and cascades 23 -> 11/12: CI 48305271594,
-            // 48308699478, 48311039398, no matter the raise or
-            // spacing). So the hook converts absolute -> fractions
-            // for the LIVE scene via playLayout, exactly as the chain
-            // staging below does — never hardcoded constants.
+            // Package F (review §4B): a dense, colorful mid-run jar —
+            // the 18-piece review fixture — plus a touching Prism pair
+            // in mid-air above it, so real physics merges them into a
+            // real Supernova — the Forge fires, the jar glows hotter,
+            // the HUD shows the SUPERNOVA pill in its slot. The pair
+            // sits at y 0.70, 117pt above the fixture top: the closest
+            // fixture orb (the topmost Bloom) is ~132pt from the pair
+            // midpoint — just inside the Supernova shockwave radius
+            // (2.6 x 55 = 143pt), but the shove there is only ~5 pt/s
+            // (70 x (1 - 132/143)), a negligible nudge that cannot
+            // displace a Bloom. The cascade risk is the Supernova +
+            // chain heat, not the shockwave — the old heap cascaded
+            // 23 -> 11 even though the shockwave did not reach it.
+            // The pair overlaps DEEPLY (57pt apart, the same 1.1 x r
+            // spacing debugAddTouchingPair uses — the spacing the live
+            // Supernova check proves fires didBegin reliably). A
+            // barely-touching pair (99–102pt apart) did NOT merge in CI
+            // 48303676107: no didBegin fired, the Forge never fired
+            // (status stayed "TARGET FIRST PRISM", score 8,450 -> 10,180
+            // with no Supernova bonus), and the two heavy Prisms fell
+            // 148pt onto the heap and caused ~6 merges landing on it.
+            // They merge on contact in the first frame and never fall.
+            // Their centers sit at 0.70, below the danger line at ~0.79
+            // (only their tops cross it, and they are gone in the first
+            // physics step), so the danger countdown never starts.
+            // Verified numerically for 393x759 and 402x874. The pair
+            // lives in the hook, not in the fixture: two r55 Prisms
+            // cannot touch on the fixture's surface (the nestled cap
+            // positions there are 110+pt apart).
+            // The fixture is ABSOLUTE scene positions from
+            // reviewFixturePositions() — fractions of play height do NOT
+            // preserve nestled geometry (play height varies 493pt at
+            // 393x759 to 592pt at 402x874, so a fraction-exact pile at
+            // one size floats ~6pt per row at the other and cascades:
+            // CI 48305271594, 48308699478, 48311039398, no matter the
+            // raise or spacing). So the hook converts absolute ->
+            // fractions for the LIVE scene via playLayout, exactly as
+            // the chain staging below does — never hardcoded constants.
             // Classic first: a previous screenshot launch may have left
             // Rush/Rescue selected, and the mode persists.
             live.startClassicRun()
@@ -1123,8 +1197,8 @@ enum NativeAcceptance {
             let jarHeight = layout.mouth - layout.floor
             liveScene.restore(RunSnapshot(score: 8450, current: .orb, next: .bloom,
                 gameOver: false, continueUsed: false, isNewBest: true,
-                blobs: MergeScene.lookfixTestPile.map {
-                    .init(tier: $0.tier, x: Double($0.x / jarSpan), y: Double($0.y / jarHeight), vx: 0, vy: 0)
+                blobs: liveScene.reviewFixturePositions().map {
+                    .init(tier: $0.tier, x: Double(($0.position.x - layout.left) / jarSpan), y: Double(($0.position.y - layout.floor) / jarHeight), vx: 0, vy: 0)
                 } + [
                     .init(tier: .prism, x: 0.423, y: 0.70, vx: 0, vy: 0),
                     .init(tier: .prism, x: 0.577, y: 0.70, vx: 0, vy: 0),

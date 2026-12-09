@@ -15,13 +15,13 @@ protocol MergeSceneDelegate: AnyObject {
     /// A merge produced a new orb (or a supernova). Drives Forge Rank XP,
     /// quests, and Codex discovery. Called once per merge, on the main thread.
     func mergeScene(_ scene: MergeScene, didMerge outcome: MergeOutcome)
-    /// Rush countdown: seconds left in the run. Reported only when the
-    /// displayed whole second changes, so the HUD isn't redrawn every frame.
-    func mergeScene(_ scene: MergeScene, didChangeRushTimeRemaining remaining: TimeInterval)
     /// EXCEED 2: the chain-heat state changed (1.0 = the jar just went hot
     /// at chain x5+, 0.0 = the heat burned out). The view model only needs
     /// on/off for the HOT chip; the shimmer itself lives in the scene.
     func mergeScene(_ scene: MergeScene, didChangeChainHeat heat: CGFloat)
+    /// EXCEED 4: a Quench ended (drag done or 3s expired). The view model
+    /// marks the Quench used and updates the UI.
+    func mergeSceneQuenchDidEnd(_ scene: MergeScene)
     func mergeSceneCheckpoint(_ scene: MergeScene)
     func mergeSceneDidEnd(_ scene: MergeScene)
 }
@@ -31,6 +31,8 @@ extension MergeSceneDelegate {
     /// score/combo. GameViewModel implements it; the acceptance suite
     /// drives it directly on a view model.
     func mergeScene(_ scene: MergeScene, didChangeChainHeat heat: CGFloat) {}
+    /// Default: Quench end is optional; GameViewModel implements it.
+    func mergeSceneQuenchDidEnd(_ scene: MergeScene) {}
 }
 
 private enum PhysicsCategory {
@@ -119,14 +121,32 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private var dangerY: CGFloat = 0
     private var dropY: CGFloat = 0
     private var dangerLine: SKSpriteNode?
-    private var dangerCountdownLabel: SKLabelNode?
     private var guideLine: SKSpriteNode?
     private var aimX: CGFloat = 0
+    /// Safe-area insets (points) from the SwiftUI host. The scene is
+    /// full-screen (the SpriteView ignores safe areas), so the layout
+    /// must reserve them explicitly — the review's §4A formula is
+    /// `available = H - safeTop - safeBottom - header - footer`. The
+    /// harness creates scenes directly and leaves these at 0.
+    var safeTop: CGFloat = 0
+    var safeBottom: CGFloat = 0
     /// The brass/obsidian dropper claw holding the current orb, hanging
-    /// immediately above the jar mouth and tracking the aim.
+    /// INSIDE the jar headspace (center 49pt below the mouth, review
+    /// §4A) and tracking the aim.
     private var dropperNode: SKNode?
     /// Foreground glass: the jar frame orbs render beneath (z 5).
     private var jarForegroundNode: SKNode?
+    /// Dark transparent interior treatment (review §4E, layer 12):
+    /// darkens the forge scenery behind the playable interior by ~30%
+    /// so the pile reads against it. Behind the orbs, in front of the
+    /// rear jar.
+    private var interiorDimNode: SKSpriteNode?
+    /// Headspace chain badge (review §4A): "CHAIN ×N" left of the claw
+    /// at the claw's height, shown only while a chain is live (combo ≥
+    /// 2). This is the persistent chain display — the SwiftUI flame
+    /// column and the status-line chain chip are removed (defect f).
+    private var chainBadgeNode: SKNode?
+    private var chainBadgeLabel: SKLabelNode?
 
     /// Jar layout for the harness (and any SwiftUI that needs it): the
     /// playable bounds in scene points. The staging code in
@@ -136,54 +156,51 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         (jarLeft, jarRight, floorY, mouthY, dangerY)
     }
 
-    /// The look-fix test pile: a designed 23-orb mixed board (shared by
-    /// the --show-fired-forge hook and the lookfix regression check).
-    /// A SETTLED HEAP, not a grid: the old grid staged rows with
-    /// vertical gaps, so on restore it collapsed, same-tier orbs met,
-    /// and the Supernova shockwave cascaded it 23 -> 11 visible (CI
-    /// 48290179491). Every heap orb already rests on the floor or is
-    /// nestled on two orbs below at its exact nestled point, and no
-    /// two same-tier orbs touch — the only merge the pile can start is
-    /// the one the hook stages. The pile holds NO Prisms: two r52
-    /// Prisms cannot touch on this heap's surface (the nestled cap
-    /// positions are 110+pt apart), so the --show-fired-forge hook adds
-    /// the touching pair in mid-air above the heap (they merge on
-    /// contact before they can fall). Pile top ~0.39 (393x759) /
-    /// ~0.32 (402x874), below the danger line at 0.76.
-    /// ABSOLUTE OFFSETS, not fractions: (x, y) are points from
-    /// (jarLeft, floorY). The pile's physics (radii, nestling) is in
-    /// fixed points, but the snapshot/restore API stages by fractions
-    /// of the play height, and the play height varies 493pt (393x759)
-    /// to 592pt (402x874) — a 20% spread. Fractions of play height
-    /// therefore do NOT preserve nestled geometry: a pile exact at
-    /// 393x759 floats ~6pt per row at 402x874 (the top orbs ~30pt
-    /// high), falls on restore, and cascades 23 -> 11/12 (CI
-    /// 48305271594, 48308699478, 48311039398) no matter the raise
-    /// (8/1/0pt) or spacing (54/60pt) — the raise and spacing were
-    /// never the lever; the fraction scaling was. Absolute offsets are
-    /// scale-invariant: the same pile is exactly nestled at every size
-    /// where it fits (verified 393x759 + 402x874; the lattice is 60pt
-    /// spacing, same-tier gaps 12pt droplets / 24pt sparks). The check
-    /// places these directly; the hook converts them to fractions for
-    /// the live scene via playLayout. NOTE: the pile is 348pt wide and
-    /// fits the 369/378pt jars (393/402); it is not staged at the
-    /// 375x667 SE size and need not fit its 352.5pt jar.
-    static let lookfixTestPile: [(x: CGFloat, y: CGFloat, tier: BlobTier)] = [
-        // Floor row: six droplets resting on the floor (y 24.0 = radius).
-        (34.7, 24.0, .droplet), (94.7, 24.0, .droplet), (154.7, 24.0, .droplet),
-        (214.7, 24.0, .droplet), (274.7, 24.0, .droplet), (334.7, 24.0, .droplet),
-        // Second row: five sparks nestled in the gaps (y 53.4).
-        (64.7, 53.4, .spark), (124.7, 53.4, .spark), (184.7, 53.4, .spark),
-        (244.7, 53.4, .spark), (304.7, 53.4, .spark),
-        // Third row: four droplets (y 82.8) + a bloom cap on the right slope.
-        (94.7, 82.8, .droplet), (154.7, 82.8, .droplet), (214.7, 82.8, .droplet),
-        (274.7, 82.8, .droplet), (332.2, 99.9, .bloom),
-        // Fourth row: three sparks (y 112.2).
-        (124.7, 112.2, .spark), (184.7, 112.2, .spark), (244.7, 112.2, .spark),
-        // Top row: two droplets (y 141.6) + a star cap on the left and an orb cap on the right.
-        (154.7, 141.6, .droplet), (214.7, 141.6, .droplet),
-        (73.7, 147.5, .star), (267.1, 154.6, .orb),
+    /// The review's 18-piece visual regression fixture (ChatGPT review
+    /// §4B). A deliberately crowded late-run board — tier counts
+    /// 3/3/3/4/3/2 (Spark/Droplet/Orb/Bloom/Star/Prism), topmost piece
+    /// ~147pt below the danger line — NOT a reachable-state assertion
+    /// and NOT a substitute for a recorded run. Stored in the review's
+    /// reference points (top-left 390x844; interior x 24–366, floor
+    /// y=719), so the numbers match the review verbatim. The last two
+    /// Spark pieces are the transient active contact pair (32.2pt apart
+    /// = 2 x 16, touching by design) — the only merge the pile can
+    /// start on its own. Replaces the 23-orb look-fix heap (Package E):
+    /// the review's smaller radii + taller jar are the count fix, and
+    /// the fixture is the board the Supernova shot must show ≥15 of.
+    /// Horizontal centering: the reference interior is 342 wide; the
+    /// scene's interior is wider (352–378), so the offsets are centred
+    /// by `reviewFixtureOffsets(interiorWidth:)` — the staging code
+    /// (check + --show-fired-forge hook) must use that helper, never
+    /// its own constants, so a layout change never silently de-syncs
+    /// the fixture. The fixture is 342 wide and fits every jar the
+    /// layout produces (interior ≥ 352.5).
+    static let reviewFixture: [(tier: BlobTier, x: CGFloat, y: CGFloat)] = [
+        (.prism, 79.0, 664.0), (.star, 184.0, 674.0), (.prism, 299.0, 664.0),
+        (.spark, 350.0, 613.9), (.star, 144.9, 588.2), (.bloom, 228.7, 603.9),
+        (.orb, 68.6, 580.1), (.bloom, 313.1, 572.6), (.star, 93.2, 509.8),
+        (.bloom, 204.2, 530.7), (.orb, 270.9, 521.2), (.droplet, 158.9, 492.1),
+        (.bloom, 134.4, 437.9), (.orb, 337.0, 510.5), (.droplet, 237.9, 481.7),
+        (.droplet, 297.7, 477.2), (.spark, 40.0, 478.9), (.spark, 40.6, 446.7),
     ]
+
+    /// Absolute offsets from (jarLeft, floorY) for the review fixture,
+    /// centred in the actual interior width. The reference interior is
+    /// 342 wide (x 24–366) with floor y=719; the y offset is 719 - y.
+    static func reviewFixtureOffsets(interiorWidth: CGFloat) -> [(x: CGFloat, y: CGFloat, tier: BlobTier)] {
+        let xShift = max(0, (interiorWidth - 342) / 2)
+        return reviewFixture.map { item in
+            (x: item.x - 24 + xShift, y: 719 - item.y, tier: item.tier)
+        }
+    }
+
+    /// Absolute scene positions for the review fixture on this scene.
+    func reviewFixturePositions() -> [(tier: BlobTier, position: CGPoint)] {
+        let interiorWidth = jarRight - jarLeft
+        return MergeScene.reviewFixtureOffsets(interiorWidth: interiorWidth).map { item in
+            (tier: item.tier, position: CGPoint(x: jarLeft + item.x, y: floorY + item.y))
+        }
+    }
 
     // Run state.
     private var score = 0
@@ -197,19 +214,41 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private var gameOver = false
     private var lastCheckpoint: TimeInterval = 0
 
+    // Bomb target selection (Package F, review §4D): the player picks
+    // one existing non-Prism orb while the scene is paused; the view
+    // model owns the targeting UI state, the scene owns the selection
+    // and the highlight ring. Only one orb, no score, no blast damage.
+    private var bombTarget: BlobNode?
+    private var bombTargetRing: SKShapeNode?
+
+    // EXCEED 4: Quench. Earned by creating a Prism in the run (view
+    // model tracks earned/used; the snapshot carries both); usable
+    // once, only while the pile is crowded. Freezes physics for 3s
+    // while the player drags exactly one orb to safety, then resumes.
+    // Pure mechanics, no visuals beyond the freeze itself.
+    private(set) var quenchActive = false
+    private var quenchTimeRemaining: TimeInterval = 0
+    private var quenchDragBlob: BlobNode?
+    /// Shuffle use count this run: the Shuffle seed input, so each use
+    /// gets different impulses while the same run state + use gives the
+    /// same impulses (a Daily run stays reproducible).
+    private var shuffleUses = 0
+
     // Daily Challenge seed (Package C): a seeded run deals the same drop
     // sequence for everyone. Nil = Classic random drops.
     private var dailySeedValue: UInt64?
     private var seededRNG: SeededRNG?
 
-    // Rush timer (Package D): nil = no timer (Classic / Rescue). While set,
-    // update() accrues elapsed play time — paused scenes never accrue, so
-    // opening Settings or the Forge doesn't burn Rush time — and the run
-    // ends at the limit OR on jar overflow, whichever comes first. The
-    // danger-line grace is untouched: overflow still ends a Rush run.
-    private var rushDuration: TimeInterval?
-    private var rushElapsed: TimeInterval = 0
-    private var lastReportedRushSecond: Int = -1
+    // Rush timer — REMOVED (Package F, review §2 Q1 + §4A). Rush had a
+    // 120s countdown; the review requires no timer or deadline in
+    // gameplay, and the mode is hidden from the picker until Henry
+    // defines an untimed Rush rule. The mode itself (GameMode.rush),
+    // its unlock, its best score, and its achievements survive — only
+    // the clock is gone. A Rush run now plays exactly like Classic
+    // (untimed) and ends only on overflow. The view model's
+    // rushTimeRemaining, the HUD countdown, the "TIME'S UP!" title, and
+    // the 120s share text are removed with it. Do not re-add a clock
+    // without Henry defining the untimed Rush rule first.
 
     // Cosmetics + Forge restoration (Package C): applied to the backdrop
     // and jar outline. The physics walls never change with cosmetics.
@@ -334,22 +373,36 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     private func layoutJar() {
         layoutSize = size
-        // Look-fix layout (review §1A): the jar is the screen. The outer
-        // width is 90–95% of the screen and the height 64–72% — the
-        // remainder after the compact top band (HUD ~96pt + the dropper
-        // zone), the dropper claw hanging above the mouth, and the
-        // bottom zone (tools + tier strip). All insets scale with the
-        // scene so the proportions hold on iPhone SE through 16 Pro.
-        // 393x759: margin 12, topInset 152, floor 114, jar 493 (65%).
-        // 402x874: margin 12, topInset 160, floor 122, jar 592 (68%).
+        // Package F layout (ChatGPT review §4A). Reference canvas
+        // 390x844: jar outer 372x600 (71.1% of screen height), interior
+        // 342 wide, floor y=719, danger y=254, claw center y=181 (49
+        // below the mouth). For any portrait display:
+        //   available = H - safeTop - safeBottom - header - footer
+        //   jarHeight = min(0.75*H, available), aim >= 0.70*H
+        // Header 86 = the HUD content below the safe area (score 42 +
+        // gap 4 + retention strip 36 + top padding 4) — 2pt over the
+        // review's 84 reservation for the top padding, so the mouth
+        // never sits under the HUD. Footer 78 (tools 44 + gap 8 +
+        // tier 22 + 4). The claw hangs INSIDE the jar (center 49 below
+        // the mouth) — the old claw-above-the-mouth put the mount in
+        // the HUD zone. Danger line at 0.208 of the play height below
+        // the mouth (review: 122/587 = 0.208; the old 0.24 sat too low
+        // and shrank the pile). The floor is safeBottom + footer above
+        // the screen bottom, so the lowest orb never meets the tools
+        // (review geometry: floor 20pt above the tools top).
+        // 393x759 (safe 0): playable 569 (75.0%). 402x874 (safe 59/34):
+        // playable 617 (70.6%), outer ~630 (72.1%).
+        let header: CGFloat = 86
+        let footer: CGFloat = 78
         let sideMargin = max(10, size.width * 0.03)
         jarLeft = sideMargin
         jarRight = size.width - sideMargin
-        let topInset = max(132, min(160, size.height * 0.20))
-        floorY = max(96, min(122, size.height * 0.15))
-        mouthY = size.height - topInset
-        dangerY = mouthY - (mouthY - floorY) * 0.24
-        dropY = mouthY + 2
+        let available = size.height - safeTop - safeBottom - header - footer
+        let jarHeight = min(0.75 * size.height, available)
+        mouthY = size.height - safeTop - header
+        floorY = mouthY - jarHeight
+        dangerY = mouthY - (mouthY - floorY) * 0.208
+        dropY = mouthY - 49
 
         let jarW = jarRight - jarLeft
         let midX = (jarLeft + jarRight) / 2
@@ -361,6 +414,20 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let jar = GlassRenderer.jarNode(rect: rect, tint: jarTint)
         jar.name = "jar"
         addChild(jar)
+
+        // Dark transparent interior treatment (review §4E, layer 12):
+        // darkens the forge scenery behind the playable interior by
+        // ~30% so the pile reads against it. Behind the orbs (z 2),
+        // in front of the rear jar, under the guides (z 1 — added
+        // after, so they render over it at the same level).
+        let dim = SKSpriteNode(color: SKColor(red: 0.06, green: 0.05, blue: 0.09, alpha: 1),
+                               size: CGSize(width: jarW, height: mouthY - floorY))
+        dim.position = CGPoint(x: midX, y: (floorY + mouthY) / 2)
+        dim.zPosition = 1
+        dim.alpha = 0.30
+        dim.name = "interiorDim"
+        addChild(dim)
+        interiorDimNode = dim
 
         // Foreground glass: the jar frame, over the orbs (z 5) — the
         // rear/foreground split the review demands. Added right after
@@ -388,30 +455,22 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         staticBody(at: CGPoint(x: jarLeft - 6, y: floorY + wallH / 2), size: CGSize(width: 12, height: wallH))
         staticBody(at: CGPoint(x: jarRight + 6, y: floorY + wallH / 2), size: CGSize(width: 12, height: wallH))
 
-        // Dashed danger line.
+        // Dashed danger line. z 1: behind the orb sprites (z 2), so it
+        // reads through negative space instead of drawing over the pile
+        // (review §4E). It pulses while the pile is crowded (update()).
         let line = SKSpriteNode(texture: GlassRenderer.dashedLineTexture(width: jarW))
         line.position = CGPoint(x: midX, y: dangerY)
-        line.zPosition = 5
+        line.zPosition = 1
         line.alpha = 0.85
         addChild(line)
         dangerLine = line
 
-        // Visible grace countdown: seconds left above the line, shown only
-        // while the pile is crowded. Sits just above the danger line.
-        let countdown = SKLabelNode(text: "")
-        countdown.fontName = "AvenirNext-Bold"
-        countdown.fontSize = 30
-        countdown.fontColor = Palette.danger.skColor
-        countdown.verticalAlignmentMode = .center
-        countdown.position = CGPoint(x: midX, y: dangerY + 30)
-        countdown.zPosition = 6
-        countdown.isHidden = true
-        addChild(countdown)
-        dangerCountdownLabel = countdown
-
         // Drop guide line: the Batch 1 dashed guide art, tracking the
         // current aim column. Falls back to the procedural dashed line
-        // when the asset is missing.
+        // when the asset is missing. z 1, behind the orbs like the
+        // danger line. Its length is set per frame (updateGuideLength)
+        // so it stops at the first predicted contact (review §4B),
+        // never a long bright dashed line over the whole pile.
         aimX = midX
         let guideHeight = dropY - floorY
         let guide: SKSpriteNode
@@ -424,25 +483,91 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             guide.name = "dropGuideProcedural"
         }
         guide.position = CGPoint(x: aimX, y: floorY + guideHeight / 2)
-        guide.zPosition = 3
+        guide.zPosition = 1
         guide.alpha = 0.85
         addChild(guide)
         guideLine = guide
 
-        // Dropper claw: brass/obsidian, hanging immediately above the
-        // jar mouth and holding the current orb at 0.72 scale. The node
-        // sits at (aimX, mouthY + 2) — the orb spawns exactly where the
-        // claw held it (dropY is the same point). The mount bar tops out
-        // ~mouthY+54 even for a Bloom, inside the dropper zone between
-        // the HUD (~94pt) and the jar on the 393x759 scene; the claw is
-        // rebuilt here per layout; the held orb swaps per tier change.
+        // Dropper claw: brass/obsidian, hanging INSIDE the jar headspace
+        // and holding the current orb at 0.72 scale. The node sits at
+        // (aimX, mouthY - 49) — the orb spawns exactly where the claw
+        // held it (dropY is the same point). The mount bar tops out
+        // ~mouthY - 3 even for the largest held orb (Orb, r29: hubY 31,
+        // mount top 46 above the claw center), so the claw never pokes
+        // into the HUD. z 45: the claw is above the front glass (review
+        // §4E layer table — claw/headspace 45, front glass 40).
         let dropper = SKNode()
         dropper.name = "dropper"
-        dropper.position = CGPoint(x: aimX, y: mouthY + 2)
-        dropper.zPosition = 6
+        dropper.position = CGPoint(x: aimX, y: mouthY - 49)
+        dropper.zPosition = 45
         addChild(dropper)
         dropperNode = dropper
         rebuildDropperOrb()
+        buildChainBadge()
+    }
+
+    /// Headspace chain badge (review §4A): a small dark pill reading
+    /// "CHAIN ×N", left of the claw at the claw's height, shown only
+    /// while a chain is live. Built once per layout; updateChainBadge()
+    /// moves it with the aim and hides it when the chain dies.
+    private func buildChainBadge() {
+        chainBadgeNode?.removeFromParent()
+        let pill = SKShapeNode(rectOf: CGSize(width: 104, height: 26), cornerRadius: 13)
+        pill.fillColor = SKColor(white: 0, alpha: 0.55)
+        pill.strokeColor = SKColor(red: 0.9, green: 0.65, blue: 0.25, alpha: 0.9)
+        pill.lineWidth = 1
+        pill.zPosition = 45
+        pill.isHidden = true
+        let label = SKLabelNode(text: "")
+        label.fontName = "AvenirNext-Bold"
+        label.fontSize = 15
+        label.fontColor = .white
+        label.verticalAlignmentMode = .center
+        label.horizontalAlignmentMode = .center
+        label.zPosition = 46
+        pill.addChild(label)
+        addChild(pill)
+        chainBadgeNode = pill
+        chainBadgeLabel = label
+        updateChainBadge()
+    }
+
+    /// Moves the chain badge with the aim and shows/hides it with the
+    /// combo. Left of the claw (right edge ~40pt left of the aim column
+    /// so it never overlaps the guide), clamped on screen, at the
+    /// claw's height (review §4A: badges at y 177–200, claw center 181).
+    private func updateChainBadge() {
+        guard let pill = chainBadgeNode, let label = chainBadgeLabel else { return }
+        if comboCount >= 2 {
+            label.text = "CHAIN ×\(comboCount)"
+            pill.isHidden = false
+            // Pill is 104 wide; keep its right edge 40pt left of the aim
+            // column and its left edge on screen.
+            let centerX = min(max(aimX - 92, 60), size.width - 60)
+            pill.position = CGPoint(x: centerX, y: dropY + 6)
+        } else {
+            pill.isHidden = true
+        }
+    }
+
+    /// The aim guide stops at the first predicted contact (review §4B):
+    /// the highest orb whose x-range covers the aim column, or the floor
+    /// when the column is empty. Called every frame from update() — the
+    /// pile moves, so the contact moves. Cheap (one pass over ~20 orbs).
+    /// The guide is a sprite, so shortening it compresses the dashes
+    /// slightly; the art is dots, and the compression reads as a shorter
+    /// guide, not a different one.
+    private func updateGuideLength() {
+        guard let guide = guideLine else { return }
+        let r = currentTier.radius
+        var contactY = floorY
+        for blob in world.children.compactMap({ $0 as? BlobNode }) {
+            guard abs(blob.position.x - aimX) < blob.tier.radius + r else { continue }
+            contactY = max(contactY, blob.position.y + blob.tier.radius)
+        }
+        let height = max(8, dropY - contactY)
+        guide.size = CGSize(width: 12, height: height)
+        guide.position = CGPoint(x: aimX, y: contactY + height / 2)
     }
 
     /// Swaps the dropper's held orb to the current tier (called on tier
@@ -457,47 +582,16 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     /// Moves the drop guide line to a scene-space x (clamped to the jar).
     /// Called on drag-aim from SwiftUI; the drop itself also re-aims here.
-    /// The dropper claw tracks the same aim column.
+    /// The dropper claw tracks the same aim column. The chain badge
+    /// follows the aim too (it sits left of the claw).
     func setAimX(_ x: CGFloat) {
         guard prepared, !gameOver else { return }
         let r = currentTier.radius
         aimX = min(max(x, jarLeft + r), jarRight - r)
         guideLine?.position.x = aimX
         dropperNode?.position.x = aimX
-    }
-
-    /// Rush timer setup. Nil clears the timer (Classic / Rescue). Called
-    /// by the view model when a run starts; reset() zeroes the elapsed time
-    /// but keeps the duration, so a restarted Rush run gets a full 120s.
-    func setRushDuration(_ duration: TimeInterval?) {
-        rushDuration = duration
-        rushElapsed = 0
-        lastReportedRushSecond = -1
-    }
-
-    /// Seconds left on the Rush clock (the full duration when unset).
-    var rushTimeRemaining: TimeInterval {
-        guard let duration = rushDuration else { return GameMode.rushDuration }
-        return max(0, duration - rushElapsed)
-    }
-
-    /// Advances the Rush clock by dt seconds of play. Called by update()
-    /// every frame; the acceptance suite drives it directly on an
-    /// unpresented scene, which exercises the same expiry path. A paused
-    /// scene never reaches here (update() returns early), so Settings, the
-    /// Forge sheet, and backgrounding never burn Rush time.
-    func tickRushTimer(dt: TimeInterval) {
-        guard let duration = rushDuration, !gameOver else { return }
-        rushElapsed += dt
-        let remaining = max(0, duration - rushElapsed)
-        let second = Int(ceil(remaining))
-        if second != lastReportedRushSecond {
-            lastReportedRushSecond = second
-            gameDelegate?.mergeScene(self, didChangeRushTimeRemaining: remaining)
-        }
-        if rushElapsed >= duration {
-            triggerGameOver()
-        }
+        updateChainBadge()
+        updateGuideLength()
     }
 
     /// Deals the deterministic Rescue pile (see RescueDeal). Called after
@@ -541,6 +635,16 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         guard now - lastDropAt >= MergeGame.dropCooldown else { return }
         lastDropAt = now
 
+        // Review §4C: a new drop begins a new cascade — the chain
+        // resets here, so rapid independent drops cannot fabricate a
+        // chain from the previous drop's merges. (The 1.4s window still
+        // ends a chain that lapses mid-cascade; see update().)
+        if comboCount > 0 {
+            comboCount = 0
+            gameDelegate?.mergeScene(self, didChangeCombo: 0)
+            updateChainBadge()
+        }
+
         let r = currentTier.radius
         let cx = min(max(x, jarLeft + r), jarRight - r)
         aimX = cx
@@ -579,55 +683,193 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
     }
 
-    // MARK: - Earned jar tools (Package C)
+    // MARK: - Earned jar tools (Package C, rewritten Package F)
 
-    /// Shuffle tool: lift every orb back above the mouth and let physics
-    /// re-settle the jar. Tiers are preserved; positions are re-dealt.
-    /// Board state only — no score or combo change from the tool itself.
+    /// Shuffle tool (review §4D): bounded deterministic horizontal
+    /// impulses to every existing orb — at most ±90 pt/s horizontally,
+    /// at most 30 pt/s upward, seeded and scaled for mass (impulse =
+    /// mass x velocity change, so every orb gets the same velocity
+    /// change regardless of size). Preserves all tiers and counts; no
+    /// teleport, no guaranteed match, no free score. The old Shuffle
+    /// TELEPORTED orbs above the mouth and re-dealt them — that is
+    /// deleted, not kept: a teleport is not a nudge, and a re-deal can
+    /// manufacture matches. Seeded from the run seed + use count, so
+    /// the same run state + the same Shuffle use gives the same
+    /// impulses (a Daily run stays reproducible). Does nothing on an
+    /// empty jar. Board state only — no score or combo change from the
+    /// tool itself (later physics merges pay normally).
     func shuffleJar() {
         guard prepared, !gameOver, !isPaused else { return }
         let blobs = world.children.compactMap { $0 as? BlobNode }
+        guard !blobs.isEmpty else { return }
+        shuffleUses += 1
+        // Daily runs seed from the run seed (reproducible); Classic runs
+        // seed randomly (the impulses are bounded either way — the check
+        // pins the bounds, not the exact values).
+        let baseSeed = dailySeedValue ?? UInt64.random(in: 1...UInt64.max)
+        var rng = SeededRNG(seed: baseSeed ^ (UInt64(shuffleUses) &* 0x9E3779B97F4A7C15))
         for blob in blobs {
-            let r = blob.tier.radius
-            // Re-deal above the mouth, inside a shallow band: high enough
-            // to fall and re-settle, low enough to stay under the
-            // off-screen cleanup (mouthY + 120 is still below the top).
-            blob.position = CGPoint(
-                x: CGFloat.random(in: (jarLeft + r)...(jarRight - r)),
-                y: mouthY + 30 + CGFloat.random(in: 0...90))
-            blob.physicsBody?.velocity = .zero
+            guard let body = blob.physicsBody else { continue }
+            let dvx = (Double(rng.next() % 10_000) / 10_000 * 180) - 90
+            let dvy = Double(rng.next() % 10_000) / 10_000 * 30
+            body.applyImpulse(CGVector(dx: body.mass * CGFloat(dvx),
+                                       dy: body.mass * CGFloat(dvy)))
         }
         SoundManager.shared.play(.resume)
         Haptics.medium()
     }
 
-    /// Bomb tool: clear the biggest orb in the jar (ties go to the highest).
-    /// Board state only — no score, no combo change.
-    func bombLargestOrb() {
-        guard prepared, !gameOver, !isPaused else { return }
+    /// Bomb tool (review §4D): the PLAYER selects one existing non-Prism
+    /// orb; this removes exactly that orb, without score, without blast
+    /// damage to neighbours, and lets the pile settle. The old Bomb
+    /// auto-removed the biggest orb — deleted, not kept: an auto-Bomb
+    /// is a different tool (no decision, no aim). The flow is:
+    /// view model sets bombTargeting (scene pauses via updateSuspension)
+    /// -> tap calls bombTarget(at:) -> the ring highlights the pick ->
+    /// confirm calls applyBomb(to:) (atomic: one removal, one burst,
+    /// budget consumed by the view model) or cancel calls
+    /// clearBombTarget() (nothing consumed, nothing removed). No use
+    /// after run completion. A Bomb that clears the last Rescue orb can
+    /// win the run (the view model checks after the use).
+    func bombTarget(at point: CGPoint) -> BlobNode? {
+        // No !isPaused guard: Bomb targeting PAUSES the scene on
+        // purpose (review §4D), so the selection happens while paused.
+        // gameOver still blocks it (no use after run completion).
+        guard prepared, !gameOver else { return nil }
         let blobs = world.children.compactMap { $0 as? BlobNode }
-        guard let target = blobs.max(by: {
-            $0.tier.radius == $1.tier.radius
-                ? $0.position.y < $1.position.y
-                : $0.tier.radius < $1.tier.radius
-        }) else { return }
-        world.addChild(GlassRenderer.burst(at: target.position, color: theme.skColor(for: target.tier), radius: target.tier.radius))
-        target.removeFromParent()
+            .filter { $0.tier != .prism }
+        guard let nearest = blobs.min(by: {
+            hypot($0.position.x - point.x, $0.position.y - point.y)
+                < hypot($1.position.x - point.x, $1.position.y - point.y)
+        }) else { return nil }
+        guard hypot(nearest.position.x - point.x, nearest.position.y - point.y)
+            <= nearest.tier.radius + 12 else { return nil }
+        bombTarget = nearest
+        showBombTargetRing(around: nearest)
+        return nearest
+    }
+
+    /// Highlights the selected Bomb target with a ring. Nil clears it.
+    func clearBombTarget() {
+        bombTarget = nil
+        bombTargetRing?.removeFromParent()
+        bombTargetRing = nil
+    }
+
+    private func showBombTargetRing(around blob: BlobNode) {
+        bombTargetRing?.removeFromParent()
+        let ring = SKShapeNode(circleOfRadius: blob.tier.radius + 6)
+        ring.position = blob.position
+        ring.strokeColor = SKColor(red: 1, green: 0.45, blue: 0.1, alpha: 1)
+        ring.fillColor = .clear
+        ring.lineWidth = 3
+        ring.zPosition = 30
+        world.addChild(ring)
+        bombTargetRing = ring
+    }
+
+    /// Applies the Bomb to the selected orb: one removal, one burst, no
+    /// score, no neighbour damage (no shockwave, no velocity change to
+    /// anything else). The caller (view model) consumes the budget.
+    func applyBomb(to blob: BlobNode) {
+        guard prepared, !gameOver, blob.parent === world else { return }
+        world.addChild(GlassRenderer.burst(at: blob.position, color: theme.skColor(for: blob.tier), radius: blob.tier.radius))
+        blob.removeFromParent()
+        clearBombTarget()
         SoundManager.shared.play(.combo)
         Haptics.heavy()
     }
 
-    /// Swap tool: replace the next orb with a different droppable tier.
+    /// Swap tool (review §4D): exchange the held orb and the next orb;
+    /// preserve the rest of the seeded sequence (the bag is untouched —
+    /// the next draw after the swap is still the bag's next piece, not
+    /// a re-roll). The old Swap re-rolled the next orb to a different
+    /// tier — deleted, not kept: a re-roll consumes a bag piece and
+    /// changes the sequence, an exchange does not. The claw swaps to
+    /// the new held orb immediately.
     func swapNextTier() {
         guard prepared, !gameOver, !isPaused else { return }
-        var replacement = drawDropTier()
-        while replacement == nextTier {
-            replacement = drawDropTier()
-        }
-        nextTier = replacement
+        swap(&currentTier, &nextTier)
         gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
+        rebuildDropperOrb()
         SoundManager.shared.play(.click)
         Haptics.selection()
+    }
+
+    // MARK: - EXCEED 4: Quench (pure mechanics, no visuals)
+
+    /// Whether the pile is currently crowded (an orb rests above the
+    /// danger line). The view model reads this for Quench availability.
+    var isCrowded: Bool { dangerTime > 0 }
+
+    /// Starts a Quench: freezes physics for 3s (physicsWorld.speed = 0
+    /// — update() still runs, so the timer counts down and the danger
+    /// clock is frozen with it; see update()). The player then drags
+    /// exactly one orb. The view model gates the call (Prism earned
+    /// this run, not used yet, pile crowded, run live).
+    func startQuench() {
+        guard prepared, !gameOver, !isPaused, !quenchActive else { return }
+        quenchActive = true
+        quenchTimeRemaining = 3.0
+        quenchDragBlob = nil
+        physicsWorld.speed = 0
+        SoundManager.shared.play(.click)
+        Haptics.medium()
+    }
+
+    /// Ends a Quench (drag done or 3s expired): physics resumes. The
+    /// view model marks the Quench used when the delegate fires.
+    func endQuench() {
+        guard quenchActive else { return }
+        quenchActive = false
+        quenchTimeRemaining = 0
+        quenchDragBlob = nil
+        physicsWorld.speed = 1
+        gameDelegate?.mergeSceneQuenchDidEnd(self)
+    }
+
+    /// Clears Quench state without notifying (reset/restore): a fresh
+    /// or restored run never resumes mid-Quench.
+    private func clearQuenchState() {
+        quenchActive = false
+        quenchTimeRemaining = 0
+        quenchDragBlob = nil
+        physicsWorld.speed = 1
+    }
+
+    /// Begins the Quench drag: the nearest orb within (radius + 12) of
+    /// the touch becomes the one draggable orb. Returns false when no
+    /// orb is near the touch (the drag does not start).
+    func beginQuenchDrag(at point: CGPoint) -> Bool {
+        guard quenchActive else { return false }
+        let blobs = world.children.compactMap { $0 as? BlobNode }
+        guard let nearest = blobs.min(by: {
+            hypot($0.position.x - point.x, $0.position.y - point.y)
+                < hypot($1.position.x - point.x, $1.position.y - point.y)
+        }) else { return false }
+        guard hypot(nearest.position.x - point.x, nearest.position.y - point.y)
+            <= nearest.tier.radius + 12 else { return false }
+        quenchDragBlob = nearest
+        return true
+    }
+
+    /// Moves the dragged orb (and only that orb) to the touch point,
+    /// clamped inside the jar, with zero velocity so it does not fling
+    /// on release. Other orbs are untouched — physics is frozen, so
+    /// nothing else can move.
+    func moveQuenchDrag(to point: CGPoint) {
+        guard quenchActive, let blob = quenchDragBlob, blob.parent === world else { return }
+        let r = blob.tier.radius
+        blob.position = CGPoint(
+            x: min(max(point.x, jarLeft + r), jarRight - r),
+            y: min(max(point.y, floorY + r), mouthY + 60))
+        blob.physicsBody?.velocity = .zero
+    }
+
+    /// Ends the Quench after the drag (the one move is spent). Called
+    /// on drag end; the 3s expiry ends it in update().
+    func endQuenchDrag() {
+        endQuench()
     }
 
     /// Applies equipped cosmetics + Forge glow to the backdrop and jar
@@ -689,6 +931,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
         lastMergeAt = now
         gameDelegate?.mergeScene(self, didChangeCombo: comboCount)
+        updateChainBadge()
 
         // EXCEED 2: the chain heats the jar at x5+. The heat is the price
         // of the big multiplier: while it burns, orbs fall faster and the
@@ -895,7 +1138,6 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         physicsWorld.gravity = CGVector(dx: 0, dy: MergeGame.baseGravity)
         refreshChainHeatPresentation()
         dangerLine?.position.y = dangerY
-        dangerCountdownLabel?.position.y = dangerY + 30
         reportChainHeat()
     }
 
@@ -916,11 +1158,25 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         lastUpdate = currentTime
         guard !gameOver, !isPaused else { return }
 
+        // EXCEED 4: while a Quench is active the run is frozen — the
+        // 3s timer is the only thing that moves. Physics is stopped
+        // (physicsWorld.speed = 0), and the danger clock, chain window,
+        // and heat cooling all freeze with it, so a Quench can never
+        // end the run it is trying to save. The timer expires here.
+        if quenchActive {
+            quenchTimeRemaining -= dt
+            if quenchTimeRemaining <= 0 {
+                endQuench()
+            }
+            return
+        }
+
         // The chain dies when the combo window lapses with no merge: the
         // HUD multiplier falls back to x1 instead of lingering.
         if comboCount > 0 && clock() - lastMergeAt >= MergeGame.comboWindow {
             comboCount = 0
             gameDelegate?.mergeScene(self, didChangeCombo: 0)
+            updateChainBadge()
         }
 
         // EXCEED 1: the fired Forge cools between merges, toward the fired
@@ -947,11 +1203,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             dy: MergeGame.baseGravity * (1 + (MergeGame.hotGravityScale - 1) * chainHeat))
         refreshChainHeatPresentation()
         dangerLine?.position.y = effectiveDangerY
-        dangerCountdownLabel?.position.y = effectiveDangerY + 30
 
-        // Rush clock: the run ends at the limit or on overflow, whichever
-        // comes first. dt is 0 on the first frame (lastUpdate was 0).
-        tickRushTimer(dt: dt)
+        // The aim guide stops at the first predicted contact (review
+        // §4B) — recomputed every frame as the pile moves.
+        updateGuideLength()
         guard !gameOver else { return }
 
         let blobs = world.children.compactMap { $0 as? BlobNode }
@@ -970,20 +1225,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
         if crowded {
             dangerTime += dt
+            // Warning pulse, never a countdown (review §4C): the danger
+            // line itself pulses while the pile is crowded. The run
+            // never ends suddenly — the pulse is on screen first, for
+            // the full 2.0s grace.
             dangerLine?.alpha = reduceMotion ? 0.85 : 0.55 + 0.45 * abs(sin(dangerTime * 9))
-            // Visible grace countdown: seconds left before the run ends.
-            // The run never ends suddenly — the number is on screen first.
-            let remaining = max(0, MergeGame.dangerHoldTime - dangerTime)
-            dangerCountdownLabel?.text = String(format: "%.1fs", remaining)
-            dangerCountdownLabel?.isHidden = false
-            if !reduceMotion {
-                dangerCountdownLabel?.setScale(1 + 0.12 * abs(sin(dangerTime * 9)))
-            }
         } else {
             dangerTime = 0
             dangerLine?.alpha = 0.85
-            dangerCountdownLabel?.isHidden = true
-            dangerCountdownLabel?.setScale(1)
         }
         if dangerTime >= MergeGame.dangerHoldTime {
             triggerGameOver()
@@ -1019,6 +1268,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         lastUpdate = 0
         score = 0
         comboCount = 0
+        updateChainBadge()
         dangerTime = 0
         gameOver = false
         lastDropAt = -10
@@ -1031,19 +1281,13 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // EXCEED 2: a fresh run starts with a cold jar, too — no leftover
         // heat, fast gravity, or lowered danger line from the last run.
         clearChainHeat()
-        // A restarted Rush run gets a full clock; the duration itself is
-        // mode config and survives reset. A relaunched Rush run also
-        // restarts the clock at full (the snapshot carries no timer state)
-        // — generous to the player, never against them.
-        rushElapsed = 0
-        lastReportedRushSecond = -1
+        // EXCEED 4: a fresh run never resumes mid-Quench.
+        clearQuenchState()
         // A seeded daily run re-deals the same sequence after a restart.
         if let seed = dailySeedValue { seededRNG = SeededRNG(seed: seed) }
         currentTier = .spark
         nextTier = drawDropTier()
         dangerLine?.alpha = 0.85
-        dangerCountdownLabel?.isHidden = true
-        dangerCountdownLabel?.setScale(1)
         aimX = (jarLeft + jarRight) / 2
         guideLine?.position.x = aimX
         dropperNode?.position.x = aimX
@@ -1079,8 +1323,6 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         lastMergeAt = -10
         comboCount = 0
         dangerLine?.alpha = 0.85
-        dangerCountdownLabel?.isHidden = true
-        dangerCountdownLabel?.setScale(1)
         gameOver = false
         isPaused = false
         // EXCEED 2: a Continue is a fresh start at the top of the jar —
@@ -1150,9 +1392,9 @@ extension MergeScene {
         // NOT in the snapshot — a restored run always starts cold, with
         // base gravity and the full danger line.
         clearChainHeat()
+        // EXCEED 4: a restored run never resumes mid-Quench.
+        clearQuenchState()
         dangerTime = 0
-        dangerCountdownLabel?.isHidden = true
-        dangerCountdownLabel?.setScale(1)
         lastUpdate = 0
         lastDropAt = -10
         lastMergeAt = -10
@@ -1182,7 +1424,8 @@ extension MergeScene {
         childNode(withName: "jarForeground")?.removeFromParent()
         childNode(withName: "dropper")?.removeFromParent()
         dangerLine?.removeFromParent()
-        dangerCountdownLabel?.removeFromParent()
+        chainBadgeNode?.removeFromParent()
+        interiorDimNode?.removeFromParent()
         guideLine?.removeFromParent()
         childNode(withName: "background")?.removeFromParent()
         let bg = GlassRenderer.studioBackground(size: size, glowLevel: forgeGlowLevel, style: backgroundStyle)
@@ -1244,14 +1487,16 @@ extension MergeScene {
         scene.resizePreservingRun(to: scene.size)
         checks["spriteview_resize_rebuilds_jar"] =
             abs(scene.jarRight - (375 - max(10, 375 * 0.03))) < 0.001 && scene.layoutSize == scene.size
-        // Look fix: the jar is the screen — outer width 90–95% of the
-        // scene, height 64–72%. At 375x667 the margins are 11.25 and
-        // the jar is 352.5 wide (94%) by 439 tall (65.8%).
+        // Package F (review §4A): the jar is the screen — outer width
+        // 90–95% of the scene, playable height 70–75% of it. At 375x667
+        // the margins are 11.25 and the jar is 352.5 wide (94%) by
+        // 500.25 tall (75.0%, capped by the 0.75 rule); at 393x759 it
+        // is 75.0% too. The old look-fix band was 64–72%.
         let jarW = scene.jarRight - scene.jarLeft
         let jarH = scene.mouthY - scene.floorY
-        checks["lookfix_jar_is_wide_and_tall"] =
+        checks["review_jar_is_wide_and_tall"] =
             jarW / scene.size.width >= 0.90 && jarW / scene.size.width <= 0.95
-            && jarH / scene.size.height >= 0.64 && jarH / scene.size.height <= 0.72
+            && jarH / scene.size.height >= 0.70 && jarH / scene.size.height <= 0.75
         // Look fix: the dropper claw holds the current orb and tracks
         // the aim column; the foreground glass frame exists over the
         // orbs (z 5), at less than full opacity so it never covers them.
@@ -1264,8 +1509,8 @@ extension MergeScene {
         scene.setAimX(120)
         checks["lookfix_dropper_follows_aim"] = dropper?.position.x == 120
         let jarFrame = scene.childNode(withName: "jarForeground")?.childNode(withName: "jarFrame") as? SKSpriteNode
-        checks["lookfix_foreground_glass_layer_exists"] =
-            jarFrame != nil && jarFrame!.zPosition == 5 && jarFrame!.alpha < 1
+        checks["review_foreground_glass_layer_exists"] =
+            jarFrame != nil && jarFrame!.zPosition == 40 && jarFrame!.alpha < 1
         scene.dropBlob(atX: -1000)
         let first = scene.world.children.compactMap { $0 as? BlobNode }.first!
         checks["drop_clamped_to_jar"] = first.position.x >= scene.jarLeft + first.tier.radius
@@ -1349,7 +1594,7 @@ extension MergeScene {
         pairA.position = CGPoint(x: 170, y: 180)
         pairB.position = CGPoint(x: 210, y: 180)
         let near = BlobNode(tier: .droplet, theme: .classic)
-        near.position = CGPoint(x: 235, y: 180) // 45pt from the merge point, inside 2.6 x 24 = 62.4
+        near.position = CGPoint(x: 230, y: 180) // 40pt from the merge point, inside 2.6 x 22 = 57.2
         let far = BlobNode(tier: .bloom, theme: .classic)
         far.position = CGPoint(x: 310, y: 180) // 120pt away, outside the radius
         scene.world.addChild(pairA)
@@ -1361,15 +1606,17 @@ extension MergeScene {
             .first { $0.tier == .droplet && $0.position == CGPoint(x: 190, y: 180) }
         let nearVelocity = near.physicsBody?.velocity ?? .zero
         let farVelocity = far.physicsBody?.velocity ?? .zero
-        // Threshold 15, not 20: at the Dec 9 radii the newborn Droplet
-        // is 24, so the shove is 70 x (1 - 45/62.4) = 19.5 — the old 20
-        // threshold was tuned to the old 27 radius (70.2 reach, 25.1).
-        // The check pins direction (near moves right, far stays put),
-        // not the old radius.
+        // Threshold 15, not 20: at the Package F radii the newborn
+        // Droplet is 22, so the shove is 70 x (1 - 40/57.2) = 21.1 —
+        // the old 20 threshold was tuned to the old 27 radius (70.2
+        // reach, 25.1). At the old 45pt distance the shove would be
+        // 70 x (1 - 45/57.2) = 14.9, below the threshold — so the near
+        // droplet moved to 40pt. The check pins direction (near moves
+        // right, far stays put), not the old radius.
         checks["shockwave_shoves_neighbours"] = newborn != nil
             && nearVelocity.dx > 15 && abs(nearVelocity.dy) < 1
             && farVelocity == .zero
-        checks["shockwave_never_teleports"] = near.position == CGPoint(x: 235, y: 180)
+        checks["shockwave_never_teleports"] = near.position == CGPoint(x: 230, y: 180)
             && far.position == CGPoint(x: 310, y: 180)
         // Shockwave strength scales with the chain: the same neighbour at
         // the same distance gets shoved harder by a chain-5 merge than by
@@ -1382,7 +1629,7 @@ extension MergeScene {
         hotA.position = CGPoint(x: 280, y: 320)
         hotB.position = CGPoint(x: 320, y: 320)
         let hotNear = BlobNode(tier: .droplet, theme: .classic)
-        hotNear.position = CGPoint(x: 345, y: 320) // 45pt from this merge point too
+        hotNear.position = CGPoint(x: 340, y: 320) // 40pt from this merge point too
         scene.world.addChild(hotA)
         scene.world.addChild(hotB)
         scene.world.addChild(hotNear)
@@ -1460,37 +1707,39 @@ extension MergeScene {
         checks["lookfix_score_popups_are_compact_only"] =
             compactPopups.count == 2
             && compactPopups.allSatisfy { $0.fontSize == 22 && ($0.text ?? "").hasPrefix("+") }
-        // Look fix: the lookfix test pile packs 23 orbs, all below the
-        // danger line — the same pile the --show-fired-forge hook stages
-        // (the hook adds the touching Prism pair in mid-air above it;
-        // the pile itself holds no Prisms). And the heap must not
-        // self-merge: no two same-tier orbs may touch, or the staged
-        // pile cascades on restore (the old grid lost 23 -> 11 this
-        // way). The +2pt margin is the heap's design margin — the orbs
-        // sit at their exact nestled points (absolute offsets, see
-        // lookfixTestPile) and do not fall at all, so the only motion
-        // is the solver's sub-pt contact resolution, which does not
-        // close the 12pt/24pt horizontal gaps.
+        // Package F (review §4A): the review fixture packs 18 orbs, all
+        // below the danger line — the same fixture the --show-fired-forge
+        // hook stages (the hook adds the touching Prism pair in mid-air
+        // above it; the fixture itself holds no Prisms above the pile).
+        // And the fixture must not self-merge: no two same-tier orbs may
+        // touch, or the staged pile cascades on restore — EXCEPT the one
+        // intentional touching Spark pair at the bottom (the two Sparks
+        // 32.2pt apart, 0.2pt of clearance at r16 — the review's
+        // reference points put them essentially touching, as the mock
+        // shows). Every other same-tier pair clears by 3.2pt or more.
         scene.reset()
-        for item in MergeScene.lookfixTestPile {
+        for item in scene.reviewFixturePositions() {
             let blob = BlobNode(tier: item.tier, theme: .classic)
-            // Absolute offsets from (jarLeft, floorY) — see lookfixTestPile.
-            blob.position = CGPoint(x: scene.jarLeft + item.x, y: scene.floorY + item.y)
+            blob.position = item.position
             scene.world.addChild(blob)
         }
         let pileBlobs = scene.world.children.compactMap { $0 as? BlobNode }
-        checks["lookfix_test_pile_packs_twenty_three"] = pileBlobs.count == 23
+        checks["review_fixture_packs_eighteen"] = pileBlobs.count == 18
             && pileBlobs.allSatisfy { $0.position.y + $0.tier.radius < scene.dangerY }
-        checks["lookfix_test_pile_has_no_accidental_merges"] = {
+        checks["review_fixture_has_no_accidental_merges"] = {
+            var touchingSparkPairs = 0
             for i in pileBlobs.indices {
                 for j in pileBlobs.indices where j > i {
                     let a = pileBlobs[i], b = pileBlobs[j]
                     guard a.tier == b.tier else { continue }
                     let d = hypot(a.position.x - b.position.x, a.position.y - b.position.y)
-                    if d <= a.tier.radius + b.tier.radius + 2 { return false }
+                    if d <= a.tier.radius + b.tier.radius + 2 {
+                        guard a.tier == .spark else { return false }
+                        touchingSparkPairs += 1
+                    }
                 }
             }
-            return true
+            return touchingSparkPairs == 1
         }()
         // Batch 1 art wiring: the forge backdrop, glass jar, six tier
         // orbs, burst shards, and drop guide are the shipped art, not the
@@ -1582,24 +1831,26 @@ extension MergeScene {
         scene.update(1)
         for i in 1...19 { scene.update(1 + Double(i) * 0.1) }
         checks["danger_requires_two_seconds"] = !scene.gameOver
-        checks["danger_countdown_shows_remaining"] = scene.dangerCountdownLabel?.isHidden == false
-            && scene.dangerCountdownLabel?.text == "0.1s"
+        // Package F (review §4A): the danger warning is the line's
+        // alpha pulse (0.55–1.0 while danger holds) — there is NO
+        // countdown label anywhere. The pin is that the line is lit and
+        // that no node named dangerCountdown exists in the scene tree.
+        checks["danger_shows_warning_pulse_not_countdown"] =
+            scene.dangerLine?.alpha ?? 0 > 0
+            && scene.childNode(withName: "//dangerCountdown") == nil
         for i in 20...22 { scene.update(1 + Double(i) * 0.1) }
         checks["danger_ends_run"] = scene.gameOver && scene.isPaused
         scene.resumeByClearingTopRows()
         checks["continue_clears_and_resumes"] = !scene.gameOver && !scene.isPaused && scene.world.children.compactMap { $0 as? BlobNode }.isEmpty && scene.comboCount == 0
         scene.reset()
-        // Package D: the Rush clock ends the run at the limit (driven
-        // directly here — the same tick update() calls every frame), and
-        // the Rescue deal packs exactly 13 orbs, all below the danger line.
-        scene.setRushDuration(GameMode.rushDuration)
-        scene.tickRushTimer(dt: GameMode.rushDuration - 1)
-        checks["rush_timer_runs_to_last_second"] = !scene.gameOver
-            && scene.rushTimeRemaining == 1
-        scene.tickRushTimer(dt: 1.5)
-        checks["rush_timer_expires_at_120s"] = scene.gameOver && scene.isPaused
-            && scene.rushTimeRemaining == 0
-        scene.setRushDuration(nil)
+        // Package F (review §4E): Rush is untimed — there is no clock
+        // in the scene at all, so advancing 130 simulated seconds (past
+        // the old 120s limit) never ends the run. The view-model-level
+        // half of this pin lives in NativeAcceptance
+        // (rush_mode_is_untimed): a Rush run with a restored score of
+        // 2500, advanced 121s, keeps its score and never ends.
+        for i in 1...130 { scene.update(1 + Double(i) * 0.1) }
+        checks["rush_has_no_timer"] = !scene.gameOver && !scene.isPaused
         scene.reset()
         scene.dealRescuePile()
         let rescueBlobs = scene.world.children.compactMap { $0 as? BlobNode }
@@ -1655,6 +1906,107 @@ extension MergeScene {
         scene.restore(firedSnapshot)
         checks["forge_fired_survives_snapshot_restore"] = scene.forgeFired
             && (scene.forgeGlowNode?.alpha ?? 0) > 0.4
+        // Package F (review §4D): Swap exchanges the held orb and the
+        // next orb — the bag is untouched (the next draw after the swap
+        // is still the bag's next piece, not a re-roll). The old Swap
+        // re-rolled the next orb; that behaviour is deleted.
+        scene.reset()
+        scene.currentTier = .spark
+        scene.nextTier = .orb
+        scene.swapNextTier()
+        checks["swap_exchanges_held_and_next"] =
+            scene.currentTier == .orb && scene.nextTier == .spark
+        // Package F (review §4D): Shuffle applies bounded impulses —
+        // never a teleport, never a re-deal. Positions are unchanged
+        // immediately after the call, every velocity is within
+        // ±90 horizontal / 0–30 upward, and the tier multiset is
+        // preserved (a Shuffle manufactures no matches).
+        scene.reset()
+        let shuffleBlobs: [(BlobTier, CGPoint)] = [
+            (.spark, CGPoint(x: 150, y: 200)),
+            (.droplet, CGPoint(x: 200, y: 200)),
+            (.bloom, CGPoint(x: 250, y: 200)),
+        ]
+        for (tier, pos) in shuffleBlobs {
+            let blob = BlobNode(tier: tier, theme: .classic)
+            blob.position = pos
+            scene.world.addChild(blob)
+        }
+        let beforeTiers = scene.world.children.compactMap { $0 as? BlobNode }
+            .map(\.tier).sorted { $0.rawValue < $1.rawValue }
+        scene.shuffleJar()
+        let shuffled = scene.world.children.compactMap { $0 as? BlobNode }
+        checks["shuffle_applies_bounded_impulses_without_teleport"] =
+            shuffled.count == 3
+            && zip(shuffled, shuffleBlobs).allSatisfy { $0.position == $1.1 }
+            && shuffled.allSatisfy {
+                let v = $0.physicsBody?.velocity ?? .zero
+                return abs(v.dx) <= 90 && v.dy >= 0 && v.dy <= 30
+            }
+            && shuffled.map(\.tier).sorted { $0.rawValue < $1.rawValue } == beforeTiers
+        // Package F (review §4D): Bomb removes exactly the selected
+        // orb — one removal, one burst, no score, no neighbour damage
+        // (no velocity change to anything else).
+        scene.reset()
+        let bombA = BlobNode(tier: .spark, theme: .classic)
+        let bombB = BlobNode(tier: .droplet, theme: .classic)
+        let bombC = BlobNode(tier: .bloom, theme: .classic)
+        bombA.position = CGPoint(x: 150, y: 200)
+        bombB.position = CGPoint(x: 200, y: 200)
+        bombC.position = CGPoint(x: 260, y: 200)
+        scene.world.addChild(bombA)
+        scene.world.addChild(bombB)
+        scene.world.addChild(bombC)
+        let scoreBeforeBomb = scene.score
+        let picked = scene.bombTarget(at: CGPoint(x: 200, y: 200))
+        let othersBefore = [bombA, bombC].map { ($0.position, $0.physicsBody?.velocity ?? .zero) }
+        if let picked {
+            scene.applyBomb(to: picked)
+        }
+        let remaining = scene.world.children.compactMap { $0 as? BlobNode }
+        checks["bomb_removes_selected_orb"] =
+            picked === bombB
+            && remaining.count == 2
+            && remaining.contains { $0 === bombA } && remaining.contains { $0 === bombC }
+            && scene.score == scoreBeforeBomb
+            && zip([bombA, bombC], othersBefore).allSatisfy {
+                $0.position == $1.0 && ($0.physicsBody?.velocity ?? .zero) == $1.1
+            }
+        // Package F (EXCEED 4): Quench freezes physics for 3s, lets the
+        // player drag exactly one orb, and pays no score. The timer is
+        // the only thing that moves while it runs; expiry resumes
+        // physics. The view-model gates (Prism earned, once per run,
+        // pile crowded, snapshot round-trip) are pinned in
+        // NativeAcceptance, where a view model exists.
+        scene.reset()
+        let quenchA = BlobNode(tier: .spark, theme: .classic)
+        let quenchB = BlobNode(tier: .droplet, theme: .classic)
+        let quenchC = BlobNode(tier: .bloom, theme: .classic)
+        quenchA.position = CGPoint(x: 150, y: 200)
+        quenchB.position = CGPoint(x: 220, y: 200)
+        quenchC.position = CGPoint(x: 290, y: 200)
+        scene.world.addChild(quenchA)
+        scene.world.addChild(quenchB)
+        scene.world.addChild(quenchC)
+        let scoreBeforeQuench = scene.score
+        scene.startQuench()
+        checks["quench_freezes_physics"] = scene.quenchActive
+            && scene.physicsWorld.speed == 0
+        let grabbed = scene.beginQuenchDrag(at: CGPoint(x: 220, y: 200))
+        scene.moveQuenchDrag(to: CGPoint(x: 220, y: 320))
+        let quenchOthers = [quenchA, quenchC]
+        checks["quench_drag_moves_exactly_one_orb"] = grabbed
+            && quenchB.position == CGPoint(x: 220, y: 320)
+            && (quenchB.physicsBody?.velocity ?? .zero) == .zero
+            && quenchOthers[0].position == CGPoint(x: 150, y: 200)
+            && quenchOthers[1].position == CGPoint(x: 290, y: 200)
+        checks["quench_no_score"] = scene.score == scoreBeforeQuench
+        // dt is capped at 0.1s per update call, so 31 frames of 0.1s
+        // drain the 3.0s timer. lastUpdate carries over from the
+        // earlier update calls, so the times here just need to advance.
+        for i in 1...31 { scene.update(1000 + Double(i) * 0.1) }
+        checks["quench_expires_after_three_seconds"] = !scene.quenchActive
+            && scene.physicsWorld.speed == 1
         scene.reset()
         let valid = scene.snapshot(continueUsed: false, isNewBest: false)
         var invalid = valid

@@ -36,7 +36,7 @@ enum GameMode: String, CaseIterable, Codable, Identifiable {
     var blurb: String {
         switch self {
         case .classic: return "Endless. Drop, merge, don't overflow."
-        case .rush: return "120 seconds. Score as much as you can before the clock runs out."
+        case .rush: return "Untimed. Score as much as you can before the jar overflows."
         case .rescue: return "The jar starts packed. Merge it clear as fast as you can."
         }
     }
@@ -45,7 +45,7 @@ enum GameMode: String, CaseIterable, Codable, Identifiable {
     var systemImage: String {
         switch self {
         case .classic: return "infinity"
-        case .rush: return "timer"
+        case .rush: return "bolt.fill"
         case .rescue: return "lifepreserver.fill"
         }
     }
@@ -68,9 +68,11 @@ enum GameMode: String, CaseIterable, Codable, Identifiable {
         bestClassicScore >= unlockBestScore
     }
 
-    /// Rush run length. Suika's Time Limit mode is 5 minutes; browser
-    /// clones use 120 seconds — 120 keeps a run inside one short session.
-    static let rushDuration: TimeInterval = 120
+    // Package F (review §4E): Rush is untimed — the 120-second clock is
+    // gone entirely, so the duration constant is gone with it. Rush is
+    // still an extra mode (unlocked by a Classic best of 1,000), still
+    // settles like Classic, and is still hidden from the mode picker
+    // until Henry's decision on whether Rush is shown at all.
 }
 
 // MARK: - Rescue rules (Package D: MATCH 18)

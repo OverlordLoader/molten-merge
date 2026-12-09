@@ -157,8 +157,13 @@ enum GlassRenderer {
         let sprite = SKSpriteNode(texture: frame)
         sprite.size = geometry.size
         sprite.position = geometry.position
-        sprite.zPosition = 5
-        sprite.alpha = 0.38
+        // Review §4E layer table: front glass/rim 40 (above the orbs at
+        // 20, below the claw at 45). Alpha 0.30, down from 0.38 (Package
+        // F, defect d: the jar rim was too bright/dominant — the Batch 1
+        // columns are near-white, and at 0.38 they still washed out the
+        // wall-adjacent orbs in the Package E screenshots).
+        sprite.zPosition = 40
+        sprite.alpha = 0.30
         sprite.name = "jarFrame"
         if let tint {
             sprite.color = tint
@@ -766,7 +771,9 @@ enum GlassRenderer {
         label.fontSize = fontSize
         label.fontColor = color
         label.verticalAlignmentMode = .center
-        label.zPosition = 20
+        // Review §4E layer table: score popups above the front glass
+        // (40) and the claw (45), so a popup is never covered by the jar.
+        label.zPosition = 50
         if UIAccessibility.isReduceMotionEnabled {
             label.run(.sequence([.wait(forDuration: 0.6), .fadeOut(withDuration: 0.2), .removeFromParent()]))
             return label

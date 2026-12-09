@@ -444,12 +444,6 @@ struct LeaderboardView: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundColor(Palette.score.swiftUIColor)
                             .disabled(center.isLoadingFriends)
-                            Button("View in Game Center") {
-                                SoundManager.shared.play(.click)
-                                center.presentLeaderboard()
-                            }
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundColor(Palette.score.swiftUIColor)
                         }
                     } else if center.canPresentSignIn {
                         Text("Sign in to Game Center to compare this week's scores with friends. No account is created by the game, and playing never needs it.")

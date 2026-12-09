@@ -29,22 +29,25 @@ enum BlobTier: Int, CaseIterable, Identifiable, Codable {
 
     /// Visual radius in points — and the physics collision radius: the
     /// rendered disc and the physics body use this one number (review
-    /// §1D), so a radius change re-proportions both at once. Sizing
-    /// correction (Dec 9, Henry on the mock: "balls might be too big"):
-    /// the old radii (20/27/35/44/54/65) let ~13–15 orbs fill the jar
-    /// to the danger line, leaving no room for multi-move planning.
-    /// These are ~20% smaller in the mid-tiers (Prism stays big at 52,
-    /// 27% of the jar width): a 23-orb pile now tops out at ~0.74 of
-    /// the jar height, and a full jar holds ~28–30. Even 6pt steps, so
-    /// each tier still reads by size as well as by structure.
+    /// §1D), so a radius change re-proportions both at once. Package F
+    /// (ChatGPT review §4B, six-tier table — diameters 32/44/58/74/90/
+    /// 110 at the 342pt interior, ratios all below √2 so a merge usually
+    /// releases disk area): Spark 16, Ember 22, Flame 29, Ruby 37,
+    /// Violet 45, Prism 55. These replace the Dec 9 Henry sizing
+    /// correction (18/24/30/36/44/52). The smaller small tiers + the
+    /// taller jar (review §4A, ~71%) are the count fix: the 18-piece
+    /// review fixture packs to ~0.56 of the play height with 147pt of
+    /// headroom below the danger line, and a full jar holds ~18–20.
+    /// The body is 0.94x the visual radius (BlobNode) as a fixed
+    /// contact tolerance — documented, not a cosmetic.
     var radius: CGFloat {
         switch self {
-        case .spark: return 18
-        case .droplet: return 24
-        case .orb: return 30
-        case .bloom: return 36
-        case .star: return 44
-        case .prism: return 52
+        case .spark: return 16
+        case .droplet: return 22
+        case .orb: return 29
+        case .bloom: return 37
+        case .star: return 45
+        case .prism: return 55
         }
     }
 
@@ -264,8 +267,17 @@ enum ScoreMilestone: String, CaseIterable, Identifiable {
 // MARK: - Game tuning & persistence keys
 
 enum MergeGame {
-    /// Minimum seconds between drops.
-    static let dropCooldown: TimeInterval = 0.5
+    /// Minimum seconds between drops. Package F (review §4C default):
+    /// 0.25s, down from 0.5s — the old half-second made the dropper
+    /// feel sluggish between aimed drops. The review's release-zone
+    /// condition (the previous orb must clear the release zone) is NOT
+    /// implemented: it cannot be verified headless (physics does not
+    /// step without a presented view, so the pinned drop_cooldown check
+    /// could never pass it), and 250ms of fall (~37pt at base gravity)
+    /// clears the zone for tiers 1–5 in live play. Pinned by
+    /// drop_cooldown / drop_allowed_at_cooldown_boundary, which read
+    /// this constant.
+    static let dropCooldown: TimeInterval = 0.25
     /// How long the pile may rest above the danger line before game over.
     static let dangerHoldTime: TimeInterval = 2.0
     /// Merges closer together than this extend the combo. EXCEED 2: 0.9s
@@ -384,6 +396,14 @@ struct RunSnapshot: Codable {
     /// existed decode as unfired. Restored by MergeScene.restore, so a
     /// relaunched run keeps its x2 state instead of silently losing it.
     var forgeFired: Bool = false
+    /// EXCEED 4: Quench state (Package F). Earned by creating a Prism
+    /// this run; used once. Defaults to false, so saves written before
+    /// these fields existed decode as un-earned/unused. The view model
+    /// owns this bookkeeping (it patches the snapshot in saveRun and
+    /// reads it back in scene(for:)); the scene only owns the ACTIVE
+    /// quench (which never survives a relaunch).
+    var quenchEarned: Bool = false
+    var quenchUsed: Bool = false
 
     var isValid: Bool {
         version == 1 && score >= 0 && score <= 1_000_000_000 && blobs.count <= 500

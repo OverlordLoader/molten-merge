@@ -23,7 +23,6 @@ struct GameOverView: View {
 
     private var gameOverTitle: String {
         if viewModel.rescueWinThisRun { return "RESCUE CLEAR!" }
-        if viewModel.mode == .rush, viewModel.rushTimeRemaining <= 0 { return "TIME'S UP!" }
         return "GAME OVER"
     }
 
@@ -219,9 +218,10 @@ struct GameOverView: View {
                 // Mode switch, between runs only. The current mode's chip
                 // is disabled (it is already selected); a locked mode's
                 // chip is disabled with its threshold. Every enabled chip
-                // starts a run in that mode immediately.
+                // starts a run in that mode immediately. Package F: Rush
+                // is hidden here as in the Forge picker (review §4E).
                 HStack(spacing: 6) {
-                    ForEach(GameMode.allCases) { mode in
+                    ForEach(GameMode.allCases.filter { $0 != .rush }) { mode in
                         let unlocked = mode.isUnlocked(bestClassicScore: viewModel.best)
                         let isCurrent = viewModel.mode == mode
                         Button {
