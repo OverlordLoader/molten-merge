@@ -145,7 +145,7 @@ def main():
         # gameover.png caught the live game without the overlay. So wait
         # until the report file is actually rewritten for this launch, then
         # give the sheet/overlay 4s to present before screenshotting.
-        for screen in ("settings", "forge", "gameover"):
+        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover"):
             terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0
