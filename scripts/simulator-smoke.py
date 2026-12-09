@@ -20,7 +20,21 @@ def run(*args, timeout=120):
     # with no output and no failure — the run just died silently after
     # all 126 checks had already passed. A timeout turns that into a
     # fast, named failure instead.
-    return subprocess.check_output(args, text=True, stderr=subprocess.STDOUT, timeout=timeout)
+    #
+    # Retried once on timeout: the last three runs stalled on three
+    # DIFFERENT simctl calls (install, then io screenshot, then an
+    # unbounded call post-relaunch) while the app itself stayed green
+    # (126/126 checks, 4/4 relaunch, twice). That is a flaky simulator
+    # service on the runner, not the app — a fresh call usually goes
+    # through once the service recovers. Only timeouts retry; a real
+    # non-zero exit still fails immediately.
+    for attempt in range(2):
+        try:
+            return subprocess.check_output(args, text=True, stderr=subprocess.STDOUT, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if attempt == 1:
+                raise
+            time.sleep(5)
 
 
 def main():
