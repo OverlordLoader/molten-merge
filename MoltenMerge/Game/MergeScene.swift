@@ -73,6 +73,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     var theme: BlobTheme = .classic
     var reduceMotion = false {
         didSet {
+            // The fired-Forge ember jet obeys Reduce Motion too; refresh
+            // first so both directions (on and off) apply immediately.
+            refreshForgePresentation()
             guard reduceMotion else { return }
             // Keep transient popup/burst cleanup actions alive.
             let visuals = world.children.compactMap { ($0 as? BlobNode)?.childNode(withName: "visual") }
@@ -85,7 +88,6 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             childNode(withName: "jar")?.removeAllActions()
             childNode(withName: "jar")?.position = .zero
         }
-        refreshForgePresentation()
     }
     private var prepared = false
     private var clock: () -> TimeInterval = { CACurrentMediaTime() }
