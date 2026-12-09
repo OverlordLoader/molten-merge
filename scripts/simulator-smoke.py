@@ -150,7 +150,13 @@ def main():
         # the scene) and the Orb Codex (pushed from the Forge sheet by the
         # DEBUG --show-codex hook). They run last, so the fired-forge
         # launch's Supernova is already recorded when the Codex is shot.
-        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "codex"):
+        # EXCEED 2 adds two more, between them: the Cascade Composer at a
+        # low chain (x3: flame + CHAIN chip, no heat) and at x5+ (heat
+        # ignites: red shimmer, lowered danger line, HOT chip, taller
+        # flame). Both are staged AFTER the report is written (see
+        # NativeAcceptance) because the harness screenshots ~4s after the
+        # rewrite, long after the 1.4s chain window would lapse.
+        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex"):
             terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0

@@ -362,6 +362,25 @@ enum GlassRenderer {
         return glow
     }
 
+    /// EXCEED 2: the chain-heat shimmer — a red-orange wash that hangs
+    /// around the danger line while the jar is hot (chain x5+). Deeper red
+    /// than the fired-Forge gold so heat reads as danger, not reward.
+    /// Additive, so it lights the pile instead of covering it. Alpha is
+    /// driven by the scene's chainHeat scalar; the node is created once
+    /// (in MergeScene.prepareIfNeeded) and never rebuilt per merge.
+    static func chainHeatShimmer(size: CGSize) -> SKSpriteNode {
+        let shimmer = SKSpriteNode(texture: radialTexture(
+            size: size,
+            stops: [
+                (0.0, UIColor(red: 1.0, green: 0.25, blue: 0.10, alpha: 0.70)),
+                (0.45, UIColor(red: 1.0, green: 0.45, blue: 0.10, alpha: 0.28)),
+                (1.0, UIColor(red: 1.0, green: 0.40, blue: 0.10, alpha: 0.0)),
+            ]))
+        shimmer.blendMode = .add
+        shimmer.zPosition = -1
+        return shimmer
+    }
+
     /// Frosted-glass jar outline, open at the top. `rect` is in the caller's
     /// coordinate space; the node is positioned so children span the rect.
     /// `tint` recolors the outline for an equipped shop jar (nil = Classic).

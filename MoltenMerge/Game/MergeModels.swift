@@ -259,10 +259,47 @@ enum MergeGame {
     static let dropCooldown: TimeInterval = 0.5
     /// How long the pile may rest above the danger line before game over.
     static let dangerHoldTime: TimeInterval = 2.0
-    /// Merges closer together than this extend the combo.
-    static let comboWindow: TimeInterval = 0.9
+    /// Merges closer together than this extend the combo. EXCEED 2: 0.9s
+    /// -> 1.4s, Nova Drop's number (code breakdown S2). The old window
+    /// dropped chains between settle merges 1.2s apart; 1.4s sustains
+    /// them, while 1.5s gaps still reset, so chains are earnable, not free.
+    /// Pinned by combo_window_1.4_sustains_at_1.2s / expires_at_1.5s.
+    static let comboWindow: TimeInterval = 1.4
     /// Flat bonus when two Prisms annihilate (there is no tier 7).
     static let supernovaBonus = 2500
+
+    // Package E, EXCEED 2: Cascade Composer tuning. One table, so
+    // seasonal physics (EXCEED 8) can swap it per theme instead of
+    // branching through the scene.
+    /// Base world gravity (points/s^2). The scene restores exactly this
+    /// on reset; the hot chain scales it, never replaces it.
+    static let baseGravity: CGFloat = -12
+    /// Chain length that heats the jar: at x5+ the run gets harder.
+    static let chainHeatThreshold = 5
+    /// Chain heat cools at this rate per second once set, so one hot
+    /// chain burns for ~4s. Each further merge at x5+ refreshes it to 1.
+    static let chainHeatCoolRate: CGFloat = 0.25
+    /// While hot, orbs fall this much faster (gravity multiplier).
+    static let hotGravityScale: CGFloat = 1.2
+    /// While hot, the danger line drops this many points: the line
+    /// visibly tightens for as long as the heat lasts. The grace timer
+    /// itself is untouched — the tension IS the game.
+    static let hotDangerInset: CGFloat = 28
+    /// Merge-pop shockwave (code breakdown S1): radius is this multiple
+    /// of the newborn orb's radius, linear falloff, applied as a velocity
+    /// impulse to neighbours — never a teleport, never a pile rebuild.
+    static let shockwaveRadiusFactor: CGFloat = 2.6
+    /// Peak impulse (points/s) at the merge point for a chain-1 merge.
+    static let shockwaveBaseImpulse: CGFloat = 70
+    /// Extra peak impulse per chain level above 1. Big chains genuinely
+    /// shake the jar — and genuinely risk the run.
+    static let shockwavePerChainImpulse: CGFloat = 15
+    /// Shockwave strength stops scaling past this chain: the jar shakes,
+    /// it never explodes.
+    static let shockwaveChainCap = 8
+    /// Hard cap on any single body's speed after a shockwave, so repeated
+    /// pops can't fling an orb out of the jar.
+    static let shockwaveMaxSpeed: CGFloat = 320
 
     static let bestScoreKey = "moltenmerge.bestScore"
     static let hapticsEnabledKey = "moltenmerge.hapticsEnabled"

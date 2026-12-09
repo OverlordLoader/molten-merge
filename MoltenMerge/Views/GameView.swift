@@ -101,6 +101,13 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// True once a Supernova has fired the Forge this run: merge points
     /// x2 for the rest of the run. Run-scoped — cleared by restart().
     @Published var forgeFiredThisRun = false
+    // MARK: - Package E, EXCEED 2 state (Cascade Composer)
+    /// True while the jar is hot (chain x5+): orbs fall faster and the
+    /// danger line sits lower. Run-scoped — cleared by restart(). The
+    /// heat shimmer itself lives in the scene; the HUD only needs on/off
+    /// for the HOT chip and the flame color. A risk state, never a bought
+    /// one: nothing in the game buys the heat off.
+    @Published var chainHot = false
     /// Every Supernova ever recorded, with its unique shard pattern.
     @Published var supernovaRecords: [SupernovaRecord] = []
     /// Permanent Masterwork shards forged by Reforge.
@@ -966,6 +973,10 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // EXCEED 1: a fresh run starts with a cold Forge. Records, shards,
         // and the pending-Masterwork count are permanent and survive.
         forgeFiredThisRun = false
+        // EXCEED 2: a fresh run starts with a cold jar. (The scene's
+        // reset() also reports heat 0 through the delegate; this covers
+        // the no-scene-yet path.)
+        chainHot = false
         lastSettledScore = 0
         settledThisRun = false
         settledForCurrentGameOver = false
@@ -1049,6 +1060,13 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     func mergeScene(_ scene: MergeScene, didChangeCombo combo: Int) {
         if self.combo != combo { self.combo = combo }
         runMaxChain = max(runMaxChain, combo)
+    }
+
+    /// EXCEED 2: the chain-heat state (1.0 = just went hot at x5+, 0.0 =
+    /// burned out). Drives the HOT chip and the flame color; the shimmer
+    /// itself lives in the scene.
+    func mergeScene(_ scene: MergeScene, didChangeChainHeat heat: CGFloat) {
+        chainHot = heat > 0
     }
 
     /// Rush countdown, once per second from the scene. The HUD reads this.
@@ -1177,6 +1195,33 @@ struct GameView: View {
                         viewModel.drop(at: point, in: geo.size)
                     }
                 HUDView(viewModel: viewModel)
+                // EXCEED 2: the Cascade Composer's rising flame, beside
+                // the jar. One flame per chain level (capped at 6 shown),
+                // stacked hottest-on-top and reddening from x5 — the chain
+                // you are holding, at a glance, without leaving the jar.
+                // Overlay only: it never takes taps.
+                if viewModel.combo >= 1 && !viewModel.isGameOver {
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            VStack(spacing: 0) {
+                                ForEach((0..<min(viewModel.combo, 6)).reversed(), id: \.self) { level in
+                                    Image(systemName: "flame.fill")
+                                        .font(.system(size: 12 + CGFloat(level) * 3.5, weight: .black))
+                                        .foregroundColor(level >= 4 ? Palette.danger.swiftUIColor : Palette.best.swiftUIColor)
+                                }
+                                Text("×\(viewModel.combo)")
+                                    .font(.caption2.weight(.black))
+                                    .foregroundColor(.white.opacity(0.9))
+                            }
+                            .padding(.trailing, 2)
+                        }
+                        Spacer()
+                    }
+                    .allowsHitTesting(false)
+                    .animation(.easeInOut(duration: 0.15), value: viewModel.combo)
+                }
                 VStack {
                     Spacer()
                     // Earned jar tools: play controls, not a task list.
@@ -1302,13 +1347,15 @@ private struct HUDView: View {
                 }
                 // Visible cascade multiplier: climbs mid-cascade (x2, x3…)
                 // and falls back when the chain window lapses.
+                // EXCEED 2: at x5+ the chip turns red and says HOT — the
+                // chain you are holding, and the heat that comes with it.
                 if viewModel.combo >= 2 {
                     HStack(spacing: 4) {
                         Image(systemName: "flame.fill")
-                        Text("CHAIN ×\(viewModel.combo)")
+                        Text(viewModel.chainHot ? "CHAIN ×\(viewModel.combo) · HOT" : "CHAIN ×\(viewModel.combo)")
                     }
                     .font(.caption.weight(.black))
-                    .foregroundColor(Palette.best.swiftUIColor)
+                    .foregroundColor(viewModel.chainHot ? Palette.danger.swiftUIColor : Palette.best.swiftUIColor)
                     .transition(.scale.combined(with: .opacity))
                 }
                 // EXCEED 1: the fired Forge — a Supernova this run lit it,

@@ -82,6 +82,12 @@ enum NativeAcceptance {
             checks["combo_state_flows_to_view_model"] = milestoneVM.combo == 3
             milestoneVM.mergeScene(milestoneScene, didChangeCombo: 0)
             checks["combo_clears_to_zero"] = milestoneVM.combo == 0
+            // EXCEED 2: chain-heat state flows scene -> view model too:
+            // the HOT chip reads it, and it clears when the heat burns out.
+            milestoneVM.mergeScene(milestoneScene, didChangeChainHeat: 1.0)
+            checks["chain_heat_flows_to_view_model"] = milestoneVM.chainHot
+            milestoneVM.mergeScene(milestoneScene, didChangeChainHeat: 0.0)
+            checks["chain_heat_clears_to_cold"] = !milestoneVM.chainHot
             milestoneVM.mergeScene(milestoneScene, didChangeScore: 12_000)
             checks["milestone_score_threshold"] = milestoneVM.achievedMilestones.contains(.score10000)
                 && !milestoneVM.achievedMilestones.contains(.score25000)
@@ -909,6 +915,28 @@ enum NativeAcceptance {
             let physics = liveScene.snapshot(continueUsed: false, isNewBest: false)
             checks["live_physics_contact_merges_sparks"] = physics.score == 30 && physics.blobs.count == 1 && physics.blobs.first?.tier == .droplet
 
+            // EXCEED 2: the merge pop is real physics, not just a visual.
+            // Two overlapping sparks merge, and the shockwave shoves a
+            // Spark standing 60pt to the right (inside 2.6x the newborn
+            // Droplet's radius) — sampled 0.5s in, it is still travelling
+            // right from the impulse. The neighbour is a Spark, not a
+            // Bloom: a Bloom's radius would put its edge on the pair and
+            // the contact push would confound the measurement. The
+            // neighbour cannot merge with the pair first: it stands 53pt
+            // from the nearest parent (clear of the 40pt touch distance),
+            // and the pair overlaps each other, so their contact fires
+            // on the first step.
+            liveScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .spark, x: 0.48, y: 0.4, vx: 0, vy: 0),
+                        .init(tier: .spark, x: 0.52, y: 0.4, vx: 0, vy: 0),
+                        .init(tier: .spark, x: 0.674, y: 0.4, vx: 0, vy: 0)]))
+            live.setAppActive(true)
+            try? await Task.sleep(for: .milliseconds(500))
+            let shoved = liveScene.snapshot(continueUsed: false, isNewBest: false)
+            let neighbourVelocity = shoved.blobs.first { $0.tier == .spark }?.vx ?? 0
+            checks["live_shockwave_shoves_neighbour_right"] = neighbourVelocity > 3
+
             // Representative stable pile for screenshot and separate-process recovery.
             liveScene.restore(RunSnapshot(score: 2500, current: .orb, next: .bloom,
                 gameOver: false, continueUsed: true, isNewBest: true,
@@ -1028,6 +1056,69 @@ enum NativeAcceptance {
             try data.write(to: folder.appendingPathComponent(name), options: .atomic)
         } catch {
             assertionFailure("Acceptance report could not be written: \(error)")
+        }
+        // EXCEED 2: post-report chain staging. The harness screenshots
+        // ~4s after this report is rewritten, so a chain built before the
+        // write would be dead on arrival (1.4s window). The cascade is
+        // therefore built AFTER the write, on the live scene, with real
+        // merges at controlled times: a dense mid-run pile, then one
+        // touching pair every 0.7s via debugAddTouchingPair (real contact
+        // path — real score, real chain step, real shockwave, real heat;
+        // only the TIMING is staged). --show-chain lands at x3 (low
+        // chain: flame + chip, no heat); --show-chain-hot lands at x5
+        // (heat ignites: red shimmer, lowered danger line, HOT chip,
+        // taller flame). Same class as the other --show-* hooks — DEBUG-
+        // only staging of real gameplay, not a mock. The pairs sit above
+        // the pile (y 0.62) so their shockwaves push DOWN into it, never
+        // up toward the danger line; the pile top is at y 0.36, the line
+        // at 0.76. The last pair lands ~3.8s after the write (hot) /
+        // ~3.6s (low), so the chain is live when the harness shoots at
+        // ~4-5s — and the heat outlives the chain by ~4s either way.
+        if ProcessInfo.processInfo.arguments.contains("--show-chain")
+            || ProcessInfo.processInfo.arguments.contains("--show-chain-hot") {
+            let hot = ProcessInfo.processInfo.arguments.contains("--show-chain-hot")
+            Task { @MainActor in
+                live.setAppActive(true)
+                try? await Task.sleep(for: .milliseconds(300))
+                // Classic first: a previous screenshot launch may have
+                // left Rush/Rescue selected, and the mode persists.
+                live.startClassicRun()
+                liveScene.restore(RunSnapshot(score: 4000, current: .orb, next: .bloom,
+                    gameOver: false, continueUsed: false, isNewBest: true,
+                    blobs: [
+                        .init(tier: .spark, x: 0.10, y: 0.0606, vx: 0, vy: 0),
+                        .init(tier: .droplet, x: 0.24, y: 0.0606, vx: 0, vy: 0),
+                        .init(tier: .spark, x: 0.38, y: 0.0606, vx: 0, vy: 0),
+                        .init(tier: .orb, x: 0.56, y: 0.0606, vx: 0, vy: 0),
+                        .init(tier: .droplet, x: 0.78, y: 0.0606, vx: 0, vy: 0),
+                        .init(tier: .spark, x: 0.92, y: 0.0606, vx: 0, vy: 0),
+                        .init(tier: .droplet, x: 0.16, y: 0.2020, vx: 0, vy: 0),
+                        .init(tier: .orb, x: 0.36, y: 0.2020, vx: 0, vy: 0),
+                        .init(tier: .bloom, x: 0.72, y: 0.2020, vx: 0, vy: 0),
+                        .init(tier: .spark, x: 0.91, y: 0.2020, vx: 0, vy: 0),
+                        .init(tier: .orb, x: 0.20, y: 0.3636, vx: 0, vy: 0),
+                        .init(tier: .star, x: 0.55, y: 0.3636, vx: 0, vy: 0),
+                    ]))
+                // Jar geometry mirrors layoutJar (side margin 24, floor
+                // 96, mouth at height-168): the pairs are placed in
+                // scene points from normalized fractions, not hardcoded
+                // to the 393x759 screenshot scene.
+                let jarLeft: CGFloat = 24
+                let jarSpan = liveScene.size.width - 48
+                let floorY: CGFloat = 96
+                let jarHeight = liveScene.size.height - 168 - 96
+                let pairs: [(BlobTier, CGFloat)] = hot
+                    ? [(.spark, 0.25), (.droplet, 0.40), (.orb, 0.55), (.bloom, 0.70), (.star, 0.85)]
+                    : [(.spark, 0.30), (.droplet, 0.55), (.orb, 0.80)]
+                try? await Task.sleep(for: .seconds(hot ? 0.7 : 1.9))
+                for pair in pairs {
+                    liveScene.debugAddTouchingPair(
+                        tier: pair.0,
+                        at: CGPoint(x: jarLeft + pair.1 * jarSpan,
+                                    y: floorY + 0.62 * jarHeight))
+                    try? await Task.sleep(for: .seconds(0.7))
+                }
+            }
         }
     }
 }

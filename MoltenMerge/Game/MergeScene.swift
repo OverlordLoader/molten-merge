@@ -18,8 +18,19 @@ protocol MergeSceneDelegate: AnyObject {
     /// Rush countdown: seconds left in the run. Reported only when the
     /// displayed whole second changes, so the HUD isn't redrawn every frame.
     func mergeScene(_ scene: MergeScene, didChangeRushTimeRemaining remaining: TimeInterval)
+    /// EXCEED 2: the chain-heat state changed (1.0 = the jar just went hot
+    /// at chain x5+, 0.0 = the heat burned out). The view model only needs
+    /// on/off for the HOT chip; the shimmer itself lives in the scene.
+    func mergeScene(_ scene: MergeScene, didChangeChainHeat heat: CGFloat)
     func mergeSceneCheckpoint(_ scene: MergeScene)
     func mergeSceneDidEnd(_ scene: MergeScene)
+}
+
+extension MergeSceneDelegate {
+    /// Default: chain heat is optional for conformers that only care about
+    /// score/combo. GameViewModel implements it; the acceptance suite
+    /// drives it directly on a view model.
+    func mergeScene(_ scene: MergeScene, didChangeChainHeat heat: CGFloat) {}
 }
 
 private enum PhysicsCategory {
@@ -42,7 +53,12 @@ final class BlobNode: SKNode {
         body.categoryBitMask = PhysicsCategory.blob
         body.contactTestBitMask = PhysicsCategory.blob
         body.collisionBitMask = PhysicsCategory.blob | PhysicsCategory.wall
-        body.restitution = 0.22
+        // EXCEED 2: restitution 0.22 -> 0.1, the genre consensus (Nova
+        // Drop 0.08, Phaser/Box2D clones 0.1). Ours was bouncier than the
+        // genre: piles jittered instead of settling. Pinned by
+        // restitution_is_0.1; the settled-pile screenshots are the feel
+        // check — dense and still, not dead.
+        body.restitution = 0.1
         body.friction = 0.45
         body.linearDamping = 0.12
         body.allowsRotation = false
@@ -154,6 +170,27 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private var forgeGlowNode: SKSpriteNode?
     private var forgeEmberNode: SKEmitterNode?
 
+    // EXCEED 2: Cascade Composer chain heat. A merge at chain x5+ sets
+    // chainHeat to 1; every further merge at x5+ refreshes it, otherwise
+    // update() cools it toward 0 over ~4s. While chainHeat > 0 the run is
+    // genuinely harder — orbs fall faster (gravity x1.2) and the danger
+    // line drops 28pt — and the jar shows it (red shimmer + ember jet
+    // around the line). This is a RISK mechanic, not a boost: the heat is
+    // the price of the big multiplier, never a paid escape — nothing buys
+    // it off. Presentation rule, same as EXCEED 1: the heat is a decaying
+    // scalar refreshed by merge events; the glow + jet nodes are created
+    // once and only their alpha / birth rate moves. Physics reads only
+    // the scalar (gravity + the effective danger line), never the nodes.
+    private(set) var chainHeat: CGFloat = 0
+    private var lastReportedChainHeat: CGFloat = 0
+    private var chainHeatGlowNode: SKSpriteNode?
+    private var chainHeatEmberNode: SKEmitterNode?
+
+    /// The danger line's live height: lowered by the chain heat, so the
+    /// line visibly tightens while the jar is hot. The grace timer is
+    /// untouched — a merge during the grace window still saves the run.
+    var effectiveDangerY: CGFloat { dangerY - MergeGame.hotDangerInset * chainHeat }
+
     // MARK: - Setup
 
     override func didMove(to view: SKView) {
@@ -164,7 +201,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         guard !prepared else { return }
         prepared = true
         physicsWorld.contactDelegate = self
-        physicsWorld.gravity = CGVector(dx: 0, dy: -12)
+        physicsWorld.gravity = CGVector(dx: 0, dy: MergeGame.baseGravity)
 
         addChild(statics)
         addChild(world)
@@ -193,6 +230,26 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         jet.zPosition = -1
         addChild(jet)
         forgeEmberNode = jet
+        // EXCEED 2: chain-heat presentation nodes, created ONCE here.
+        // They survive reset() (scene children, not world children) and
+        // are never rebuilt per merge — only alpha / birth rate move,
+        // driven by chainHeat in update(). The glow hangs on the danger
+        // line (the thing the heat threatens); the jet rises from just
+        // below it, so hot embers visibly climb past the line.
+        let heatGlow = GlassRenderer.chainHeatShimmer(
+            size: CGSize(width: size.width * 1.1, height: 260))
+        heatGlow.name = "chainHeatGlow"
+        heatGlow.position = CGPoint(x: size.width / 2, y: dangerY)
+        heatGlow.alpha = 0
+        addChild(heatGlow)
+        chainHeatGlowNode = heatGlow
+        let heatJet = GlassRenderer.emberEmitter()
+        heatJet.name = "chainHeatEmbers"
+        heatJet.particleBirthRate = 0
+        heatJet.position = CGPoint(x: size.width / 2, y: dangerY - 60)
+        heatJet.zPosition = -1
+        addChild(heatJet)
+        chainHeatEmberNode = heatJet
         currentTier = .spark
         nextTier = drawDropTier()
         gameDelegate?.mergeScene(self, didChangeScore: 0)
@@ -491,12 +548,32 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         lastMergeAt = now
         gameDelegate?.mergeScene(self, didChangeCombo: comboCount)
 
+        // EXCEED 2: the chain heats the jar at x5+. The heat is the price
+        // of the big multiplier: while it burns, orbs fall faster and the
+        // danger line drops (see update()). A further merge at x5+
+        // refreshes it to full; otherwise it cools over ~4s. The ignition
+        // moment gets the combo arpeggio + a heavy haptic — the same
+        // announcement shape as the Supernova, smaller.
+        if comboCount >= MergeGame.chainHeatThreshold {
+            let justIgnited = chainHeat == 0
+            chainHeat = 1.0
+            refreshChainHeatPresentation()
+            if justIgnited {
+                reportChainHeat()
+                SoundManager.shared.play(.combo)
+                Haptics.heavy()
+            }
+        }
+
         // Two Prisms annihilate: there is no tier 7, just a supernova.
         if tier == .prism {
             gameDelegate?.mergeScene(self, didReachMilestone: .firstSupernova)
             gameDelegate?.mergeScene(self, didMerge: .supernova)
             world.addChild(GlassRenderer.burst(at: mid, color: .white))
             world.addChild(GlassRenderer.burst(at: mid, color: theme.skColor(for: .prism)))
+            // EXCEED 2: a Supernova pops too — the annihilation shoves the
+            // jar just like any merge, at Prism radius.
+            applyMergeShockwave(at: mid, newbornRadius: BlobTier.prism.radius)
             // EXCEED 1: the firing merge pays the flat bonus; a Supernova
             // that lands while the Forge is ALREADY fired pays double.
             // Then the Forge fires for the rest of the run: merge points
@@ -519,6 +596,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let blob = BlobNode(tier: next, theme: theme)
         blob.position = mid
         world.addChild(blob)
+        // EXCEED 2: every merge pops — a radial velocity impulse to the
+        // neighbours, radius 2.6x the newborn's radius, strength scaled
+        // with the chain. This is what makes big chains shake the jar and
+        // risk the run. Applied here, after the newborn exists, so the
+        // newborn itself (distance 0 from the merge point) is untouched.
+        applyMergeShockwave(at: mid, newbornRadius: next.radius)
         gameDelegate?.mergeScene(self, didMerge: .tier(next))
         if !reduceMotion, let visual = blob.childNode(withName: "visual") {
             visual.setScale(0.55)
@@ -537,7 +620,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             forgeHeat = min(1, forgeHeat + 0.2)
             refreshForgePresentation()
         }
-        addScore(points, at: mid, label: comboCount >= 3 ? "MERGE x\(comboCount)" : nil)
+        // EXCEED 2: at x5+ the score popup says so — the multiplier the
+        // player is holding, and the heat that comes with it, on screen.
+        addScore(points, at: mid, label: comboCount >= MergeGame.chainHeatThreshold
+            ? "CHAIN x\(comboCount) · HOT"
+            : comboCount >= 3 ? "MERGE x\(comboCount)" : nil)
 
         SoundManager.shared.play(.merge(tier: next.rawValue))
         switch next.rawValue {
@@ -581,6 +668,78 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         forgeEmberNode?.particleBirthRate = (forgeFired && !reduceMotion) ? 25 + 75 * forgeHeat : 0
     }
 
+    // MARK: - EXCEED 2: merge-pop shockwave + chain heat
+
+    /// The merge pop (code breakdown S1): a radial velocity impulse to
+    /// every neighbour inside 2.6x the newborn's radius, linear falloff,
+    /// strength scaled with the chain (S2's burst/speed scaling extended
+    /// from visuals to physics). This runs inside the physics step's
+    /// merge handling, on bodies that already exist: it changes velocity
+    /// only — never position, never a teleport, never a pile rebuild
+    /// (S7: never teleport a body without waking it; we don't teleport
+    /// at all). The newborn sits exactly at the merge point (distance 0)
+    /// and is skipped, so a merge never shoves its own child.
+    private func applyMergeShockwave(at point: CGPoint, newbornRadius: CGFloat) {
+        let radius = MergeGame.shockwaveRadiusFactor * newbornRadius
+        let scaledChain = min(comboCount, MergeGame.shockwaveChainCap)
+        let peak = MergeGame.shockwaveBaseImpulse
+            + MergeGame.shockwavePerChainImpulse * CGFloat(max(0, scaledChain - 1))
+        for blob in world.children.compactMap({ $0 as? BlobNode }) {
+            guard let body = blob.physicsBody else { continue }
+            let dx = blob.position.x - point.x
+            let dy = blob.position.y - point.y
+            let distance = hypot(dx, dy)
+            guard distance > 1, distance < radius else { continue }
+            let falloff = 1 - distance / radius
+            let speed = peak * falloff
+            var velocity = CGVector(dx: body.velocity.dx + dx / distance * speed,
+                                    dy: body.velocity.dy + dy / distance * speed)
+            let magnitude = hypot(velocity.dx, velocity.dy)
+            if magnitude > MergeGame.shockwaveMaxSpeed {
+                velocity = CGVector(dx: velocity.dx / magnitude * MergeGame.shockwaveMaxSpeed,
+                                    dy: velocity.dy / magnitude * MergeGame.shockwaveMaxSpeed)
+            }
+            body.velocity = velocity
+        }
+    }
+
+    /// Drives the chain-heat presentation nodes from the chainHeat scalar.
+    /// Same shape as refreshForgePresentation: no allocation, no rebuilds,
+    /// only alpha and birth rate move. The shimmer breathes (a slow sine)
+    /// unless Reduce Motion is on, in which case it sits at a flat alpha.
+    private func refreshChainHeatPresentation() {
+        let shimmer: CGFloat
+        if reduceMotion {
+            shimmer = 0.5 * chainHeat
+        } else {
+            let breathe = 0.42 + 0.18 * abs(sin(Double(chainHeat) * 9 + clock()))
+            shimmer = CGFloat(breathe) * chainHeat
+        }
+        chainHeatGlowNode?.alpha = chainHeat > 0 ? shimmer : 0
+        chainHeatEmberNode?.particleBirthRate = (!reduceMotion && chainHeat > 0) ? 60 * chainHeat : 0
+    }
+
+    /// Reports the heat state to the view model, but only on a real change:
+    /// ignition (1.0) and burnout (0.0). The decay between them is scene
+    /// presentation only — the HUD needs on/off, not a per-frame scalar.
+    private func reportChainHeat() {
+        guard chainHeat != lastReportedChainHeat else { return }
+        lastReportedChainHeat = chainHeat
+        gameDelegate?.mergeScene(self, didChangeChainHeat: chainHeat)
+    }
+
+    /// Clears the chain heat (restart, restore, suspend, Continue): the
+    /// gravity, danger line, shimmer, and HUD all return to cold together.
+    /// The delegate is told only if it previously heard the jar was hot.
+    private func clearChainHeat() {
+        chainHeat = 0
+        physicsWorld.gravity = CGVector(dx: 0, dy: MergeGame.baseGravity)
+        refreshChainHeatPresentation()
+        dangerLine?.position.y = dangerY
+        dangerCountdownLabel?.position.y = dangerY + 30
+        reportChainHeat()
+    }
+
     /// Gentle shake-lite on big merges: a quick jitter of the world node.
     private func shake(intensity: CGFloat) {
         guard !reduceMotion else { return }
@@ -621,6 +780,22 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
         refreshForgePresentation()
 
+        // EXCEED 2: chain heat cools toward 0 over ~4s. While it burns,
+        // gravity runs hotter (orbs fall faster) and the danger line sits
+        // lower (the line visibly tightens); both ease back as it cools.
+        // The grace timer is untouched — the heat is the risk, the timer
+        // is still the save.
+        if chainHeat > 0 {
+            chainHeat = max(0, chainHeat - dt * MergeGame.chainHeatCoolRate)
+            if chainHeat == 0 { reportChainHeat() }
+        }
+        physicsWorld.gravity = CGVector(
+            dx: 0,
+            dy: MergeGame.baseGravity * (1 + (MergeGame.hotGravityScale - 1) * chainHeat))
+        refreshChainHeatPresentation()
+        dangerLine?.position.y = effectiveDangerY
+        dangerCountdownLabel?.position.y = effectiveDangerY + 30
+
         // Rush clock: the run ends at the limit or on overflow, whichever
         // comes first. dt is 0 on the first frame (lastUpdate was 0).
         tickRushTimer(dt: dt)
@@ -633,9 +808,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
         // A blob counts against the line only when it is nearly settled —
         // freshly dropped blobs fall through the zone too fast to count.
+        // EXCEED 2: the line is the EFFECTIVE line — lowered while the jar
+        // is hot, so a hot chain can end a run the cold line would spare.
         let crowded = blobs.contains { blob in
             guard let v = blob.physicsBody?.velocity else { return false }
-            return blob.position.y + blob.tier.radius * 0.5 > dangerY
+            return blob.position.y + blob.tier.radius * 0.5 > effectiveDangerY
                 && hypot(v.dx, v.dy) < 70
         }
         if crowded {
@@ -698,6 +875,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         forgeFired = false
         forgeHeat = 0
         refreshForgePresentation()
+        // EXCEED 2: a fresh run starts with a cold jar, too — no leftover
+        // heat, fast gravity, or lowered danger line from the last run.
+        clearChainHeat()
         // A restarted Rush run gets a full clock; the duration itself is
         // mode config and survives reset. A relaunched Rush run also
         // restarts the clock at full (the snapshot carries no timer state)
@@ -748,6 +928,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         dangerCountdownLabel?.setScale(1)
         gameOver = false
         isPaused = false
+        // EXCEED 2: a Continue is a fresh start at the top of the jar —
+        // the heat does not survive it.
+        clearChainHeat()
         gameDelegate?.mergeScene(self, didChangeCombo: 0)
         SoundManager.shared.play(.resume)
     }
@@ -768,6 +951,10 @@ extension MergeScene {
         lastUpdate = 0
         lastMergeAt = -10
         comboCount = 0
+        // EXCEED 2: suspending (Settings, Forge, background) ends the
+        // chain — and the heat with it, so the jar never resumes hot with
+        // no chain on screen.
+        clearChainHeat()
         gameDelegate?.mergeScene(self, didChangeCombo: 0)
     }
 
@@ -801,6 +988,10 @@ extension MergeScene {
         forgeFired = saved.forgeFired
         forgeHeat = forgeFired ? 0.8 : 0
         refreshForgePresentation()
+        // EXCEED 2: chain heat is transient (it burns out in ~4s) and is
+        // NOT in the snapshot — a restored run always starts cold, with
+        // base gravity and the full danger line.
+        clearChainHeat()
         dangerTime = 0
         dangerCountdownLabel?.isHidden = true
         dangerCountdownLabel?.setScale(1)
@@ -842,12 +1033,36 @@ extension MergeScene {
         // children, not rebuilt), but their positions track the scene size.
         forgeGlowNode?.position = CGPoint(x: newSize.width / 2, y: newSize.height * 0.30)
         forgeEmberNode?.position = CGPoint(x: newSize.width / 2, y: floorY + 10)
+        // EXCEED 2: the heat nodes track the danger line, which layoutJar
+        // just recomputed for the new size.
+        chainHeatGlowNode?.position = CGPoint(x: newSize.width / 2, y: dangerY)
+        chainHeatEmberNode?.position = CGPoint(x: newSize.width / 2, y: dangerY - 60)
         restore(saved)
         setSuspended(wasPaused)
     }
 }
 #if DEBUG
 extension MergeScene {
+    /// DEBUG-only screenshot staging: adds two touching blobs of the given
+    /// tier at the given point. Real physics merges them on the next step
+    /// through the normal contact path (didBegin -> mergeIfEligible), so
+    /// the merge, its score, its chain step, its shockwave, and its heat
+    /// are all real — only the TIMING is staged. The --show-chain hooks
+    /// use this because the harness screenshots ~4s after the report is
+    /// written, long after the 1.4s chain window would lapse on a
+    /// hook-staged chain; the pairs are added after the report instead,
+    /// timed to be live at screenshot time.
+    func debugAddTouchingPair(tier: BlobTier, at point: CGPoint) {
+        guard prepared, !gameOver, !isPaused else { return }
+        let r = tier.radius
+        let a = BlobNode(tier: tier, theme: theme)
+        let b = BlobNode(tier: tier, theme: theme)
+        a.position = CGPoint(x: point.x - r * 0.55, y: point.y)
+        b.position = CGPoint(x: point.x + r * 0.55, y: point.y)
+        world.addChild(a)
+        world.addChild(b)
+    }
+
     static func regressionChecks() -> [String: Bool] {
         var checks: [String: Bool] = [:]
         let scene = MergeScene(size: CGSize(width: 393, height: 759))
@@ -906,6 +1121,96 @@ extension MergeScene {
         testTime += MergeGame.comboWindow + 0.1
         scene.update(10)
         checks["combo_expires_after_window"] = scene.comboCount == 0
+        // EXCEED 2: Cascade Composer — the 1.4s chain window, the
+        // merge-pop shockwave, the x5+ heat, and the 0.1 restitution.
+        // Window boundary, both sides: merges 1.2s apart sustain the
+        // chain (the old 0.9s window dropped them); merges 1.5s apart
+        // reset it, so chains are earnable, not free.
+        checks["combo_window_is_1.4"] = MergeGame.comboWindow == 1.4
+        checks["restitution_is_0.1"] = BlobNode(tier: .spark, theme: .classic).physicsBody?.restitution == 0.1
+        scene.reset()
+        let mergeSparks: () -> Void = {
+            let a = BlobNode(tier: .spark, theme: .classic)
+            let b = BlobNode(tier: .spark, theme: .classic)
+            a.position = CGPoint(x: 170, y: 180)
+            b.position = CGPoint(x: 210, y: 180)
+            scene.world.addChild(a)
+            scene.world.addChild(b)
+            scene.mergeIfEligible(a, b)
+        }
+        mergeSparks() // chain 1: a Spark merge creates a Droplet, +30
+        testTime += 1.2
+        mergeSparks() // chain 2, still inside the 1.4s window: +60
+        checks["combo_window_1.4_sustains_at_1.2s"] = scene.comboCount == 2 && scene.score == 90
+        testTime += 1.5
+        mergeSparks() // 1.5s gap: the window lapsed, chain 1 again, +30
+        checks["combo_window_expires_at_1.5s"] = scene.comboCount == 1 && scene.score == 120
+        // Shockwave: a merge shoves a neighbour inside 2.6x the newborn
+        // radius, leaves a far blob alone, and never moves anything but
+        // velocity — the newborn sits exactly at the midpoint, the
+        // neighbour stays where it was, only its velocity changes.
+        scene.reset()
+        let pairA = BlobNode(tier: .spark, theme: .classic)
+        let pairB = BlobNode(tier: .spark, theme: .classic)
+        pairA.position = CGPoint(x: 170, y: 180)
+        pairB.position = CGPoint(x: 210, y: 180)
+        let near = BlobNode(tier: .droplet, theme: .classic)
+        near.position = CGPoint(x: 235, y: 180) // 45pt from the merge point, inside 2.6 x 27 = 70.2
+        let far = BlobNode(tier: .bloom, theme: .classic)
+        far.position = CGPoint(x: 310, y: 180) // 120pt away, outside the radius
+        scene.world.addChild(pairA)
+        scene.world.addChild(pairB)
+        scene.world.addChild(near)
+        scene.world.addChild(far)
+        scene.mergeIfEligible(pairA, pairB)
+        let newborn = scene.world.children.compactMap { $0 as? BlobNode }
+            .first { $0.tier == .droplet && $0.position == CGPoint(x: 190, y: 180) }
+        let nearVelocity = near.physicsBody?.velocity ?? .zero
+        let farVelocity = far.physicsBody?.velocity ?? .zero
+        checks["shockwave_shoves_neighbours"] = newborn != nil
+            && nearVelocity.dx > 20 && abs(nearVelocity.dy) < 1
+            && farVelocity == .zero
+        checks["shockwave_never_teleports"] = near.position == CGPoint(x: 235, y: 180)
+            && far.position == CGPoint(x: 310, y: 180)
+        // Shockwave strength scales with the chain: the same neighbour at
+        // the same distance gets shoved harder by a chain-5 merge than by
+        // a chain-1 merge.
+        let chain1Shove = nearVelocity.dx
+        scene.reset()
+        for _ in 0..<4 { mergeSparks() } // warm the chain to 4, elsewhere
+        let hotA = BlobNode(tier: .spark, theme: .classic)
+        let hotB = BlobNode(tier: .spark, theme: .classic)
+        hotA.position = CGPoint(x: 280, y: 320)
+        hotB.position = CGPoint(x: 320, y: 320)
+        let hotNear = BlobNode(tier: .droplet, theme: .classic)
+        hotNear.position = CGPoint(x: 345, y: 320) // 45pt from this merge point too
+        scene.world.addChild(hotA)
+        scene.world.addChild(hotB)
+        scene.world.addChild(hotNear)
+        scene.mergeIfEligible(hotA, hotB) // chain 5: heat ignites here
+        let chain5Shove = hotNear.physicsBody?.velocity.dx ?? 0
+        checks["shockwave_scales_with_chain"] = chain5Shove > chain1Shove * 1.3
+        // Chain heat: five quick merges ignite it — one update frame in,
+        // gravity runs hotter, the danger line has dropped, the shimmer
+        // is lit. Forty-five 0.1s frames cool it out (~4s) and release
+        // everything; a restart cools it at once.
+        scene.reset()
+        for _ in 0..<5 { mergeSparks() }
+        scene.update(20)
+        checks["chain_heat_triggers_at_five"] = scene.chainHeat > 0.9
+            && scene.physicsWorld.gravity.dy < MergeGame.baseGravity * 1.1
+            && scene.effectiveDangerY < scene.dangerY - 20
+            && (scene.chainHeatGlowNode?.alpha ?? 0) > 0
+        for i in 1...45 { scene.update(20 + Double(i) * 0.1) }
+        checks["chain_heat_cools_and_releases"] = scene.chainHeat == 0
+            && scene.physicsWorld.gravity.dy == MergeGame.baseGravity
+            && scene.effectiveDangerY == scene.dangerY
+            && (scene.chainHeatGlowNode?.alpha ?? 1) == 0
+        for _ in 0..<5 { mergeSparks() }
+        scene.reset()
+        checks["chain_heat_resets_on_restart"] = scene.chainHeat == 0
+            && scene.physicsWorld.gravity.dy == MergeGame.baseGravity
+            && (scene.chainHeatGlowNode?.alpha ?? 1) == 0
         scene.reduceMotion = true
         scene.shake(intensity: 9)
         checks["reduced_motion_no_shake"] = scene.childNode(withName: "jar")?.action(forKey: "shake") == nil
