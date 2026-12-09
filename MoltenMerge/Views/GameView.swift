@@ -1276,7 +1276,12 @@ struct GameView: View {
                         viewModel.aim(at: point, in: geo.size)
                         viewModel.drop(at: point, in: geo.size)
                     }
+                // fixedSize: the HUD must stay its ideal height. Without
+                // it, any flexible view inside lets the ZStack's
+                // full-height proposal stretch the HUD to fill the screen
+                // (status mid-screen, hook strip at the bottom).
                 HUDView(viewModel: viewModel)
+                    .fixedSize(horizontal: false, vertical: true)
                 // EXCEED 2: the Cascade Composer's rising flame, beside
                 // the jar. One flame per chain level (capped at 6 shown),
                 // stacked hottest-on-top and reddening from x5 — the chain
@@ -1460,11 +1465,14 @@ private struct HUDView: View {
                 // One status line, highest priority wins: the chain you
                 // are holding, the fired Forge, the mode clock, then the
                 // next target. Never a stack of chips.
-                VStack(alignment: .leading, spacing: 0) {
-                    Spacer(minLength: 0)
-                    statusLine
-                    Spacer(minLength: 0)
-                }
+                // NO vertical Spacer here: a Spacer inside the HUD makes
+                // the whole HUD flexible, and the ZStack's full-height
+                // proposal then stretches it to fill the screen — the
+                // status line landed mid-screen and the hook strip at the
+                // bottom (CI 48290179491). The line is a fixed child of
+                // the row, optically centered on the score value.
+                statusLine
+                    .padding(.top, 16)
                 Spacer()
                 VStack(spacing: 2) {
                     Text("NEXT")

@@ -138,30 +138,41 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     /// The look-fix test pile: a designed 23-orb mixed board (shared by
     /// the --show-fired-forge hook and the lookfix regression check).
-    /// Rows at jar-height fractions 0.06 / 0.19 / 0.32 / 0.44 / 0.58 /
-    /// 0.69; no overlaps except the intended touching Prism pair at
-    /// (0.26, 0.58) / (0.50, 0.58), which fires the Supernova. The pile
-    /// top sits at 0.73–0.75, below the danger line at 0.76 — verified
-    /// numerically for the 375x667, 393x759, and 402x874 scenes at the
-    /// Dec 9 radii (18/24/30/36/44/52). Fractions are of the current
-    /// layout: (x, y, tier) with x across the jar width and y up from
-    /// the floor.
+    /// A SETTLED HEAP, not a grid: the old grid staged rows with
+    /// vertical gaps, so on restore it collapsed, same-tier orbs met,
+    /// and the Supernova shockwave cascaded it 23 -> 11 visible (CI
+    /// 48290179491). Every heap orb already rests on the floor or is
+    /// nestled on two orbs below (raised 8pt, so it falls 8pt and
+    /// settles instead of the old 64pt falls), and no two same-tier
+    /// orbs touch — the only merge the pile can start is the one the
+    /// hook stages. The pile holds NO Prisms: two r52 Prisms cannot
+    /// touch on this heap's surface (the nestled cap positions are
+    /// 110+pt apart), so the --show-fired-forge hook adds the touching
+    /// pair in mid-air above the heap (they merge on contact before
+    /// they can fall). Pile top 0.44–0.45, below the danger line at
+    /// 0.76 — verified numerically for the 393x759, 390x844, and
+    /// 402x874 scenes at the Dec 9 radii (18/24/30/36/44/52). NOTE: a
+    /// tight heap staged as fractions cannot survive the SE 375x667
+    /// size (the layout scales anisotropically — width -4.5%, height
+    /// -12% — while the radii are fixed), and it never has to: this
+    /// pile is a test artifact staged only at the sizes above.
+    /// Fractions are of the current layout: (x, y, tier) with x across
+    /// the jar width and y up from the floor.
     static let lookfixTestPile: [(x: CGFloat, y: CGFloat, tier: BlobTier)] = [
-        // Bottom row: small orbs resting on the floor (y 0.06).
-        (0.12, 0.06, .spark), (0.28, 0.06, .droplet), (0.44, 0.06, .spark),
-        (0.60, 0.06, .droplet), (0.76, 0.06, .spark), (0.90, 0.06, .droplet),
-        // Second row: small/medium (y 0.19).
-        (0.13, 0.19, .orb), (0.34, 0.19, .droplet), (0.52, 0.19, .spark),
-        (0.70, 0.19, .orb), (0.88, 0.19, .spark),
-        // Third row: medium (y 0.32).
-        (0.24, 0.32, .bloom), (0.44, 0.32, .orb), (0.64, 0.32, .droplet),
-        (0.84, 0.32, .orb),
-        // Fourth row: small orbs, wide spacing (y 0.44).
-        (0.14, 0.44, .spark), (0.66, 0.44, .droplet), (0.88, 0.44, .spark),
-        // Fifth row: the Supernova pair + a medium orb (y 0.58).
-        (0.26, 0.58, .prism), (0.50, 0.58, .prism), (0.80, 0.58, .bloom),
-        // Top row: two small orbs (y 0.69).
-        (0.10, 0.69, .spark), (0.68, 0.69, .droplet),
+        // Floor row: six droplets resting on the floor (y 0.049).
+        (0.135, 0.049, .droplet), (0.281, 0.049, .droplet), (0.427, 0.049, .droplet),
+        (0.573, 0.049, .droplet), (0.719, 0.049, .droplet), (0.865, 0.049, .droplet),
+        // Second row: five sparks nestled in the gaps (y 0.130).
+        (0.208, 0.130, .spark), (0.354, 0.130, .spark), (0.500, 0.130, .spark),
+        (0.646, 0.130, .spark), (0.792, 0.130, .spark),
+        // Third row: four droplets (y 0.211) + a bloom cap on the right slope.
+        (0.281, 0.211, .droplet), (0.427, 0.211, .droplet), (0.573, 0.211, .droplet),
+        (0.719, 0.211, .droplet), (0.882, 0.233, .bloom),
+        // Fourth row: three sparks (y 0.293) + a star cap on the left slope.
+        (0.354, 0.293, .spark), (0.500, 0.293, .spark), (0.646, 0.293, .spark),
+        (0.195, 0.350, .star),
+        // Top row: two droplets (y 0.374) + an orb cap on the right.
+        (0.427, 0.374, .droplet), (0.573, 0.374, .droplet), (0.719, 0.390, .orb),
     ]
 
     // Run state.
@@ -1440,7 +1451,14 @@ extension MergeScene {
             compactPopups.count == 2
             && compactPopups.allSatisfy { $0.fontSize == 22 && ($0.text ?? "").hasPrefix("+") }
         // Look fix: the lookfix test pile packs 23 orbs, all below the
-        // danger line — the same pile the --show-fired-forge hook stages.
+        // danger line — the same pile the --show-fired-forge hook stages
+        // (the hook adds the touching Prism pair in mid-air above it;
+        // the pile itself holds no Prisms). And the heap must not
+        // self-merge: no two same-tier orbs may touch, or the staged
+        // pile cascades on restore (the old grid lost 23 -> 11 this
+        // way). The +2pt margin is the heap's design margin — the orbs
+        // sit 8pt above their nestled points and fall 8pt to settle,
+        // a vertical drop that does not close horizontal gaps.
         scene.reset()
         for item in MergeScene.lookfixTestPile {
             let blob = BlobNode(tier: item.tier, theme: .classic)
@@ -1452,6 +1470,17 @@ extension MergeScene {
         let pileBlobs = scene.world.children.compactMap { $0 as? BlobNode }
         checks["lookfix_test_pile_packs_twenty_three"] = pileBlobs.count == 23
             && pileBlobs.allSatisfy { $0.position.y + $0.tier.radius < scene.dangerY }
+        checks["lookfix_test_pile_has_no_accidental_merges"] = {
+            for i in pileBlobs.indices {
+                for j in pileBlobs.indices where j > i {
+                    let a = pileBlobs[i], b = pileBlobs[j]
+                    guard a.tier == b.tier else { continue }
+                    let d = hypot(a.position.x - b.position.x, a.position.y - b.position.y)
+                    if d <= a.tier.radius + b.tier.radius + 2 { return false }
+                }
+            }
+            return true
+        }()
         // Batch 1 art wiring: the forge backdrop, glass jar, six tier
         // orbs, burst shards, and drop guide are the shipped art, not the
         // procedural renderer. The art must load; the Classic orbs must

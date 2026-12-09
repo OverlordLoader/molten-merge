@@ -1081,15 +1081,19 @@ enum NativeAcceptance {
             live.isGameOver = true
         }
         if ProcessInfo.processInfo.arguments.contains("--show-fired-forge") {
-            // Look fix: a dense, colorful mid-run jar (23 orbs, every
-            // tier) whose two Prisms touch, so real physics merges them
-            // into a real Supernova — the Forge fires, the jar glows
-            // hotter, the HUD shows the SUPERNOVA pill in its slot.
-            // The pile is MergeScene.lookfixTestPile (shared with the
-            // regression check): rows at 0.06/0.19/0.32/0.44/0.58/0.69,
-            // no overlaps except the Prism pair, every top below the
-            // danger line, so it settles instead of exploding or
-            // ending the run before the screenshot. Classic first: a
+            // Look fix: a dense, colorful mid-run jar (23-orb settled
+            // heap) plus a touching Prism pair in mid-air above it, so
+            // real physics merges them into a real Supernova — the Forge
+            // fires, the jar glows hotter, the HUD shows the SUPERNOVA
+            // pill in its slot. The pair sits at y 0.60, 22–42pt above
+            // the heap top and clear of it, 99–102pt apart (touching:
+            // two Prism diameters is 104), tops at 0.69–0.71, below the
+            // danger line at 0.76 — verified numerically for 393x759,
+            // 390x844, and 402x874. They merge on contact before they
+            // can fall, so the heap underneath is never disturbed by a
+            // landing. The pair lives in the hook, not in the pile: two
+            // r52 Prisms cannot touch on the heap's surface (the nestled
+            // cap positions there are 110+pt apart). Classic first: a
             // previous screenshot launch may have left Rush/Rescue
             // selected, and the mode persists.
             live.startClassicRun()
@@ -1097,7 +1101,10 @@ enum NativeAcceptance {
                 gameOver: false, continueUsed: false, isNewBest: true,
                 blobs: MergeScene.lookfixTestPile.map {
                     .init(tier: $0.tier, x: Double($0.x), y: Double($0.y), vx: 0, vy: 0)
-                }))
+                } + [
+                    .init(tier: .prism, x: 0.365, y: 0.60, vx: 0, vy: 0),
+                    .init(tier: .prism, x: 0.635, y: 0.60, vx: 0, vy: 0),
+                ]))
             live.setAppActive(true)
             try? await Task.sleep(for: .seconds(3))
         }

@@ -55,7 +55,7 @@ entries are added per change. The VISION.md changelog mirrors these.
   - Sizing correction (Henry, Dec 9: "balls might be too big"): tier radii
     20/27/35/44/54/65 -> 18/24/30/36/44/52, re-proportioned against the new
     jar so 15-20 orbs genuinely fit with planning room (a 23-orb pile
-    tops out at ~0.74 of jar height; a full jar holds ~28-30). Rendered
+    stages below the danger line; a full jar holds ~28-30). Rendered
     diameters still equal physics diameters (one `radius` drives both).
     The Rescue deal was re-validated for the new jar + radii (same tiers,
     same lifts; clearances only widen). The tier strip and NEXT preview
@@ -82,6 +82,40 @@ entries are added per change. The VISION.md changelog mirrors these.
     60 -> 48pt and its threshold 20 -> 15 for the smaller Droplet radius
     (2.6 x 24 = 62.4 reach), and the chain staging now reads the scene's
     playLayout instead of hardcoded constants.
+  - Follow-up fixes from the first look-fix CI runs (Dec 9, found by
+    reading the real screenshots, not by the checks — the checks were
+    green while the layout was wrong):
+    - HUD stretch: the status line's vertical Spacers made the whole
+      HUD flexible, so the ZStack's full-height proposal stretched it
+      to fill the screen — the status line ("FORGE FIRED · ×2",
+      "1:49", "TARGET FIRST PRISM") rendered mid-screen and the hook
+      strip landed at the bottom, below the tier strip, partly cut
+      off. The Spacers are gone (the line is a fixed child of the row,
+      optically centered on the score value) and the HUD is pinned to
+      its ideal height with `.fixedSize(vertical: true)`.
+    - Test pile is now a settled heap, not a grid: the grid staged
+      rows with vertical gaps, so on restore it collapsed, same-tier
+      orbs met, and the Supernova shockwave cascaded it 23 -> 11
+      visible — below the sizing correction's ~15 acceptance test.
+      Every heap orb already rests on the floor or is nestled on two
+      orbs below (raised 8pt, settling 8pt instead of 64pt), and no
+      two same-tier orbs touch (new check
+      `lookfix_test_pile_has_no_accidental_merges`). The pile holds no
+      Prisms — two r52 Prisms cannot touch on the heap's surface (the
+      nestled cap positions there are 110+pt apart) — so the
+      --show-fired-forge hook adds the touching pair in mid-air above
+      the heap (99–102pt apart, clear of it, tops below the danger
+      line); they merge on contact before they can fall. A tight heap
+      staged as fractions is verified at 393x759, 390x844, and
+      402x874; it does not survive the SE 375x667 size (anisotropic
+      scaling vs fixed radii) and never has to — the pile is a test
+      artifact staged only at those sizes.
+    - Two acceptance checks fixed after CI run 48288487251 (199/201):
+      `lookfix_dropper_holds_current_orb` searched for a direct child
+      where the held orb is a grandchild (`//heldOrb`), and
+      `reduced_motion_no_shake` expected +2 shakes where a Prism whose
+      pill was suppressed by a Supernova pill still shakes (+3) —
+      priority governs the notification slot, not the juice.
 
 ### Added
 - Retention layer, Package C (MATCH 11-17 + earned jar tools):
