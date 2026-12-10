@@ -1683,11 +1683,14 @@ struct GameView: View {
 // MARK: - HUD
 
 /// Compact top band (Package F, review §4A; Package H trims it to
-/// 74pt below the safe area: score row 42 + gap 2 + row 2 28 + top
-/// padding 2). Row 1 is the score strip (42pt): SCORE / BEST / NEXT /
+/// 82pt below the safe area: score row 42 + gap 2 + row 2 36 + top
+/// padding 2 — Package H1: row 2 is 36pt, not 28pt, because the
+/// retention strip needs two lines to read in full; Package H's
+/// one-line cells truncated mid-word, "QUEST 3/5 me…", "STRE…",
+/// "NEXT…"). Row 1 is the score strip (42pt): SCORE / BEST / NEXT /
 /// Forge / Settings, all in one line — the review's "Score, best, next,
 /// Forge and settings" (x=10–380, y=47–89). Row 2 is the single
-/// notification slot (28pt): Bomb bar > Quench > event pill >
+/// notification slot (36pt): Bomb bar > Quench > event pill >
 /// retention strip, one occupant at a time. The strip's five equal
 /// cells — RANK, QUEST, DAILY, STREAK, NEXT UNLOCK — are live model
 /// values, never decorative text (review §2 Q1). The strip replaces the
@@ -1780,9 +1783,11 @@ private struct HUDView: View {
             // rows grew upward into the jar). One occupant at a time,
             // priority order: Bomb bar while targeting > Quench button
             // while available (or the active hint while frozen) >
-            // notification pill > retention strip. All 28pt, so the row
-            // never changes height and the HUD stays 74pt below the
-            // safe area (42 + gap 2 + 28 + top padding 2).
+            // notification pill > retention strip. The row is 36pt
+            // (Package H1: the strip is two lines); the 28pt occupants
+            // (Bomb bar, Quench, pill) centre in it. The row never
+            // changes height and the HUD stays 82pt below the safe
+            // area (42 + gap 2 + 36 + top padding 2).
             Group {
                 if viewModel.isBombTargeting {
                     bombBar
@@ -1806,7 +1811,7 @@ private struct HUDView: View {
                     RetentionStripView(viewModel: viewModel)
                 }
             }
-            .frame(height: 28)
+            .frame(height: 36)
         }
         .padding(.horizontal, 12)
         .padding(.top, 2)
@@ -1963,21 +1968,28 @@ private struct RetentionStripView: View {
         }
     }
 
-    /// One strip cell: label + value on one line, equal width, scaled
-    /// text. Package H (review A2-4): the old two-line cell needed a
-    /// 36pt row; one line fits the 28pt row the header formula budgets.
+    /// One strip cell: label above value, equal width, scaled text.
+    /// Package H1: this is the Package G two-line form, restored.
+    /// Package H's one-line form truncated mid-word ("QUEST 3/5 me…",
+    /// "STRE…", "NEXT…") because label + value on one line needs
+    /// ~125pt in a ~69pt cell; two lines give each text the full cell
+    /// width. The value scales to a 0.6 floor (Package G used 0.65;
+    /// 0.6 covers the longest unlock values, e.g. "Molten Gold 99%",
+    /// on a 360pt phone — see the `retention_strip_cells_fit_full_text`
+    /// check). The row is 36pt, so the HUD is 82pt below the safe area.
     @ViewBuilder
     private func stripCell(label: String, value: String) -> some View {
-        HStack(spacing: 3) {
+        VStack(alignment: .leading, spacing: 1) {
             Text(label)
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundColor(.white.opacity(0.55))
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
             Text(value)
                 .font(.system(size: 12, weight: .bold))
                 .foregroundColor(.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.65)
+                .minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

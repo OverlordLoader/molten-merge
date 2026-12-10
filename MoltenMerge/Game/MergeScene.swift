@@ -407,15 +407,17 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // below the mouth). For any portrait display:
         //   available = H - safeTop - safeBottom - header - footer
         //   jarHeight = min(0.75*H, available), aim >= 0.70*H
-        // Header = max(72, 0.10 * H - safeTop) (Package H, review
-        // A2-4): the old fixed 86pt below safeTop ate 11–18% of the
-        // screen instead of the review's 8–10%. The HUD content below
-        // the safe area is 74pt (score 42 + gap 2 + row-2 28 + top
-        // padding 2), so the 72pt floor tucks the mouth 2pt under the
-        // HUD — negligible, and the mouth never sits under the HUD.
+        // Header = max(80, 0.10 * H - safeTop) (Package H, review
+        // A2-4; Package H1 raises the floor 72 → 80): the old fixed
+        // 86pt below safeTop ate 11–18% of the screen instead of the
+        // review's 8–10%. The HUD content below the safe area is 82pt
+        // (score 42 + gap 2 + row-2 36 + top padding 2 — the strip is
+        // two lines again, Package H1, so its five cells read in full),
+        // so the 80pt floor tucks the mouth 2pt under the HUD —
+        // negligible, and the mouth never sits under the HUD.
         // (The 8–10% band itself is unreachable on notched phones:
-        // safeTop 47–59pt + 74pt of HUD content already exceeds 10% of
-        // the screen height. 72pt is the floor that keeps the jar at
+        // safeTop 47–59pt + 82pt of HUD content already exceeds 10% of
+        // the screen height. 80pt is the floor that keeps the jar at
         // 70–75%.) Footer 78 reserves the SwiftUI footer below the
         // jar: tools 44 + gap 4 + stack 2 + tier 22 + bottom 4 = 76,
         // so the floor sits 2pt above the tools row.
@@ -434,8 +436,8 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // orb never meets the tools (review geometry: floor 20pt
         // above the tools top).
         // 393x759 (safe 0): playable 569 (75.0%). 402x874 (safe 59/34):
-        // playable 631 (72.2%).
-        let header: CGFloat = max(72, 0.10 * size.height - safeTop)
+        // playable 623 (71.3%).
+        let header: CGFloat = max(80, 0.10 * size.height - safeTop)
         let footer: CGFloat = 78
         let sideMargin = max(10, size.width * 0.03)
         jarLeft = sideMargin
@@ -1595,17 +1597,40 @@ extension MergeScene {
         checks["review_jar_is_wide_and_tall"] =
             jarW / scene.size.width >= 0.90 && jarW / scene.size.width <= 0.95
             && jarH / scene.size.height >= 0.70 && jarH / scene.size.height <= 0.75
-        // Package H (review A2-4): the header is max(72, 0.10*H -
-        // safeTop), not a fixed 86pt. On a notched phone (safeTop 47)
-        // the mouth sits at H - 47 - 72 and the jar still spans
-        // 70–75% of the height.
+        // Package H (review A2-4; Package H1 raises the floor 72 →
+        // 80): the header is max(80, 0.10*H - safeTop), not a fixed
+        // 86pt. On a notched phone (safeTop 47) the mouth sits at
+        // H - 47 - 80 and the jar still spans 70–75% of the height.
         let headerScene = MergeScene(size: CGSize(width: 393, height: 759))
         headerScene.safeTop = 47
         headerScene.prepareIfNeeded()
         let headerJarH = headerScene.playLayout.mouth - headerScene.playLayout.floor
-        checks["header_is_72pt_floor_on_notched_phone"] =
-            headerScene.playLayout.mouth == 759 - 47 - 72
+        checks["header_is_80pt_floor_on_notched_phone"] =
+            headerScene.playLayout.mouth == 759 - 47 - 80
             && headerJarH >= 0.70 * 759 && headerJarH <= 0.75 * 759
+        // Package H1: the retention strip's five cells must read in
+        // full. Package H's one-line cells truncated mid-word ("QUEST
+        // 3/5 me…", "STRE…", "NEXT…") because label + value on one
+        // line needs ~125pt in a ~69pt cell; the restored two-line
+        // cells give each text the full cell width. Asserted at the
+        // narrowest phone (360pt: cell (360 − 24 − 24) / 5 = 62.4pt)
+        // with real font metrics: every label fits at 9pt semibold
+        // (0.7 floor), every worst-case value fits at 12pt bold
+        // (0.6 floor — the strip's minimumScaleFactor).
+        let stripCellW: CGFloat = (360 - 24 - 24) / 5
+        func stripFits(_ text: String, size: CGFloat, weight: UIFont.Weight, floor: CGFloat) -> Bool {
+            let full = (text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: weight)]).width
+            return full * floor <= stripCellW
+        }
+        checks["retention_strip_cells_fit_full_text"] =
+            ["RANK", "QUEST", "DAILY", "STREAK", "NEXT UNLOCK"].allSatisfy {
+                stripFits($0, size: 9, weight: .semibold, floor: 0.7)
+            }
+            && ["Prism", "Prism Master", "3/5 merges", "All done", "0/1 today", "1/1 done",
+                "0 days", "365 days", "All unlocked", "Ember Jar 99%", "Ember Glow 99%",
+                "Frost Jar 99%", "Molten Gold 99%", "Prism Hall 99%"].allSatisfy {
+                stripFits($0, size: 12, weight: .bold, floor: 0.6)
+            }
         // Look fix: the dropper claw holds the current orb and tracks
         // the aim column; the foreground glass frame exists over the
         // orbs (z 5), at less than full opacity so it never covers them.
