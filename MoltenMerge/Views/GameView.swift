@@ -2036,9 +2036,8 @@ struct BlobPreviewView: View, Equatable {
         let view = SKView(frame: CGRect(origin: .zero, size: CGSize(width: size, height: size)))
         view.allowsTransparency = true
         view.presentScene(scene)
-        guard let texture = view.texture(from: scene),
-              let cgImage = texture.cgImage() else { return nil }
-        let image = UIImage(cgImage: cgImage)
+        guard let texture = view.texture(from: scene) else { return nil }
+        let image = UIImage(cgImage: texture.cgImage())
         Self.imageCache[key] = image
         return image
     }
