@@ -9,18 +9,18 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     @Published var score = 0
     @Published var best: Int
     @Published var currentTier: BlobTier = .spark
-    @Published var nextTier: BlobTier = .droplet
+    @Published var nextTier: BlobTier = .ember
     /// Live cascade multiplier: 1 = single merge, 2+ = chain, 0 = no chain.
     @Published var combo = 0
     // MARK: - Look fix: single-slot notification + view-layer shake
     /// The one compact event notification shown in the HUD's second
     /// row (the separate layout zone). Only one notification is ever
-    /// shown: the event-priority system (Supernova 5 > Prism 4 > Forge
-    /// activation 3 > Chain HOT 2) decides which, and simultaneous
-    /// info combines into one pill ("SUPERNOVA · ×24 CHAIN"). Ordinary
-    /// merges show no pill — the scene's small "+points" popup is the
-    /// feedback. The pill auto-clears after ~1.6s; the hook strip
-    /// returns underneath it, so the row never changes height.
+    /// shown: the event-priority system (Supernova 5 > Prism 4 >
+    /// Chain HOT 2) decides which, and simultaneous info combines
+    /// into one pill ("SUPERNOVA · ×24 CHAIN"). Ordinary merges show
+    /// no pill — the scene's small "+points" popup is the feedback.
+    /// The pill auto-clears after ~1.6s; the hook strip returns
+    /// underneath it, so the row never changes height.
     @Published var activeNotification: String?
     private var activeNotificationPriority = 0
     private var notificationTask: Task<Void, Never>?
@@ -32,6 +32,27 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// view from the accessibility environment, alongside the scene's.
     @Published var shakeNonce = 0
     var reduceMotion = false
+    /// Package H (review B1): the in-app Reduce Motion override (nil =
+    /// follow the system switch). The effective value is applied to
+    /// GlassRenderer, the scene, and this view model by
+    /// applyReduceMotion(). The view sets systemReduceMotion from the
+    /// accessibility environment on appear/change; Settings writes the
+    /// override through this property, which re-applies immediately.
+    var systemReduceMotion = false
+    var reduceMotionOverride: Bool? {
+        get { defaults.object(forKey: MergeGame.reduceMotionKey) as? Bool }
+        set {
+            defaults.set(newValue, forKey: MergeGame.reduceMotionKey)
+            applyReduceMotion()
+        }
+    }
+    var effectiveReduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }
+    func applyReduceMotion() {
+        let value = effectiveReduceMotion
+        GlassRenderer.reduceMotion = value
+        scene?.reduceMotion = value
+        reduceMotion = value
+    }
     /// Lifetime named milestones (first Prism / Supernova / score targets).
     /// Never resets on restart; persists one boolean per milestone.
     @Published var achievedMilestones: Set<ScoreMilestone> = []
@@ -1430,33 +1451,46 @@ struct GameView: View {
                         }
                     }
                     .onTapGesture { location in
-                        // Bomb targeting: a tap picks the orb to remove,
-                        // it never drops. A tap during a Quench does
-                        // nothing (the drag moves the orb). Otherwise drop.
+                        // Bomb targeting only: a tap picks the orb to
+                        // remove, it never drops. Drops come from the
+                        // drag's onEnded (Package H, review A3-19) —
+                        // the old tap-drop path let the claw teleport
+                        // at release without ever aiming.
                         if viewModel.isBombTargeting {
                             _ = viewModel.selectBombTarget(at: location, in: geo.size)
-                        } else if !viewModel.quenchActive {
-                            viewModel.drop(at: location, in: geo.size)
                         }
                     }
                     .gesture(
-                        DragGesture(minimumDistance: 12)
+                        DragGesture(minimumDistance: 0)
                             .onChanged { value in
                                 // Quench drag: move the one grabbed orb.
-                                // Bomb targeting: drags do not aim (taps
-                                // select). Otherwise aim.
+                                // The drag begins only after 8pt of
+                                // movement, so a tap during a Quench
+                                // never grabs-and-releases (which would
+                                // waste the Quench). Bomb targeting:
+                                // drags do not aim (taps select).
+                                // Otherwise aim on every move — the claw
+                                // tracks the finger while held, and the
+                                // drop on release lands where it aimed.
                                 if viewModel.quenchActive {
-                                    if !viewModel.quenchDragInProgress {
+                                    if !viewModel.quenchDragInProgress,
+                                       hypot(value.translation.width, value.translation.height) > 8 {
                                         _ = viewModel.beginQuenchDrag(at: value.startLocation, in: geo.size)
                                     }
-                                    viewModel.moveQuenchDrag(to: value.location, in: geo.size)
+                                    if viewModel.quenchDragInProgress {
+                                        viewModel.moveQuenchDrag(to: value.location, in: geo.size)
+                                    }
                                 } else if !viewModel.isBombTargeting {
                                     viewModel.aim(at: value.location, in: geo.size)
                                 }
                             }
                             .onEnded { value in
                                 if viewModel.quenchActive {
-                                    viewModel.endQuenchDrag()
+                                    // Only end a drag that began — a tap
+                                    // during a Quench must not end it.
+                                    if viewModel.quenchDragInProgress {
+                                        viewModel.endQuenchDrag()
+                                    }
                                 } else if !viewModel.isBombTargeting {
                                     viewModel.drop(at: value.location, in: geo.size)
                                 }
@@ -1490,93 +1524,20 @@ struct GameView: View {
                 // The chain lives in the headspace badge (scene, left of
                 // the claw) and the status line; the flame column's job
                 // is done by those two, without covering the pile.
-                // Count-gate fix: the footer stack is spacing 2 (not the
-                // default 8) — the old 8pt stack gap + 8pt paddings made
-                // the SwiftUI footer 92pt + safeBottom, 14pt taller than
-                // the scene's 78pt footer reserve, so the tools row sat
-                // 14pt above the physics floor and clipped the bottom of
-                // floor-resting large orbs. The footer is now 76pt +
-                // safeBottom (tools 44 + gap 4 + stack 2 + tier 22 +
-                // bottom 4), 2pt clear of the floor. Tools stay 44pt,
-                // tier orbs stay 20pt — only dead spacing was cut.
+                // Package H (review A2-2): the Bomb bar and Quench
+                // button lived here and grew the footer upward into
+                // the jar (the scene reserves only 78pt). They now
+                // live in the HUD row-2 notification slot, so the
+                // footer is ALWAYS tools 44 + gap 4 + stack 2 + tier
+                // 22 + bottom 4 = 76pt + safeBottom, 2pt clear of the
+                // floor, and no conditional row can cover physics.
+                // (Count-gate fix, Package G: the old footer was 92pt
+                // + safeBottom — the default 8pt VStack spacing + 8pt
+                // paddings were uncounted — so the tools row sat 14pt
+                // above the physics floor and clipped floor-resting
+                // large orbs. Spacing 2 + the trims below fixed it.)
                 VStack(spacing: 2) {
                     Spacer()
-                    // Bomb target selection bar (review §4D): appears
-                    // only while picking. REMOVE is disabled until an
-                    // orb is picked; CANCEL costs nothing.
-                    if viewModel.isBombTargeting {
-                        HStack(spacing: 10) {
-                            Text(viewModel.bombSelectedPoint == nil
-                                 ? "BOMB — tap an orb to remove it"
-                                 : "BOMB — orb picked. Remove it?")
-                                .font(.caption.weight(.bold))
-                                .foregroundColor(.white)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                            Spacer()
-                            Button("REMOVE") {
-                                SoundManager.shared.play(.click)
-                                _ = viewModel.confirmBomb()
-                            }
-                            .font(.caption.weight(.black))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(Color(red: 0.85, green: 0.3, blue: 0.2))
-                            .clipShape(Capsule())
-                            .disabled(viewModel.bombSelectedPoint == nil)
-                            .opacity(viewModel.bombSelectedPoint == nil ? 0.5 : 1)
-                            .accessibilityLabel("Remove picked orb")
-                            Button("CANCEL") {
-                                SoundManager.shared.play(.click)
-                                viewModel.cancelBomb()
-                            }
-                            .font(.caption.weight(.bold))
-                            .foregroundColor(.white.opacity(0.9))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(.white.opacity(0.15))
-                            .clipShape(Capsule())
-                            .accessibilityLabel("Cancel Bomb")
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 8)
-                    }
-                    // Quench button (EXCEED 4): appears only while the
-                    // Quench is available (Prism earned, pile crowded).
-                    // One button, one use — it starts the 3s freeze.
-                    if viewModel.quenchAvailable {
-                        Button {
-                            SoundManager.shared.play(.click)
-                            Haptics.medium()
-                            _ = viewModel.useQuench()
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "snowflake")
-                                Text("QUENCH — freeze & drag one orb")
-                            }
-                            .font(.subheadline.weight(.bold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 16)
-                            .frame(height: 44)
-                            .background(Color(red: 0.25, green: 0.5, blue: 0.75).opacity(0.9))
-                            .clipShape(Capsule())
-                        }
-                        .padding(.bottom, 8)
-                        .accessibilityLabel("Quench: freeze the jar for 3 seconds and drag one orb")
-                    }
-                    // Quench active hint: the freeze is running.
-                    if viewModel.quenchActive {
-                        Text("QUENCH — drag one orb to safety")
-                            .font(.caption.weight(.bold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Color(red: 0.25, green: 0.5, blue: 0.75).opacity(0.9))
-                            .clipShape(Capsule())
-                            .padding(.bottom, 8)
-                            .allowsHitTesting(false)
-                    }
                     // Jar tools (review §4A): all three, always visible
                     // during a run — never covering physics, below the
                     // jar. Each 120x44 at the 390 reference (proportional
@@ -1605,16 +1566,16 @@ struct GameView: View {
                                         _ = viewModel.useTool(tool)
                                     }
                                 } label: {
-                                    VStack(spacing: 1) {
-                                        HStack(spacing: 4) {
-                                            Image(systemName: used ? "checkmark.circle.fill" : (earned ? tool.systemImage : "lock.fill"))
-                                            Text(tool.name)
-                                        }
-                                        .font(.subheadline.weight(.bold))
-                                        Text(used ? "USED" : (earned ? "READY" : "LOCKED"))
-                                            .font(.caption2.weight(.bold))
-                                            .foregroundColor(.white.opacity(0.6))
+                                    // Package H (review A1-5): no
+                                    // READY/LOCKED/USED caption under
+                                    // every tool — state rides on the
+                                    // icon + background tint. The full
+                                    // sentence stays in accessibilityLabel.
+                                    HStack(spacing: 4) {
+                                        Image(systemName: used ? "checkmark.circle.fill" : (earned ? tool.systemImage : "lock.fill"))
+                                        Text(tool.name)
                                     }
+                                    .font(.subheadline.weight(.bold))
                                     .foregroundColor(.white.opacity(earned ? 0.95 : 0.45))
                                     .frame(width: toolWidth, height: 44)
                                     .background(ready ? Color(red: 0.9, green: 0.65, blue: 0.25).opacity(0.25) : .white.opacity(0.12))
@@ -1660,15 +1621,15 @@ struct GameView: View {
             }
             .onAppear {
                 let scene = viewModel.scene(for: geo.size, safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom)
-                scene.reduceMotion = reduceMotion
-                viewModel.reduceMotion = reduceMotion
+                viewModel.systemReduceMotion = reduceMotion
+                viewModel.applyReduceMotion()
                 let saved = scene.snapshot(continueUsed: viewModel.continueUsed, isNewBest: viewModel.isNewBest)
                 viewModel.currentTier = saved.current
                 viewModel.nextTier = saved.next
             }
             .onChange(of: reduceMotion) { _, value in
-                viewModel.scene(for: geo.size, safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom).reduceMotion = value
-                viewModel.reduceMotion = value
+                viewModel.systemReduceMotion = value
+                viewModel.applyReduceMotion()
             }
         }
         .background(Color.black.ignoresSafeArea())
@@ -1699,7 +1660,7 @@ struct GameView: View {
         )) { sheet in
             switch sheet {
             case .settings:
-                SettingsView()
+                SettingsView(viewModel: viewModel)
             case .forge:
                 ForgeView(viewModel: viewModel)
             }
@@ -1721,25 +1682,27 @@ struct GameView: View {
 
 // MARK: - HUD
 
-/// Compact top band (Package F, review §4A): 86pt below the safe area.
-/// Row 1 is the score strip (42pt): SCORE / BEST / NEXT / Forge /
-/// Settings, all in one line — the review's "Score, best, next, Forge
-/// and settings" (x=10–380, y=47–89). Row 2 is the persistent
-/// retention strip (36pt): five equal cells — RANK, QUEST, DAILY,
-/// STREAK, NEXT UNLOCK — live model values, never decorative text
-/// (review §2 Q1). The strip replaces the old hook strip (defect a:
-/// "RANK 8 PRISM MAST…" truncated — five equal cells with scaled text
-/// cannot truncate; defect h, the mock's "DAILY 1/1 done" crowding
-/// the STREAK column, is fixed by the equal widths + gutters). The
-/// DROP preview is gone: the dropper claw inside the jar shows the
-/// current orb. Row 2 holds EITHER the strip OR the single event-
-/// notification pill — never both, so the row never changes height
-/// and no banner ever overlaps the play area.
+/// Compact top band (Package F, review §4A; Package H trims it to
+/// 74pt below the safe area: score row 42 + gap 2 + row 2 28 + top
+/// padding 2). Row 1 is the score strip (42pt): SCORE / BEST / NEXT /
+/// Forge / Settings, all in one line — the review's "Score, best, next,
+/// Forge and settings" (x=10–380, y=47–89). Row 2 is the single
+/// notification slot (28pt): Bomb bar > Quench > event pill >
+/// retention strip, one occupant at a time. The strip's five equal
+/// cells — RANK, QUEST, DAILY, STREAK, NEXT UNLOCK — are live model
+/// values, never decorative text (review §2 Q1). The strip replaces the
+/// old hook strip (defect a: "RANK 8 PRISM MAST…" truncated — five
+/// equal cells with scaled text cannot truncate; defect h, the mock's
+/// "DAILY 1/1 done" crowding the STREAK column, is fixed by the equal
+/// widths + gutters). The DROP preview is gone: the dropper claw inside
+/// the jar shows the current orb. Row 2 holds ONE occupant — never two,
+/// so the row never changes height and no banner ever overlaps the
+/// play area.
 private struct HUDView: View {
     @ObservedObject var viewModel: GameViewModel
     @EnvironmentObject var store: StoreManager
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 2) {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("SCORE")
@@ -1780,7 +1743,7 @@ private struct HUDView: View {
                         .foregroundColor(.white.opacity(0.55))
                     BlobPreviewView(tier: viewModel.nextTier,
                                     theme: store.selectedTheme, size: 30,
-                                    proportionalAnchor: .bloom).equatable()
+                                    proportionalAnchor: .ruby).equatable()
                 }
                 Button {
                     SoundManager.shared.play(.click)
@@ -1812,30 +1775,122 @@ private struct HUDView: View {
                 .padding(.top, 2)
             }
             .frame(height: 42)
-            // Row 2: the separate layout zone. Notification pill wins
-            // while an event is live; the retention strip owns the slot
-            // the rest of the time.
-            if let note = viewModel.activeNotification {
-                Text(note)
-                    .font(.caption.weight(.black))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color(red: 0.35, green: 0.2, blue: 0.08).opacity(0.92))
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(Color(red: 0.9, green: 0.65, blue: 0.25), lineWidth: 1))
-                    .frame(height: 36)
-                    .transition(.scale.combined(with: .opacity))
-            } else {
-                RetentionStripView(viewModel: viewModel)
-                    .frame(height: 36)
+            // Row 2: the single notification slot (Package H, review
+            // A2-2 — moved here from the footer, where the conditional
+            // rows grew upward into the jar). One occupant at a time,
+            // priority order: Bomb bar while targeting > Quench button
+            // while available (or the active hint while frozen) >
+            // notification pill > retention strip. All 28pt, so the row
+            // never changes height and the HUD stays 74pt below the
+            // safe area (42 + gap 2 + 28 + top padding 2).
+            Group {
+                if viewModel.isBombTargeting {
+                    bombBar
+                } else if viewModel.quenchAvailable {
+                    quenchButton
+                } else if viewModel.quenchActive {
+                    quenchHint
+                } else if let note = viewModel.activeNotification {
+                    Text(note)
+                        .font(.caption.weight(.black))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                        .background(Color(red: 0.35, green: 0.2, blue: 0.08).opacity(0.92))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Color(red: 0.9, green: 0.65, blue: 0.25), lineWidth: 1))
+                        .transition(.scale.combined(with: .opacity))
+                } else {
+                    RetentionStripView(viewModel: viewModel)
+                }
             }
+            .frame(height: 28)
         }
         .padding(.horizontal, 12)
-        .padding(.top, 4)
+        .padding(.top, 2)
         .animation(.easeInOut(duration: 0.15), value: viewModel.combo)
+    }
+
+    /// Bomb target selection bar (review §4D), compact 28pt: appears
+    /// only while picking. REMOVE is disabled until an orb is picked;
+    /// CANCEL costs nothing. Moved here from the footer (Package H).
+    @ViewBuilder
+    private var bombBar: some View {
+        HStack(spacing: 10) {
+            Text(viewModel.bombSelectedPoint == nil
+                 ? "BOMB — tap an orb to remove it"
+                 : "BOMB — orb picked. Remove it?")
+                .font(.caption.weight(.bold))
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer()
+            Button("REMOVE") {
+                SoundManager.shared.play(.click)
+                _ = viewModel.confirmBomb()
+            }
+            .font(.caption.weight(.black))
+            .foregroundColor(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(Color(red: 0.85, green: 0.3, blue: 0.2))
+            .clipShape(Capsule())
+            .disabled(viewModel.bombSelectedPoint == nil)
+            .opacity(viewModel.bombSelectedPoint == nil ? 0.5 : 1)
+            .accessibilityLabel("Remove picked orb")
+            Button("CANCEL") {
+                SoundManager.shared.play(.click)
+                viewModel.cancelBomb()
+            }
+            .font(.caption.weight(.bold))
+            .foregroundColor(.white.opacity(0.9))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(.white.opacity(0.15))
+            .clipShape(Capsule())
+            .accessibilityLabel("Cancel Bomb")
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Quench button (EXCEED 4), compact 28pt: appears only while the
+    /// Quench is available (Prism earned, pile crowded). One button,
+    /// one use — it starts the 3s freeze. Moved here from the footer
+    /// (Package H). The full sentence stays in accessibilityLabel.
+    @ViewBuilder
+    private var quenchButton: some View {
+        Button {
+            SoundManager.shared.play(.click)
+            Haptics.medium()
+            _ = viewModel.useQuench()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "snowflake")
+                Text("QUENCH")
+            }
+            .font(.subheadline.weight(.bold))
+            .foregroundColor(.white)
+            .padding(.horizontal, 16)
+            .frame(height: 28)
+            .background(Color(red: 0.25, green: 0.5, blue: 0.75).opacity(0.9))
+            .clipShape(Capsule())
+        }
+        .accessibilityLabel("Quench: freeze the jar for 3 seconds and drag one orb")
+    }
+
+    /// Quench active hint, compact 28pt: the freeze is running.
+    @ViewBuilder
+    private var quenchHint: some View {
+        Text("QUENCH — drag one orb to safety")
+            .font(.caption.weight(.bold))
+            .foregroundColor(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(Color(red: 0.25, green: 0.5, blue: 0.75).opacity(0.9))
+            .clipShape(Capsule())
+            .allowsHitTesting(false)
     }
 
     @ViewBuilder
@@ -1908,10 +1963,12 @@ private struct RetentionStripView: View {
         }
     }
 
-    /// One strip cell: label above value, equal width, scaled text.
+    /// One strip cell: label + value on one line, equal width, scaled
+    /// text. Package H (review A2-4): the old two-line cell needed a
+    /// 36pt row; one line fits the 28pt row the header formula budgets.
     @ViewBuilder
     private func stripCell(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+        HStack(spacing: 3) {
             Text(label)
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundColor(.white.opacity(0.55))
@@ -1935,14 +1992,55 @@ struct BlobPreviewView: View, Equatable {
     /// When set, the orb renders at its real radius, scaled so the
     /// anchor tier fills the view (radius size*0.30) — the tier strip
     /// and the NEXT preview show the true size ladder, not six
-    /// same-size orbs. Floored at size*0.14 so the smallest tier stays
-    /// visible. Nil = the old fixed radius (Codex, settings).
+    /// same-size orbs. Floored at size*0.22 so the smallest tier stays
+    /// visible (Package H: the old 0.14 floor made the strip orbs
+    /// unreadably small). Nil = the old fixed radius (Codex, settings).
     var proportionalAnchor: BlobTier? = nil
 
+    /// Render cache for anchored previews (Package H, review A2-7):
+    /// the tier strip + NEXT preview rendered 7 SKViews every frame.
+    /// Anchored previews render once to a UIImage and reuse it; the
+    /// SpriteView path stays for unanchored previews (Codex/settings),
+    /// where the orb's motion matters, and as the fallback when the
+    /// texture capture fails — so a capture failure can never blank
+    /// the strip.
+    private static var imageCache: [String: UIImage] = [:]
+
     var body: some View {
-        SpriteView(scene: makeScene(), options: [.allowsTransparency])
-            .frame(width: size, height: size)
-            .clipShape(Circle())
+        Group {
+            if let image = cachedImage() {
+                Image(uiImage: image)
+                    .resizable()
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
+            } else {
+                SpriteView(scene: makeScene(), options: [.allowsTransparency])
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
+            }
+        }
+    }
+
+    private func cacheKey() -> String? {
+        guard let anchor = proportionalAnchor else { return nil }
+        return "\(theme.rawValue)-\(tier.rawValue)-\(Int(size))-\(anchor.rawValue)"
+    }
+
+    /// The cached image for this anchored preview, rendering it on
+    /// first use. Nil when there is no anchor (unanchored previews
+    /// always use the SpriteView) or when the capture fails.
+    private func cachedImage() -> UIImage? {
+        guard let key = cacheKey() else { return nil }
+        if let cached = Self.imageCache[key] { return cached }
+        let scene = makeScene()
+        let view = SKView(frame: CGRect(origin: .zero, size: CGSize(width: size, height: size)))
+        view.allowsTransparency = true
+        view.presentScene(scene)
+        guard let texture = view.texture(from: scene),
+              let cgImage = texture.cgImage() else { return nil }
+        let image = UIImage(cgImage: cgImage)
+        Self.imageCache[key] = image
+        return image
     }
 
     private func makeScene() -> SKScene {
@@ -1951,7 +2049,7 @@ struct BlobPreviewView: View, Equatable {
         scene.backgroundColor = .clear
         let radius: CGFloat
         if let anchor = proportionalAnchor {
-            radius = max(size * 0.14, tier.radius * (size * 0.30 / anchor.radius))
+            radius = max(size * 0.22, tier.radius * (size * 0.30 / anchor.radius))
         } else {
             radius = size * 0.30
         }

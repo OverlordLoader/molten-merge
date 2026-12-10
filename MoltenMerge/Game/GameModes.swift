@@ -103,9 +103,9 @@ enum RescueRules {
 /// - No two same-tier orbs touch at spawn (checked numerically by the
 ///   acceptance suite): the deal is stable while it settles and merges
 ///   only when the player makes them happen. Every tier from Spark to
-///   Star is present, with mergeable pairs separated by other tiers.
+///   Violet is present, with mergeable pairs separated by other tiers.
 /// - Lifts are ABSOLUTE points above the floor, not normalized heights:
-///   a normalized deal sinks the bottom Star into the floor on the
+///   a normalized deal sinks the bottom Violet into the floor on the
 ///   shorter 375x667 scene (mouthY-floorY is only 439pt there, so a
 ///   0.12 row puts a Star's bottom below floorY). Absolute lifts fit
 ///   every scene: every orb's bottom sits above the floor and every
@@ -119,7 +119,7 @@ enum RescueRules {
 ///   (jarLeft...jarRight), exactly as RunSnapshot stores it; lift is
 ///   points above floorY.
 ///
-/// Mass: Spark 4 + Droplet 2 + Orb 4 + Bloom 1 + Star 2 = 4 + 4 + 16 + 8
+/// Mass: Spark 4 + Ember 2 + Flame 4 + Ruby 1 + Violet 2 = 4 + 4 + 16 + 8
 /// + 32 = 64 Spark-equivalents (see RescueRules for the clear line).
 enum RescueDeal {
     struct Orb: Equatable {
@@ -131,22 +131,22 @@ enum RescueDeal {
     }
 
     static let orbs: [Orb] = [
-        // Bottom row (lift 60): Star, Spark, Droplet, Orb, Spark.
+        // Bottom row (lift 60): Violet, Spark, Ember, Flame, Spark.
         Orb(tier: .star, x: 0.157, lift: 60),
         Orb(tier: .spark, x: 0.394, lift: 60),
-        Orb(tier: .droplet, x: 0.554, lift: 60),
-        Orb(tier: .orb, x: 0.757, lift: 60),
+        Orb(tier: .ember, x: 0.554, lift: 60),
+        Orb(tier: .flame, x: 0.757, lift: 60),
         Orb(tier: .spark, x: 0.939, lift: 60),
-        // Middle row (lift 150): Droplet, Orb, Bloom, Star.
-        Orb(tier: .droplet, x: 0.078, lift: 150),
-        Orb(tier: .orb, x: 0.281, lift: 150),
-        Orb(tier: .bloom, x: 0.533, lift: 150),
+        // Middle row (lift 150): Ember, Flame, Ruby, Violet.
+        Orb(tier: .ember, x: 0.078, lift: 150),
+        Orb(tier: .flame, x: 0.281, lift: 150),
+        Orb(tier: .ruby, x: 0.533, lift: 150),
         Orb(tier: .star, x: 0.841, lift: 150),
-        // Top row (lift 240): Orb, Spark, Orb, Spark. Small orbs only,
+        // Top row (lift 240): Flame, Spark, Flame, Spark. Small orbs only,
         // so the top stays below the danger line on the shortest scene.
-        Orb(tier: .orb, x: 0.101, lift: 240),
+        Orb(tier: .flame, x: 0.101, lift: 240),
         Orb(tier: .spark, x: 0.284, lift: 240),
-        Orb(tier: .orb, x: 0.467, lift: 240),
+        Orb(tier: .flame, x: 0.467, lift: 240),
         Orb(tier: .spark, x: 0.650, lift: 240),
     ]
 

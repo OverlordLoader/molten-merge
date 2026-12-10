@@ -141,6 +141,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// so the pile reads against it. Behind the orbs, in front of the
     /// rear jar.
     private var interiorDimNode: SKSpriteNode?
+    /// Pile-depth dim (Package H, review A4): a bottom-weighted black
+    /// gradient over the interior, alpha 0 at the top ramping to ~0.18
+    /// at the floor, so the pile reads as deep. Above the orbs (z 3),
+    /// below the frame (40).
+    private var pileDepthDimNode: SKSpriteNode?
     /// Headspace chain badge (review §4A): "CHAIN ×N" left of the claw
     /// at the claw's height, shown only while a chain is live (combo ≥
     /// 2). This is the persistent chain display — the SwiftUI flame
@@ -148,6 +153,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private var chainBadgeNode: SKNode?
     private var chainBadgeLabel: SKLabelNode?
 
+    // Package H (review B3): the fixture and the layout it reads are
+    // harness-only — they ship in the release binary unless gated, so
+    // they live under #if DEBUG. Every caller (NativeAcceptance, the
+    // regression checks, the --show-* hooks) is DEBUG-only, so the
+    // gate costs nothing at runtime.
+    #if DEBUG
     /// Jar layout for the harness (and any SwiftUI that needs it): the
     /// playable bounds in scene points. The staging code in
     /// NativeAcceptance must read these, never its own constants, so a
@@ -158,7 +169,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     /// The review's 18-piece visual regression fixture (ChatGPT review
     /// §4B). A deliberately crowded late-run board — tier counts
-    /// 3/3/3/4/3/2 (Spark/Droplet/Orb/Bloom/Star/Prism), topmost piece
+    /// 3/3/3/4/3/2 (Spark/Ember/Flame/Ruby/Violet/Prism), topmost piece
     /// ~147pt below the danger line — NOT a reachable-state assertion
     /// and NOT a substitute for a recorded run. Stored in the review's
     /// reference points (top-left 390x844; interior x 24–366, floor
@@ -180,24 +191,24 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// shot because four same-tier pairs sat at 3.2–9.0pt and the live
     /// settling cascade merged them (Supernova −2, Spark pair −1,
     /// cascade −4). This fixture re-stages the same 18 orbs
-    /// (3/3/3/4/3/2 Spark/Droplet/Orb/Bloom/Star/Prism) with every
+    /// (3/3/3/4/3/2 Spark/Ember/Flame/Ruby/Violet/Prism) with every
     /// non-pair same-tier gap ≥ 22pt (min 22.0, verified by a Python
     /// pocket-builder + gravity settle simulation: zero same-tier
     /// contacts after settling, settled count 17 = 20 staged − 2
     /// Supernova − 1 Spark pair). The pile is taller (top edge 370.5
     /// above the floor, still below the smallest-scene danger line)
-    /// and keeps the big orbs on the floor (2 Prisms + 1 Star), the
+    /// and keeps the big orbs on the floor (2 Prisms + 1 Violet), the
     /// intentional Spark pair at the classic far-left spot with its
-    /// support Star, and the newborn Droplet clear of every Droplet
+    /// support Violet, and the newborn Ember clear of every Ember
     /// (≥ 41pt). Nothing rests on the pair Sparks, so no orb falls
-    /// onto the support Star when the pair merges.
+    /// onto the support Violet when the pair merges.
     static let reviewFixture: [(tier: BlobTier, x: CGFloat, y: CGFloat)] = [
         (.prism, 79.0, 664.0), (.prism, 211.0, 664.0), (.star, 313.0, 674.0),
-        (.bloom, 277.5, 599.0), (.star, 202.5, 563.4), (.orb, 337.0, 568.2),
-        (.orb, 68.6, 580.1), (.droplet, 145.0, 622.4), (.star, 93.2, 509.8),
-        (.bloom, 172.7, 485.9), (.bloom, 329.0, 501.7), (.orb, 123.0, 441.0),
-        (.droplet, 261.4, 529.4), (.spark, 295.6, 548.1), (.droplet, 344.0, 443.6),
-        (.bloom, 329.0, 385.5), (.spark, 40.0, 478.9), (.spark, 40.6, 446.7),
+        (.ruby, 277.5, 599.0), (.star, 202.5, 563.4), (.flame, 337.0, 568.2),
+        (.flame, 68.6, 580.1), (.ember, 145.0, 622.4), (.star, 93.2, 509.8),
+        (.ruby, 172.7, 485.9), (.ruby, 329.0, 501.7), (.flame, 123.0, 441.0),
+        (.ember, 261.4, 529.4), (.spark, 295.6, 548.1), (.ember, 344.0, 443.6),
+        (.ruby, 329.0, 385.5), (.spark, 40.0, 478.9), (.spark, 40.6, 446.7),
     ]
 
     /// Absolute offsets from (jarLeft, floorY) for the review fixture,
@@ -217,11 +228,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             (tier: item.tier, position: CGPoint(x: jarLeft + item.x, y: floorY + item.y))
         }
     }
+    #endif
 
     // Run state.
     private var score = 0
     private var currentTier: BlobTier = .spark
-    private var nextTier: BlobTier = .droplet
+    private var nextTier: BlobTier = .ember
     private var lastDropAt: TimeInterval = -10
     private var lastUpdate: TimeInterval = 0
     private var dangerTime: TimeInterval = 0
@@ -344,7 +356,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         jet.name = "forgeEmbers"
         jet.particleBirthRate = 0
         jet.position = CGPoint(x: size.width / 2, y: floorY + 10)
-        jet.zPosition = -1
+        jet.zPosition = ZLayer.chainHeat
         addChild(jet)
         forgeEmberNode = jet
         // EXCEED 2: chain-heat presentation nodes, created ONCE here.
@@ -366,7 +378,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         heatJet.name = "chainHeatEmbers"
         heatJet.particleBirthRate = 0
         heatJet.position = CGPoint(x: size.width / 2, y: dangerY - 60)
-        heatJet.zPosition = -1
+        heatJet.zPosition = ZLayer.chainHeat
         addChild(heatJet)
         chainHeatEmberNode = heatJet
         currentTier = .spark
@@ -395,12 +407,18 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // below the mouth). For any portrait display:
         //   available = H - safeTop - safeBottom - header - footer
         //   jarHeight = min(0.75*H, available), aim >= 0.70*H
-        // Header 86 = the HUD content below the safe area (score 42 +
-        // gap 4 + retention strip 36 + top padding 4) — 2pt over the
-        // review's 84 reservation for the top padding, so the mouth
-        // never sits under the HUD. Footer 78 reserves the SwiftUI
-        // footer below the jar: tools 44 + gap 4 + stack 2 + tier 22 +
-        // bottom 4 = 76, so the floor sits 2pt above the tools row.
+        // Header = max(72, 0.10 * H - safeTop) (Package H, review
+        // A2-4): the old fixed 86pt below safeTop ate 11–18% of the
+        // screen instead of the review's 8–10%. The HUD content below
+        // the safe area is 74pt (score 42 + gap 2 + row-2 28 + top
+        // padding 2), so the 72pt floor tucks the mouth 2pt under the
+        // HUD — negligible, and the mouth never sits under the HUD.
+        // (The 8–10% band itself is unreachable on notched phones:
+        // safeTop 47–59pt + 74pt of HUD content already exceeds 10% of
+        // the screen height. 72pt is the floor that keeps the jar at
+        // 70–75%.) Footer 78 reserves the SwiftUI footer below the
+        // jar: tools 44 + gap 4 + stack 2 + tier 22 + bottom 4 = 76,
+        // so the floor sits 2pt above the tools row.
         // (Count-gate fix: the old comment said 78 = tools 44 + gap 8
         // + tier 22 + 4, but the real SwiftUI footer was 92 — the
         // default 8pt VStack spacing + 8pt paddings were uncounted —
@@ -416,8 +434,8 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // orb never meets the tools (review geometry: floor 20pt
         // above the tools top).
         // 393x759 (safe 0): playable 569 (75.0%). 402x874 (safe 59/34):
-        // playable 617 (70.6%), outer ~630 (72.1%).
-        let header: CGFloat = 86
+        // playable 631 (72.2%).
+        let header: CGFloat = max(72, 0.10 * size.height - safeTop)
         let footer: CGFloat = 78
         let sideMargin = max(10, size.width * 0.03)
         jarLeft = sideMargin
@@ -448,11 +466,37 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let dim = SKSpriteNode(color: SKColor(red: 0.06, green: 0.05, blue: 0.09, alpha: 1),
                                size: CGSize(width: jarW, height: mouthY - floorY))
         dim.position = CGPoint(x: midX, y: (floorY + mouthY) / 2)
-        dim.zPosition = 1
+        dim.zPosition = ZLayer.interiorDim
         dim.alpha = 0.30
         dim.name = "interiorDim"
         addChild(dim)
         interiorDimNode = dim
+
+        // Pile-depth dim (Package H, review A4): a bottom-weighted
+        // black gradient over the interior, alpha 0 at the top ramping
+        // to ~0.18 at the floor, so the pile reads as deep — lower orbs
+        // sit in shade. z 3, above the orbs (2) but below the frame
+        // (40); normal blend, never additive.
+        let depthTexture: SKTexture = {
+            let size = CGSize(width: 2, height: 256)
+            let image = UIGraphicsImageRenderer(size: size).image { ctx in
+                let c = ctx.cgContext
+                let colors = [UIColor(white: 0, alpha: 0).cgColor,
+                              UIColor(white: 0, alpha: 0.18).cgColor] as CFArray
+                let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                          colors: colors, locations: [0, 1])!
+                c.drawLinearGradient(gradient, start: CGPoint(x: 0, y: 0),
+                                     end: CGPoint(x: 0, y: size.height), options: [])
+            }
+            return SKTexture(image: image)
+        }()
+        let depth = SKSpriteNode(texture: depthTexture,
+                                 size: CGSize(width: jarW, height: mouthY - floorY))
+        depth.position = CGPoint(x: midX, y: (floorY + mouthY) / 2)
+        depth.zPosition = ZLayer.pileDepth
+        depth.name = "pileDepthDim"
+        addChild(depth)
+        pileDepthDimNode = depth
 
         // Foreground glass: the jar frame, over the orbs (z 5) — the
         // rear/foreground split the review demands. Added right after
@@ -485,7 +529,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // (review §4E). It pulses while the pile is crowded (update()).
         let line = SKSpriteNode(texture: GlassRenderer.dashedLineTexture(width: jarW))
         line.position = CGPoint(x: midX, y: dangerY)
-        line.zPosition = 1
+        line.zPosition = ZLayer.dangerLine
         line.alpha = 0.85
         addChild(line)
         dangerLine = line
@@ -508,7 +552,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             guide.name = "dropGuideProcedural"
         }
         guide.position = CGPoint(x: aimX, y: floorY + guideHeight / 2)
-        guide.zPosition = 1
+        guide.zPosition = ZLayer.guide
         guide.alpha = 0.85
         addChild(guide)
         guideLine = guide
@@ -524,7 +568,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let dropper = SKNode()
         dropper.name = "dropper"
         dropper.position = CGPoint(x: aimX, y: mouthY - 49)
-        dropper.zPosition = 45
+        dropper.zPosition = ZLayer.claw
         addChild(dropper)
         dropperNode = dropper
         rebuildDropperOrb()
@@ -541,7 +585,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         pill.fillColor = SKColor(white: 0, alpha: 0.55)
         pill.strokeColor = SKColor(red: 0.9, green: 0.65, blue: 0.25, alpha: 0.9)
         pill.lineWidth = 1
-        pill.zPosition = 45
+        pill.zPosition = ZLayer.chainBadge
         pill.isHidden = true
         let label = SKLabelNode(text: "")
         label.fontName = "AvenirNext-Bold"
@@ -549,7 +593,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         label.fontColor = .white
         label.verticalAlignmentMode = .center
         label.horizontalAlignmentMode = .center
-        label.zPosition = 46
+        label.zPosition = ZLayer.chainBadgeLabel
         pill.addChild(label)
         addChild(pill)
         chainBadgeNode = pill
@@ -561,14 +605,22 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// combo. Left of the claw (right edge ~40pt left of the aim column
     /// so it never overlaps the guide), clamped on screen, at the
     /// claw's height (review §4A: badges at y 177–200, claw center 181).
+    /// Package H (review A3-13): when the aim is near the left edge
+    /// (aimX < 152) the pill goes RIGHT of the claw instead — the old
+    /// left placement clamped on top of the claw.
     private func updateChainBadge() {
         guard let pill = chainBadgeNode, let label = chainBadgeLabel else { return }
         if comboCount >= 2 {
             label.text = "CHAIN ×\(comboCount)"
             pill.isHidden = false
-            // Pill is 104 wide; keep its right edge 40pt left of the aim
-            // column and its left edge on screen.
-            let centerX = min(max(aimX - 92, 60), size.width - 60)
+            // Pill is 104 wide; keep its near edge 40pt from the aim
+            // column and its far edge on screen.
+            let centerX: CGFloat
+            if aimX < 152 {
+                centerX = min(aimX + 92, size.width - 60)
+            } else {
+                centerX = min(max(aimX - 92, 60), size.width - 60)
+            }
             pill.position = CGPoint(x: centerX, y: dropY + 6)
         } else {
             pill.isHidden = true
@@ -597,7 +649,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     /// Swaps the dropper's held orb to the current tier (called on tier
     /// change and per layout). The claw itself is fixed: prongs sized
-    /// for Bloom, mount and hub rebuilt only when the tier changes, so
+    /// for Ruby, mount and hub rebuilt only when the tier changes, so
     /// a re-aim never rebuilds the mechanism.
     func rebuildDropperOrb() {
         guard let dropper = dropperNode else { return }
@@ -788,7 +840,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         ring.strokeColor = SKColor(red: 1, green: 0.45, blue: 0.1, alpha: 1)
         ring.fillColor = .clear
         ring.lineWidth = 3
-        ring.zPosition = 30
+        ring.zPosition = ZLayer.bombRing
         world.addChild(ring)
         bombTargetRing = ring
     }
@@ -798,7 +850,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// anything else). The caller (view model) consumes the budget.
     func applyBomb(to blob: BlobNode) {
         guard prepared, !gameOver, blob.parent === world else { return }
-        world.addChild(GlassRenderer.burst(at: blob.position, color: theme.skColor(for: blob.tier), radius: blob.tier.radius))
+        world.addChild(GlassRenderer.burst(at: blob.position, color: theme.skColor(for: blob.tier), tier: blob.tier))
         blob.removeFromParent()
         clearBombTarget()
         SoundManager.shared.play(.combo)
@@ -827,7 +879,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// danger line). The view model reads this for Quench availability.
     var isCrowded: Bool { dangerTime > 0 }
 
-    /// Starts a Quench: freezes physics for 3s (physicsWorld.speed = 0
+    /// Violetts a Quench: freezes physics for 3s (physicsWorld.speed = 0
     /// — update() still runs, so the timer counts down and the danger
     /// clock is frozen with it; see update()). The player then drags
     /// exactly one orb. The view model gates the call (Prism earned
@@ -979,8 +1031,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         if tier == .prism {
             gameDelegate?.mergeScene(self, didReachMilestone: .firstSupernova)
             gameDelegate?.mergeScene(self, didMerge: .supernova)
-            world.addChild(GlassRenderer.burst(at: mid, color: .white, radius: BlobTier.prism.radius))
-            world.addChild(GlassRenderer.burst(at: mid, color: theme.skColor(for: .prism), radius: BlobTier.prism.radius))
+            world.addChild(GlassRenderer.burst(at: mid, color: .white, tier: .prism))
+            world.addChild(GlassRenderer.burst(at: mid, color: theme.skColor(for: .prism), tier: .prism))
+            // Package H (review A3-15): the Supernova ring — an
+            // expanding circle over the bursts.
+            world.addChild(GlassRenderer.shockwaveRing(radius: BlobTier.prism.radius,
+                                                       color: theme.skColor(for: .prism)))
             // EXCEED 2: a Supernova pops too — the annihilation shoves the
             // jar just like any merge, at Prism radius.
             applyMergeShockwave(at: mid, newbornRadius: BlobTier.prism.radius)
@@ -997,7 +1053,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             forgeFired = true
             forgeHeat = 1.0
             refreshForgePresentation()
-            SoundManager.shared.play(.combo)
+            SoundManager.shared.play(.supernova)
             Haptics.heavy()
             return
         }
@@ -1021,7 +1077,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             ]))
         }
 
-        world.addChild(GlassRenderer.burst(at: mid, color: theme.skColor(for: next), radius: next.radius))
+        world.addChild(GlassRenderer.burst(at: mid, color: theme.skColor(for: next), tier: next))
         // EXCEED 1: while the Forge is fired, every merge pays double.
         // The heat refreshes here too — this merge IS the event the
         // presentation scalar consumes (see update() for the decay).
@@ -1044,7 +1100,13 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
         if next == .prism {
             gameDelegate?.mergeScene(self, didReachMilestone: .firstPrism)
-            SoundManager.shared.play(.combo)
+            // Package H (review A3-16): the Prism shimmer arpeggio +
+            // a rainbow sweep across the jar. The old .combo here was
+            // the same sound as every chain event.
+            SoundManager.shared.play(.prism)
+            let sweep = GlassRenderer.prismSweep(width: jarRight - jarLeft, height: mouthY - floorY)
+            sweep.position = CGPoint(x: jarLeft, y: (floorY + mouthY) / 2)
+            world.addChild(sweep)
             Haptics.success()
         }
     }
@@ -1116,14 +1178,18 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             guard distance > 1, distance < radius else { continue }
             let falloff = 1 - distance / radius
             let speed = peak * falloff
-            var velocity = CGVector(dx: body.velocity.dx + dx / distance * speed,
-                                    dy: body.velocity.dy + dy / distance * speed)
-            let magnitude = hypot(velocity.dx, velocity.dy)
-            if magnitude > MergeGame.shockwaveMaxSpeed {
-                velocity = CGVector(dx: velocity.dx / magnitude * MergeGame.shockwaveMaxSpeed,
-                                    dy: velocity.dy / magnitude * MergeGame.shockwaveMaxSpeed)
+            // Package H (review A3-18): clamp the ADDED impulse, not
+            // the resulting velocity. The old code scaled a fast orb's
+            // whole velocity down to 320 — a merge braked orbs that
+            // were already moving faster than the cap.
+            var added = CGVector(dx: dx / distance * speed, dy: dy / distance * speed)
+            let addedMagnitude = hypot(added.dx, added.dy)
+            if addedMagnitude > MergeGame.shockwaveMaxSpeed {
+                added = CGVector(dx: added.dx / addedMagnitude * MergeGame.shockwaveMaxSpeed,
+                                 dy: added.dy / addedMagnitude * MergeGame.shockwaveMaxSpeed)
             }
-            body.velocity = velocity
+            body.velocity = CGVector(dx: body.velocity.dx + added.dx,
+                                     dy: body.velocity.dy + added.dy)
         }
     }
 
@@ -1228,6 +1294,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             dy: MergeGame.baseGravity * (1 + (MergeGame.hotGravityScale - 1) * chainHeat))
         refreshChainHeatPresentation()
         dangerLine?.position.y = effectiveDangerY
+        // Package H (review A3-13): the chain-heat glow and ember jet
+        // track the EFFECTIVE danger line, not dangerY — the old code
+        // pinned them at dangerY in prepareIfNeeded while the line
+        // moved 28pt lower while hot, so the glow floated above it.
+        chainHeatGlowNode?.position.y = effectiveDangerY
+        chainHeatEmberNode?.position.y = effectiveDangerY - 60
 
         // The aim guide stops at the first predicted contact (review
         // §4B) — recomputed every frame as the pile moves.
@@ -1340,7 +1412,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             }
             if rows > 3 { break }
             world.addChild(GlassRenderer.burst(at: blob.position,
-                                               color: theme.skColor(for: blob.tier), radius: blob.tier.radius))
+                                               color: theme.skColor(for: blob.tier), tier: blob.tier))
             blob.removeFromParent()
         }
         dangerTime = 0
@@ -1451,6 +1523,7 @@ extension MergeScene {
         dangerLine?.removeFromParent()
         chainBadgeNode?.removeFromParent()
         interiorDimNode?.removeFromParent()
+        pileDepthDimNode?.removeFromParent()
         guideLine?.removeFromParent()
         childNode(withName: "background")?.removeFromParent()
         let bg = GlassRenderer.studioBackground(size: size, glowLevel: forgeGlowLevel, style: backgroundStyle)
@@ -1522,6 +1595,17 @@ extension MergeScene {
         checks["review_jar_is_wide_and_tall"] =
             jarW / scene.size.width >= 0.90 && jarW / scene.size.width <= 0.95
             && jarH / scene.size.height >= 0.70 && jarH / scene.size.height <= 0.75
+        // Package H (review A2-4): the header is max(72, 0.10*H -
+        // safeTop), not a fixed 86pt. On a notched phone (safeTop 47)
+        // the mouth sits at H - 47 - 72 and the jar still spans
+        // 70–75% of the height.
+        let headerScene = MergeScene(size: CGSize(width: 393, height: 759))
+        headerScene.safeTop = 47
+        headerScene.prepareIfNeeded()
+        let headerJarH = headerScene.playLayout.mouth - headerScene.playLayout.floor
+        checks["header_is_72pt_floor_on_notched_phone"] =
+            headerScene.playLayout.mouth == 759 - 47 - 72
+            && headerJarH >= 0.70 * 759 && headerJarH <= 0.75 * 759
         // Look fix: the dropper claw holds the current orb and tracks
         // the aim column; the foreground glass frame exists over the
         // orbs (z 5), at less than full opacity so it never covers them.
@@ -1535,7 +1619,7 @@ extension MergeScene {
         checks["lookfix_dropper_follows_aim"] = dropper?.position.x == 120
         let jarFrame = scene.childNode(withName: "jarForeground")?.childNode(withName: "jarFrame") as? SKSpriteNode
         checks["review_foreground_glass_layer_exists"] =
-            jarFrame != nil && jarFrame!.zPosition == 40 && jarFrame!.alpha < 1
+            jarFrame != nil && jarFrame!.zPosition == ZLayer.jarFrame && jarFrame!.alpha < 1
         scene.dropBlob(atX: -1000)
         let first = scene.world.children.compactMap { $0 as? BlobNode }.first!
         checks["drop_clamped_to_jar"] = first.position.x >= scene.jarLeft + first.tier.radius
@@ -1565,7 +1649,7 @@ extension MergeScene {
         }
         scene.reset()
         let mismatchA = BlobNode(tier: .spark, theme: .classic)
-        let mismatchB = BlobNode(tier: .orb, theme: .classic)
+        let mismatchB = BlobNode(tier: .flame, theme: .classic)
         scene.world.addChild(mismatchA)
         scene.world.addChild(mismatchB)
         scene.mergeIfEligible(mismatchA, mismatchB)
@@ -1602,7 +1686,7 @@ extension MergeScene {
             scene.world.addChild(b)
             scene.mergeIfEligible(a, b)
         }
-        mergeSparks() // chain 1: a Spark merge creates a Droplet, +30
+        mergeSparks() // chain 1: a Spark merge creates an Ember, +30
         testTime += 1.2
         mergeSparks() // chain 2, still inside the 1.4s window: +60
         checks["combo_window_1.4_sustains_at_1.2s"] = scene.comboCount == 2 && scene.score == 90
@@ -1618,9 +1702,9 @@ extension MergeScene {
         let pairB = BlobNode(tier: .spark, theme: .classic)
         pairA.position = CGPoint(x: 170, y: 180)
         pairB.position = CGPoint(x: 210, y: 180)
-        let near = BlobNode(tier: .droplet, theme: .classic)
+        let near = BlobNode(tier: .ember, theme: .classic)
         near.position = CGPoint(x: 230, y: 180) // 40pt from the merge point, inside 2.6 x 22 = 57.2
-        let far = BlobNode(tier: .bloom, theme: .classic)
+        let far = BlobNode(tier: .ruby, theme: .classic)
         far.position = CGPoint(x: 310, y: 180) // 120pt away, outside the radius
         scene.world.addChild(pairA)
         scene.world.addChild(pairB)
@@ -1628,11 +1712,11 @@ extension MergeScene {
         scene.world.addChild(far)
         scene.mergeIfEligible(pairA, pairB)
         let newborn = scene.world.children.compactMap { $0 as? BlobNode }
-            .first { $0.tier == .droplet && $0.position == CGPoint(x: 190, y: 180) }
+            .first { $0.tier == .ember && $0.position == CGPoint(x: 190, y: 180) }
         let nearVelocity = near.physicsBody?.velocity ?? .zero
         let farVelocity = far.physicsBody?.velocity ?? .zero
         // Threshold 15, not 20: at the Package F radii the newborn
-        // Droplet is 22, so the shove is 70 x (1 - 40/57.2) = 21.1 —
+        // Ember is 22, so the shove is 70 x (1 - 40/57.2) = 21.1 —
         // the old 20 threshold was tuned to the old 27 radius (70.2
         // reach, 25.1). At the old 45pt distance the shove would be
         // 70 x (1 - 45/57.2) = 14.9, below the threshold — so the near
@@ -1653,7 +1737,7 @@ extension MergeScene {
         let hotB = BlobNode(tier: .spark, theme: .classic)
         hotA.position = CGPoint(x: 280, y: 320)
         hotB.position = CGPoint(x: 320, y: 320)
-        let hotNear = BlobNode(tier: .droplet, theme: .classic)
+        let hotNear = BlobNode(tier: .ember, theme: .classic)
         hotNear.position = CGPoint(x: 340, y: 320) // 40pt from this merge point too
         scene.world.addChild(hotA)
         scene.world.addChild(hotB)
@@ -1661,6 +1745,27 @@ extension MergeScene {
         scene.mergeIfEligible(hotA, hotB) // chain 5: heat ignites here
         let chain5Shove = hotNear.physicsBody?.velocity.dx ?? 0
         checks["shockwave_scales_with_chain"] = chain5Shove > chain1Shove * 1.3
+        // Package H (review A3-18): the clamp applies to the ADDED
+        // impulse, not the resulting velocity — a merge must not brake
+        // an orb that is already moving faster than the cap. The near
+        // orb starts at 400pt/s rightward; the merge adds ~21pt/s
+        // rightward, so its velocity must stay above 400, never be
+        // clamped down to 320.
+        scene.reset()
+        let fastA = BlobNode(tier: .spark, theme: .classic)
+        let fastB = BlobNode(tier: .spark, theme: .classic)
+        fastA.position = CGPoint(x: 170, y: 180)
+        fastB.position = CGPoint(x: 210, y: 180)
+        let fastNear = BlobNode(tier: .ember, theme: .classic)
+        fastNear.position = CGPoint(x: 230, y: 180)
+        fastNear.physicsBody?.velocity = CGVector(dx: 400, dy: 0)
+        scene.world.addChild(fastA)
+        scene.world.addChild(fastB)
+        scene.world.addChild(fastNear)
+        scene.mergeIfEligible(fastA, fastB)
+        let fastVelocity = fastNear.physicsBody?.velocity ?? .zero
+        checks["shockwave_does_not_brake_fast_orbs"] = fastVelocity.dx > 400
+            && abs(fastVelocity.dy) < 1
         // Chain heat: five quick merges ignite it — one update frame in,
         // gravity runs hotter, the danger line has dropped, the shimmer
         // is lit. Forty-five 0.1s frames cool it out (~4s) and release
@@ -1682,6 +1787,21 @@ extension MergeScene {
         checks["chain_heat_resets_on_restart"] = scene.chainHeat == 0
             && scene.physicsWorld.gravity.dy == MergeGame.baseGravity
             && (scene.chainHeatGlowNode?.alpha ?? 1) == 0
+        // Package H (review A3-13): the chain badge goes RIGHT of the
+        // claw when the aim is near the left edge — the old placement
+        // clamped on top of the claw. Two quick merges put the chain
+        // at 2; the badge must sit right of the aim at aimX 30 and
+        // left of it at aimX 300.
+        scene.reset()
+        scene.setAimX(30)
+        for _ in 0..<2 { mergeSparks() }
+        let badgeAtLeftEdge = scene.chainBadgeNode?.position.x ?? 0
+        scene.reset()
+        scene.setAimX(300)
+        for _ in 0..<2 { mergeSparks() }
+        let badgeAtRight = scene.chainBadgeNode?.position.x ?? 0
+        checks["chain_badge_goes_right_of_claw_at_left_edge"] =
+            badgeAtLeftEdge > 30 && badgeAtRight < 300
         // Look fix: the score popup is the small "+points" label only
         // (22pt) — the old 34pt CHAIN/MERGE banners are gone, so the
         // clamp is now measured on the "+100" label at the 1.15 pop
@@ -1783,7 +1903,7 @@ extension MergeScene {
             && GlassRenderer.artTexture(named: "jar-glass") != nil
             && GlassRenderer.artTexture(named: "burst-shards") != nil
             && GlassRenderer.dropGuideArtTexture() != nil
-        let classicOrb = GlassRenderer.mergeBlobNode(radius: 27, tier: .droplet, theme: .classic)
+        let classicOrb = GlassRenderer.mergeBlobNode(radius: 27, tier: .ember, theme: .classic)
         let classicSprites = classicOrb.children.compactMap { $0 as? SKSpriteNode }
         checks["wiring_classic_orb_uses_art_without_triple_glow"] =
             classicSprites.count == 1
@@ -1794,7 +1914,7 @@ extension MergeScene {
             let disc = sprite.size.width * GlassRenderer.orbArtDiscFraction(for: tier)
             return abs(disc - tier.radius * 2) < 1
         }
-        let sakuraOrb = GlassRenderer.mergeBlobNode(radius: 27, tier: .droplet, theme: .sakura)
+        let sakuraOrb = GlassRenderer.mergeBlobNode(radius: 27, tier: .ember, theme: .sakura)
         let sakuraSprites = sakuraOrb.children.compactMap { $0 as? SKSpriteNode }
         checks["wiring_nonclassic_theme_stays_procedural"] =
             sakuraSprites.count >= 3
@@ -1816,9 +1936,34 @@ extension MergeScene {
         checks["wiring_backdrop_uses_forge_art"] =
             scene.childNode(withName: "background")?.childNode(withName: "forgeBackdrop") != nil
         checks["wiring_drop_guide_uses_art"] = scene.guideLine?.name == "dropGuideArt"
-        let burstNode = GlassRenderer.burst(at: .zero, color: .white, radius: 27)
+        let burstNode = GlassRenderer.burst(at: .zero, color: .white, tier: .spark)
         checks["wiring_burst_carries_shard_sprite"] =
             burstNode.children.compactMap { $0 as? SKSpriteNode }.count == 1
+        // Package H (review A1-1): the Classic burst colours match
+        // the shipped art — the old table was the pre-art palette
+        // (blue/green), so a Ruby merge burst green. The table hues
+        // must sit within 25° of the art's measured hues
+        // (19/12/10/344/272/264).
+        let artHues: [BlobTier: CGFloat] = [.spark: 19, .ember: 12, .flame: 10, .ruby: 344, .star: 272, .prism: 264]
+        checks["classic_burst_colors_match_art"] = BlobTier.allCases.allSatisfy { tier in
+            let hue = BlobTheme.classic.hueDegrees(for: tier)
+            let art = artHues[tier] ?? 0
+            let diff = abs(hue - art)
+            return min(diff, 360 - diff) <= 25
+        }
+        // Package H (review B1): the in-app Reduce Motion flag drives
+        // the effects — a burst built with the flag on emits exactly
+        // one particle, and the flag restores after the check.
+        GlassRenderer.reduceMotion = true
+        let reducedBurst = GlassRenderer.burst(at: .zero, color: .white, tier: .spark)
+        let reducedEmitter = reducedBurst.children.compactMap { $0 as? SKEmitterNode }.first
+        checks["reduce_motion_flag_drives_burst"] = reducedEmitter?.numParticlesToEmit == 1
+        GlassRenderer.reduceMotion = false
+        // Package H (review B2): every tier has a distinct procedural
+        // material, so the non-Classic themes differ by structure, not
+        // just colour.
+        checks["orb_materials_are_distinct_per_tier"] =
+            Set(BlobTier.allCases.map(\.material)).count == BlobTier.allCases.count
         // Look fix: shake is view-layer only. The scene never shakes
         // anything — after a Supernova AND a tier-4 merge, no scene node
         // (world, jar, foreground glass, dropper, background) carries a
@@ -1836,8 +1981,8 @@ extension MergeScene {
         scene.world.addChild(shakeA)
         scene.world.addChild(shakeB)
         scene.mergeIfEligible(shakeA, shakeB) // Supernova, Reduce Motion on
-        let shakeC = BlobNode(tier: .bloom, theme: .classic)
-        let shakeD = BlobNode(tier: .bloom, theme: .classic)
+        let shakeC = BlobNode(tier: .ruby, theme: .classic)
+        let shakeD = BlobNode(tier: .ruby, theme: .classic)
         shakeC.position = CGPoint(x: 170, y: 180)
         shakeD.position = CGPoint(x: 210, y: 180)
         scene.world.addChild(shakeC)
@@ -1850,7 +1995,7 @@ extension MergeScene {
             && shakenNodes.allSatisfy { $0.action(forKey: "shake") == nil }
         checks["physics_world_never_shakes"] = scene.world.action(forKey: "shake") == nil
         scene.reset()
-        let high = BlobNode(tier: .bloom, theme: .classic)
+        let high = BlobNode(tier: .ruby, theme: .classic)
         high.position = CGPoint(x: 200, y: scene.dangerY + 10)
         scene.world.addChild(high)
         scene.update(1)
@@ -1888,7 +2033,7 @@ extension MergeScene {
         // a second Supernova while fired pays double too; the heat cools
         // toward its floor but the glow stays lit; reset cools the Forge;
         // and the fired state survives a snapshot round-trip.
-        // Points are for the CREATED tier: a Spark merge creates a Droplet
+        // Points are for the CREATED tier: a Spark merge creates an Ember
         // (30), so the doubled spark merge pays 30 x 1 x 2 = 60.
         scene.reset()
         let novaA = BlobNode(tier: .prism, theme: .classic)
@@ -1937,10 +2082,10 @@ extension MergeScene {
         // re-rolled the next orb; that behaviour is deleted.
         scene.reset()
         scene.currentTier = .spark
-        scene.nextTier = .orb
+        scene.nextTier = .flame
         scene.swapNextTier()
         checks["swap_exchanges_held_and_next"] =
-            scene.currentTier == .orb && scene.nextTier == .spark
+            scene.currentTier == .flame && scene.nextTier == .spark
         // Package F (review §4D): Shuffle applies bounded impulses —
         // never a teleport, never a re-deal. Positions are unchanged
         // immediately after the call, every velocity is within
@@ -1949,8 +2094,8 @@ extension MergeScene {
         scene.reset()
         let shuffleBlobs: [(BlobTier, CGPoint)] = [
             (.spark, CGPoint(x: 150, y: 200)),
-            (.droplet, CGPoint(x: 200, y: 200)),
-            (.bloom, CGPoint(x: 250, y: 200)),
+            (.ember, CGPoint(x: 200, y: 200)),
+            (.ruby, CGPoint(x: 250, y: 200)),
         ]
         for (tier, pos) in shuffleBlobs {
             let blob = BlobNode(tier: tier, theme: .classic)
@@ -1974,8 +2119,8 @@ extension MergeScene {
         // (no velocity change to anything else).
         scene.reset()
         let bombA = BlobNode(tier: .spark, theme: .classic)
-        let bombB = BlobNode(tier: .droplet, theme: .classic)
-        let bombC = BlobNode(tier: .bloom, theme: .classic)
+        let bombB = BlobNode(tier: .ember, theme: .classic)
+        let bombC = BlobNode(tier: .ruby, theme: .classic)
         bombA.position = CGPoint(x: 150, y: 200)
         bombB.position = CGPoint(x: 200, y: 200)
         bombC.position = CGPoint(x: 260, y: 200)
@@ -2005,8 +2150,8 @@ extension MergeScene {
         // NativeAcceptance, where a view model exists.
         scene.reset()
         let quenchA = BlobNode(tier: .spark, theme: .classic)
-        let quenchB = BlobNode(tier: .droplet, theme: .classic)
-        let quenchC = BlobNode(tier: .bloom, theme: .classic)
+        let quenchB = BlobNode(tier: .ember, theme: .classic)
+        let quenchC = BlobNode(tier: .ruby, theme: .classic)
         quenchA.position = CGPoint(x: 150, y: 200)
         quenchB.position = CGPoint(x: 220, y: 200)
         quenchC.position = CGPoint(x: 290, y: 200)

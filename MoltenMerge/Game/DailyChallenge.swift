@@ -4,7 +4,7 @@ import Foundation
 
 /// Deterministic RNG for the Daily Challenge: the same seed deals the same
 /// drop sequence for everyone. xorshift64star; the tier distribution matches
-/// BlobTier.randomDropTier exactly (36/28/20/16 over Spark/Droplet/Orb/Bloom)
+/// BlobTier.randomDropTier exactly (36/28/20/16 over Spark/Ember/Flame/Ruby)
 /// so a daily run is no easier or harder than a Classic run by distribution.
 struct SeededRNG {
     private var state: UInt64
@@ -28,9 +28,9 @@ struct SeededRNG {
         let roll = Double(next() % 10_000) / 10_000
         switch roll {
         case ..<0.36: return .spark
-        case ..<0.64: return .droplet
-        case ..<0.84: return .orb
-        default: return .bloom
+        case ..<0.64: return .ember
+        case ..<0.84: return .flame
+        default: return .ruby
         }
     }
 }

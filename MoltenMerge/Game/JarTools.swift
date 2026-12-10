@@ -61,8 +61,8 @@ enum JarTool: String, CaseIterable, Identifiable {
     /// control is tapped.
     var earningRule: String {
         switch self {
-        case .shuffle: return "Earn Shuffle by creating a Star."
-        case .swap: return "Earn Swap by creating a Bloom."
+        case .shuffle: return "Earn Shuffle by creating a Violet."
+        case .swap: return "Earn Swap by creating a Ruby."
         case .bomb: return "Earn Bomb with a Supernova (two Prisms)."
         }
     }
@@ -71,7 +71,7 @@ enum JarTool: String, CaseIterable, Identifiable {
     /// only a Prism+ merge (a Supernova) earns it.
     static func earnedByMerge(creating tier: BlobTier) -> JarTool? {
         switch tier {
-        case .bloom: return .swap
+        case .ruby: return .swap
         case .star: return .shuffle
         default: return nil
         }

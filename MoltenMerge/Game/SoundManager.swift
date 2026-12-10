@@ -14,6 +14,12 @@ final class SoundManager {
         case combo
         case gameOver
         case resume
+        /// Package H (review A3-16): a Prism is created — the shimmer
+        /// arpeggio path, implemented but never called until now.
+        case prism
+        /// Package H (review A3-16): a Supernova — descending-then-
+        /// rising sweep.
+        case supernova
     }
 
     var enabled: Bool {
@@ -47,6 +53,14 @@ final class SoundManager {
             data = Self.wav(samples: tone(freq: base, dur: 0.14, slideTo: base * 1.7))
         case .combo:
             data = Self.wav(samples: arpeggio(notes: [659.25, 830.61, 987.77], noteDur: 0.10))
+        case .prism:
+            // Bright five-note shimmer run — the arpeggio(shimmer:)
+            // path, implemented but never called until Package H.
+            data = Self.wav(samples: arpeggio(notes: [523.25, 659.25, 783.99, 1046.50, 1318.51], noteDur: 0.08, shimmer: true))
+        case .supernova:
+            // Descending-then-rising sweep: down into the forge, then
+            // up past the top of the scale.
+            data = Self.wav(samples: tone(freq: 880, dur: 0.18, slideTo: 220) + tone(freq: 220, dur: 0.22, slideTo: 1760))
         case .gameOver:
             data = Self.wav(samples: tone(freq: 330, dur: 0.50, slideTo: 110))
         case .resume:

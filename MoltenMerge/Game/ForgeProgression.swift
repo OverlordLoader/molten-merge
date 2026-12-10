@@ -6,7 +6,7 @@ import Foundation
 /// Rank XP, quests, and Codex discovery can track it. Separate from the
 /// score/combo callbacks: this is the progression feed, not the HUD feed.
 enum MergeOutcome {
-    /// A merge created this tier (two Sparks -> Droplet, and so on).
+    /// A merge created this tier (two Sparks -> Ember, and so on).
     case tier(BlobTier)
     /// Two Prisms annihilated. There is no tier above Prism.
     case supernova
@@ -134,12 +134,15 @@ enum CodexEntry: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     /// The tier this entry is, or nil for the Supernova (no tier past Prism).
+    /// The CodexEntry case names (droplet/orb/bloom) are String raw
+    /// values persisted in UserDefaults — they never change. Only the
+    /// BlobTier they map to follows the Package H rename.
     var tier: BlobTier? {
         switch self {
         case .spark: return .spark
-        case .droplet: return .droplet
-        case .orb: return .orb
-        case .bloom: return .bloom
+        case .droplet: return .ember
+        case .orb: return .flame
+        case .bloom: return .ruby
         case .star: return .star
         case .prism: return .prism
         case .supernova: return nil
@@ -149,9 +152,9 @@ enum CodexEntry: String, CaseIterable, Identifiable {
     init?(tier: BlobTier) {
         switch tier {
         case .spark: self = .spark
-        case .droplet: self = .droplet
-        case .orb: self = .orb
-        case .bloom: self = .bloom
+        case .ember: self = .droplet
+        case .flame: self = .orb
+        case .ruby: self = .bloom
         case .star: self = .star
         case .prism: self = .prism
         }
@@ -167,10 +170,10 @@ enum CodexEntry: String, CaseIterable, Identifiable {
     var blurb: String {
         switch self {
         case .spark: return "The first ember. Every run starts here."
-        case .droplet: return "Two Sparks, fused into ocean glass."
-        case .orb: return "Violet glass, humming with heat."
-        case .bloom: return "Forest glass, grown from four merges."
-        case .star: return "Rose-gold glass. The jar starts to glow."
+        case .droplet: return "Two Sparks, fused into ember glass."
+        case .orb: return "Flame glass, humming with heat."
+        case .bloom: return "Ruby glass, grown from four merges."
+        case .star: return "Violet glass. The jar starts to glow."
         case .prism: return "Radiant white-rainbow glass. The top tier."
         case .supernova: return "Two Prisms, annihilated. The jar goes supernova."
         }
@@ -279,14 +282,14 @@ struct QuestDefinition: Identifiable, Equatable {
         QuestDefinition(id: "merge-20-in-run", title: "Merge 20 orbs in one run",
                         detail: "Merge any 20 orbs in a single run.",
                         kind: .mergesInRun(count: 20), emberReward: 50, xpReward: 50),
-        QuestDefinition(id: "create-10-droplets-in-run", title: "Create 10 Droplets",
+        QuestDefinition(id: "create-10-droplets-in-run", title: "Create 10 Embers",
                         detail: "Fuse 10 pairs of Sparks in a single run.",
-                        kind: .mergesOfTierInRun(tier: .droplet, count: 10), emberReward: 25, xpReward: 25),
-        QuestDefinition(id: "merge-5-blooms-in-run", title: "Merge 5 Blooms in one run",
-                        detail: "Create a Bloom 5 times in a single run.",
-                        kind: .mergesOfTierInRun(tier: .bloom, count: 5), emberReward: 50, xpReward: 50),
-        QuestDefinition(id: "star-5-in-run", title: "Reach Star 5 times in one run",
-                        detail: "Create a Star 5 times in a single run.",
+                        kind: .mergesOfTierInRun(tier: .ember, count: 10), emberReward: 25, xpReward: 25),
+        QuestDefinition(id: "merge-5-blooms-in-run", title: "Merge 5 Rubies in one run",
+                        detail: "Create a Ruby 5 times in a single run.",
+                        kind: .mergesOfTierInRun(tier: .ruby, count: 5), emberReward: 50, xpReward: 50),
+        QuestDefinition(id: "star-5-in-run", title: "Reach Violet 5 times in one run",
+                        detail: "Create a Violet 5 times in a single run.",
                         kind: .mergesOfTierInRun(tier: .star, count: 5), emberReward: 50, xpReward: 50),
         QuestDefinition(id: "score-5000-in-run", title: "Score 5,000 in one run",
                         detail: "Score 5,000 points before the jar overflows.",
@@ -312,9 +315,9 @@ struct QuestDefinition: Identifiable, Equatable {
         QuestDefinition(id: "score-1000-in-run", title: "Score 1,000 in one run",
                         detail: "Score 1,000 points before the jar overflows.",
                         kind: .scoreInRun(target: 1_000), emberReward: 25, xpReward: 25),
-        QuestDefinition(id: "create-100-droplets-total", title: "Create 100 Droplets",
+        QuestDefinition(id: "create-100-droplets-total", title: "Create 100 Embers",
                         detail: "Fuse 100 pairs of Sparks across all runs.",
-                        kind: .mergesOfTierTotal(tier: .droplet, count: 100), emberReward: 50, xpReward: 50),
+                        kind: .mergesOfTierTotal(tier: .ember, count: 100), emberReward: 50, xpReward: 50),
         QuestDefinition(id: "prisms-10-total", title: "Reach Prism 10 times",
                         detail: "Create a Prism 10 times across all runs.",
                         kind: .prismsTotal(count: 10), emberReward: 100, xpReward: 100),

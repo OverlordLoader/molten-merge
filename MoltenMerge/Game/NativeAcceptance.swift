@@ -140,11 +140,11 @@ enum NativeAcceptance {
             let questScene = questVM.scene(for: CGSize(width: 393, height: 759))
             checks["quests_start_with_spec_examples"] = questVM.activeQuests.map(\.definitionID) == QuestDefinition.initialIDs
             for _ in 0..<10 {
-                questVM.mergeScene(questScene, didMerge: .tier(.droplet))
+                questVM.mergeScene(questScene, didMerge: .tier(.ember))
             }
-            // Discovery also pays XP (not just Embers): the first Droplet
+            // Discovery also pays XP (not just Embers): the first Ember
             // merge pays +20 XP on top of the +100 merge XP.
-            checks["forge_xp_from_merges"] = questVM.forgeXP == CodexEntry.spark.discoveryEmbers + 10 * Retention.xpForMerge(creating: .droplet) + CodexEntry.droplet.discoveryEmbers
+            checks["forge_xp_from_merges"] = questVM.forgeXP == CodexEntry.spark.discoveryEmbers + 10 * Retention.xpForMerge(creating: .ember) + CodexEntry.droplet.discoveryEmbers
             checks["codex_discovers_merged_tier"] = questVM.discoveredCodex.contains(CodexEntry.droplet.rawValue)
                 && !questVM.discoveredCodex.contains(CodexEntry.prism.rawValue)
             checks["codex_silhouette_state"] = CodexEntry.allCases.filter { !questVM.discoveredCodex.contains($0.rawValue) }.count == 5
@@ -165,7 +165,7 @@ enum NativeAcceptance {
             // +25 and Prism Breaker +50 on top of the Package B numbers;
             // EXCEED 1 adds the first Supernova of the day +25).
             // Embers 10 + 20 + 100 + 25 + 50 + 25 = 230; Forge XP 10 + 100 merge
-            // XP + 20 Droplet discovery + 50 Supernova + 100 Supernova
+            // XP + 20 Ember discovery + 50 Supernova + 100 Supernova
             // discovery + 25 Toolbelt + 50 Prism Breaker + 25 first-of-day
             // = 380. Settle adds +5 Embers (score 0 floor) and +25/+25 for
             // Merge 5 Flames: Embers 230 + 5 + 25 = 260, Forge XP 380 + 25
@@ -186,12 +186,12 @@ enum NativeAcceptance {
             checks["retention_state_persists"] = questReloaded.activeQuests.map(\.definitionID) == questVM.activeQuests.map(\.definitionID)
                 && questReloaded.embers == questVM.embers
                 && questReloaded.discoveredCodex == questVM.discoveredCodex
-            // Fixed Spark quests are Droplet-creation quests now (a Spark
-            // pair fuses INTO a Droplet, so the detail text stays
+            // Fixed Spark quests are Ember-creation quests now (a Spark
+            // pair fuses INTO an Ember, so the detail text stays
             // accurate), and a lifetime replacement is never an
             // already-reached target. Fresh suite keeps the numbers
             // independent of the quest block above.
-            let dropletSuite = "moltenmerge.acceptance.retention.droplets.\(UUID().uuidString)"
+            let dropletSuite = "moltenmerge.acceptance.retention.embers.\(UUID().uuidString)"
             let dropletDefaults = UserDefaults(suiteName: dropletSuite)!
             defer { dropletDefaults.removePersistentDomain(forName: dropletSuite) }
             let dropVM = GameViewModel(defaults: dropletDefaults)
@@ -203,17 +203,17 @@ enum NativeAcceptance {
                 QuestInstance(definitionID: "score-1000-in-run"),
             ]
             for _ in 0..<10 {
-                dropVM.mergeScene(dropScene, didMerge: .tier(.droplet))
+                dropVM.mergeScene(dropScene, didMerge: .tier(.ember))
             }
-            // 10 Droplet merges: +100 XP (10 x 5 x (1 + 1)), +20 Embers /
-            // +20 XP for the first Droplet Codex discovery. Forge XP
+            // 10 Ember merges: +100 XP (10 x 5 x (1 + 1)), +20 Embers /
+            // +20 XP for the first Ember Codex discovery. Forge XP
             // 10 + 100 + 20 = 130, Embers 10 + 20 = 30. Run merges 10,
-            // Droplets created this run 10.
+            // Embers created this run 10.
             checks["droplet_quest_progress_counts_created_tier"] = dropVM.progress(for: QuestDefinition.byID("create-10-droplets-in-run")!) == 10
                 && dropVM.forgeXP == 130 && dropVM.embers == 30
             dropVM.mergeSceneDidEnd(dropScene)
             // Settle, score 0: +5 Embers (run-score floor), +0 XP. Both
-            // the Droplet quest and Merge 5 Flames complete: +25/+25 each.
+            // the Ember quest and Merge 5 Flames complete: +25/+25 each.
             // Embers 30 + 5 + 50 = 85, Forge XP 130 + 50 = 180.
             checks["droplet_quest_completes_pays_and_refreshes"] = dropVM.lastRunCompletedQuests.map(\.id).contains("create-10-droplets-in-run")
                 && dropVM.lastRunCompletedQuests.map(\.id).contains("merge-5-flames")
@@ -222,7 +222,7 @@ enum NativeAcceptance {
                 && !dropVM.activeQuests.map(\.definitionID).contains("merge-5-flames")
                 && Set(dropVM.activeQuests.map(\.definitionID)).count == 3
             checks["droplet_quest_payout_adds_embers_and_xp"] = dropVM.embers == 85 && dropVM.forgeXP == 180
-            // Lifetime Droplet quest: 10 Droplets banked in run 1, 5 more in run 2.
+            // Lifetime Ember quest: 10 Embers banked in run 1, 5 more in run 2.
             dropVM.restart()
             dropVM.activeQuests = [
                 QuestInstance(definitionID: "create-100-droplets-total"),
@@ -230,16 +230,16 @@ enum NativeAcceptance {
                 QuestInstance(definitionID: "score-1000-in-run"),
             ]
             for _ in 0..<5 {
-                dropVM.mergeScene(dropScene, didMerge: .tier(.droplet))
+                dropVM.mergeScene(dropScene, didMerge: .tier(.ember))
             }
-            // Lifetime Droplets 10 + 5 = 15. Forge XP 180 + 5 x 10 = 230
-            // (Droplet already discovered, so no discovery payout twice).
+            // Lifetime Embers 10 + 5 = 15. Forge XP 180 + 5 x 10 = 230
+            // (Ember already discovered, so no discovery payout twice).
             checks["droplet_lifetime_quest_accumulates"] = dropVM.progress(for: QuestDefinition.byID("create-100-droplets-total")!) == 15
                 && dropVM.forgeXP == 230
             dropVM.mergeSceneDidEnd(dropScene)
             // Second settle, score 0 again: +5 Embers, +25/+25 for Merge 5
             // Flames (5 merges this run). Embers 85 + 5 + 25 = 115,
-            // Forge XP 230 + 25 = 255. The lifetime Droplet quest
+            // Forge XP 230 + 25 = 255. The lifetime Ember quest
             // (15 / 100) stays active, uncompleted.
             checks["droplet_lifetime_quest_not_complete_early"] = !dropVM.lastRunCompletedQuests.map(\.id).contains("create-100-droplets-total")
                 && dropVM.activeQuests.map(\.definitionID).contains("create-100-droplets-total")
@@ -269,7 +269,7 @@ enum NativeAcceptance {
             let dec14 = DailyChallenge.utcCalendar.date(from: DateComponents(year: 2026, month: 12, day: 14))!
             // Daily seed: same date -> same seed, different date -> different
             // seed; two RNGs with the same seed deal identical tiers, all
-            // inside the droppable set (Spark...Bloom, never Star/Prism).
+            // inside the droppable set (Spark...Ruby, never Violet/Prism).
             checks["daily_seed_deterministic"] = DailyChallenge.seed(forDateKey: "2026-12-08")
                 == DailyChallenge.seed(forDateKey: "2026-12-08")
                 && DailyChallenge.seed(forDateKey: "2026-12-08") != DailyChallenge.seed(forDateKey: "2026-12-09")
@@ -278,7 +278,7 @@ enum NativeAcceptance {
             let tiersA = (0..<8).map { _ in rngA.nextTier() }
             let tiersB = (0..<8).map { _ in rngB.nextTier() }
             checks["daily_seed_deals_same_drops"] = tiersA == tiersB
-                && tiersA.allSatisfy { $0.rawValue <= BlobTier.bloom.rawValue }
+                && tiersA.allSatisfy { $0.rawValue <= BlobTier.ruby.rawValue }
             // Streak math: first day 1, consecutive day climbs, a missed day
             // restarts at 1, a same-day replay keeps the streak.
             checks["daily_streak_math"] = DailyChallenge.streakAfter(lastPlayedKey: nil, currentStreak: 0, todayKey: "2026-12-08") == 1
@@ -432,7 +432,7 @@ enum NativeAcceptance {
                 && forgeVM.embers == 3550 && forgeVM.forgeXP == 2450
                 && forgeVM.unlockedAchievements.contains("forge-restored")
                 && forgeVM.unlockedAchievements.contains("forge-rank-5")
-            // Jar tools: Bloom earns Swap, Star earns Shuffle, Supernova
+            // Jar tools: Ruby earns Swap, Violet earns Shuffle, Supernova
             // earns Bomb — once each per run. Using Swap marks it used and
             // a second use fails; tools never touch the score. Restart
             // clears earned and used tools.
@@ -441,12 +441,12 @@ enum NativeAcceptance {
             defer { toolDefaults.removePersistentDomain(forName: toolSuite) }
             let toolVM = GameViewModel(defaults: toolDefaults)
             let toolScene = toolVM.scene(for: CGSize(width: 393, height: 759))
-            toolVM.mergeScene(toolScene, didMerge: .tier(.bloom))
+            toolVM.mergeScene(toolScene, didMerge: .tier(.ruby))
             toolVM.mergeScene(toolScene, didMerge: .tier(.star))
             toolVM.mergeScene(toolScene, didMerge: .supernova)
             checks["jar_tools_earned_by_play"] = toolVM.earnedTools == Set([JarTool.swap, .shuffle, .bomb])
                 && toolVM.usedTools.isEmpty
-            toolVM.mergeScene(toolScene, didMerge: .tier(.bloom))
+            toolVM.mergeScene(toolScene, didMerge: .tier(.ruby))
             checks["jar_tool_earned_once_per_run"] = toolVM.earnedTools == Set([JarTool.swap, .shuffle, .bomb])
             checks["jar_tool_use_marks_used"] = toolVM.useTool(.swap) == true
                 && toolVM.usedTools == Set([JarTool.swap])
@@ -465,26 +465,26 @@ enum NativeAcceptance {
             defer { toolSceneDefaults.removePersistentDomain(forName: toolSceneSuite) }
             let sceneVM = GameViewModel(defaults: toolSceneDefaults)
             let snapshotScene = sceneVM.scene(for: CGSize(width: 393, height: 759))
-            snapshotScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+            snapshotScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
                 gameOver: false, continueUsed: false, isNewBest: false,
                 blobs: [.init(tier: .prism, x: 0.23, y: 0.12, vx: 0, vy: 0),
                         .init(tier: .star, x: 0.72, y: 0.11, vx: 0, vy: 0),
-                        .init(tier: .bloom, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
+                        .init(tier: .ruby, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
             snapshotScene.swapNextTier()
-            checks["scene_swap_changes_next_tier"] = snapshotScene.snapshot(continueUsed: false, isNewBest: false).next != .droplet
-            // Pick the Star (the Prism is excluded from Bomb targeting):
+            checks["scene_swap_changes_next_tier"] = snapshotScene.snapshot(continueUsed: false, isNewBest: false).next != .ember
+            // Pick the Violet (the Prism is excluded from Bomb targeting):
             // its scene point comes from the live playLayout, never a
             // hardcoded constant.
             let bombLayout = snapshotScene.playLayout
             let starPoint = CGPoint(
                 x: bombLayout.left + 0.72 * (bombLayout.right - bombLayout.left),
                 y: bombLayout.floor + 0.11 * (bombLayout.mouth - bombLayout.floor))
-            let pickedStar = snapshotScene.bombTarget(at: starPoint)
-            if let pickedStar {
-                snapshotScene.applyBomb(to: pickedStar)
+            let pickedViolet = snapshotScene.bombTarget(at: starPoint)
+            if let pickedViolet {
+                snapshotScene.applyBomb(to: pickedViolet)
             }
             let bombed = snapshotScene.snapshot(continueUsed: false, isNewBest: false)
-            checks["scene_bomb_removes_picked_orb"] = pickedStar?.tier == .star
+            checks["scene_bomb_removes_picked_orb"] = pickedViolet?.tier == .star
                 && bombed.blobs.count == 2
                 && !bombed.blobs.contains { $0.tier == .star }
                 && bombed.blobs.contains { $0.tier == .prism }
@@ -495,8 +495,8 @@ enum NativeAcceptance {
                 && zip(shuffled.blobs, beforeShuffle.blobs).allSatisfy {
                     $0.tier == $1.tier && abs($0.x - $1.x) < 0.001 && abs($0.y - $1.y) < 0.001
                 }
-            // Achievements: 100 Droplet merges. Merge XP 10 each (+1000),
-            // first Droplet discovery +20/+20, Century of Merges +25/+25 at
+            // Achievements: 100 Ember merges. Merge XP 10 each (+1000),
+            // first Ember discovery +20/+20, Century of Merges +25/+25 at
             // merge 100, Steel Rank +100/+100 when XP crossed 1000 at merge
             // 97 (30 + 10 x 97 = 1000). Embers 10 + 20 + 25 + 100 = 155,
             // Forge XP 10 + 1000 + 20 + 25 + 100 = 1155. One more merge
@@ -507,12 +507,12 @@ enum NativeAcceptance {
             let achieveVM = GameViewModel(defaults: achieveDefaults)
             let achieveScene = achieveVM.scene(for: CGSize(width: 393, height: 759))
             for _ in 0..<100 {
-                achieveVM.mergeScene(achieveScene, didMerge: .tier(.droplet))
+                achieveVM.mergeScene(achieveScene, didMerge: .tier(.ember))
             }
             checks["achievements_unlock_pay_once"] = achieveVM.embers == 155 && achieveVM.forgeXP == 1155
                 && achieveVM.unlockedAchievements.contains("merges-100-total")
                 && achieveVM.unlockedAchievements.contains("forge-rank-5")
-            achieveVM.mergeScene(achieveScene, didMerge: .tier(.droplet))
+            achieveVM.mergeScene(achieveScene, didMerge: .tier(.ember))
             checks["achievements_pay_nothing_twice"] = achieveVM.embers == 155 && achieveVM.forgeXP == 1165
             let achieveReloaded = GameViewModel(defaults: achieveDefaults)
             checks["achievements_persist"] = achieveReloaded.unlockedAchievements == achieveVM.unlockedAchievements
@@ -697,11 +697,11 @@ enum NativeAcceptance {
             // never fire during the 121s — the only thing that could
             // end the run is a clock, and there is none.
             _ = modeVM.startMode(.rush)
-            modeScene.restore(RunSnapshot(score: 2500, current: .orb, next: .bloom,
+            modeScene.restore(RunSnapshot(score: 2500, current: .flame, next: .ruby,
                 gameOver: false, continueUsed: true, isNewBest: true,
                 blobs: [.init(tier: .prism, x: 0.23, y: 0.12, vx: 0, vy: 0),
                         .init(tier: .star, x: 0.72, y: 0.11, vx: 0, vy: 0),
-                        .init(tier: .bloom, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
+                        .init(tier: .ruby, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
             // dt is capped at 0.1s per update call; 1,210 calls advance
             // ~121s. restore() reset lastUpdate to 0, so the first call
             // here has dt 0 and the rest 0.1.
@@ -714,7 +714,7 @@ enum NativeAcceptance {
             checks["rush_scores_do_not_count_toward_daily"] = modeVM.dailyResults.isEmpty
                 && modeVM.dailyStreak == 0
             // The Rescue deal: 13 orbs, 64 Spark-equivalents of mass,
-            // every tier Spark...Star present, and — computed from the
+            // every tier Spark...Violet present, and — computed from the
             // deal itself against the LIVE scene's playLayout (never
             // hardcoded jar constants, so a layout change cannot
             // silently de-sync this check) — NO two orbs touch at spawn
@@ -743,7 +743,7 @@ enum NativeAcceptance {
                 && RescueRules.winBlobCount == 1
             // Rescue win: two orbs left does NOT win; one orb does, and
             // the clear time + best time are recorded. The win time is
-            // measured from rescueRunStartDate (overridden here to an
+            // measured from rescueRunViolettDate (overridden here to an
             // exact 42.5s ago, so the recorded time is exact to a tenth).
             let rescueSuite = "moltenmerge.acceptance.retention.modes.rescue.\(UUID().uuidString)"
             let rescueDefaults = UserDefaults(suiteName: rescueSuite)!
@@ -753,17 +753,17 @@ enum NativeAcceptance {
             rescueVM.mergeScene(rescueScene, didChangeScore: 12_000)
             _ = rescueVM.startMode(.rescue)
             let rescueDealCount = rescueScene.blobCount() == 13
-            rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+            rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
                 gameOver: false, continueUsed: false, isNewBest: false,
                 blobs: [.init(tier: .spark, x: 0.30, y: 0.10, vx: 0, vy: 0),
                         .init(tier: .spark, x: 0.70, y: 0.10, vx: 0, vy: 0)]))
-            rescueVM.mergeScene(rescueScene, didMerge: .tier(.droplet))
+            rescueVM.mergeScene(rescueScene, didMerge: .tier(.ember))
             let twoOrbsDoNotWin = !rescueVM.isGameOver && rescueVM.lastRescueTime == nil
-            rescueVM.rescueRunStartDate = Date().addingTimeInterval(-42.5)
-            rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+            rescueVM.rescueRunViolettDate = Date().addingTimeInterval(-42.5)
+            rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
                 gameOver: false, continueUsed: false, isNewBest: false,
                 blobs: [.init(tier: .spark, x: 0.50, y: 0.10, vx: 0, vy: 0)]))
-            rescueVM.mergeScene(rescueScene, didMerge: .tier(.droplet))
+            rescueVM.mergeScene(rescueScene, didMerge: .tier(.ember))
             checks["rescue_win_condition_records_best_time"] = rescueDealCount && twoOrbsDoNotWin
                 && rescueVM.isGameOver && rescueVM.rescueWinThisRun
                 && abs((rescueVM.lastRescueTime ?? -1) - 42.5) < 0.2
@@ -774,21 +774,21 @@ enum NativeAcceptance {
             // survive a fresh view model on the same defaults (relaunch).
             rescueVM.restart()
             let modeSurvivesRestart = rescueVM.mode == .rescue
-            rescueVM.rescueRunStartDate = Date().addingTimeInterval(-90)
-            rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+            rescueVM.rescueRunViolettDate = Date().addingTimeInterval(-90)
+            rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
                 gameOver: false, continueUsed: false, isNewBest: false,
                 blobs: [.init(tier: .spark, x: 0.50, y: 0.10, vx: 0, vy: 0)]))
-            rescueVM.mergeScene(rescueScene, didMerge: .tier(.droplet))
+            rescueVM.mergeScene(rescueScene, didMerge: .tier(.ember))
             let slowerDoesNotBeatBest = rescueVM.isGameOver
                 && abs(rescueVM.bestRescueTime - 42.5) < 0.2
                 && !rescueVM.isNewBestRescue
                 && abs((rescueVM.lastRescueTime ?? -1) - 90) < 0.2
             rescueVM.restart()
-            rescueVM.rescueRunStartDate = Date().addingTimeInterval(-30)
-            rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+            rescueVM.rescueRunViolettDate = Date().addingTimeInterval(-30)
+            rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
                 gameOver: false, continueUsed: false, isNewBest: false,
                 blobs: [.init(tier: .spark, x: 0.50, y: 0.10, vx: 0, vy: 0)]))
-            rescueVM.mergeScene(rescueScene, didMerge: .tier(.droplet))
+            rescueVM.mergeScene(rescueScene, didMerge: .tier(.ember))
             let fasterBeatsBest = abs(rescueVM.bestRescueTime - 30) < 0.2
                 && rescueVM.isNewBestRescue
             let rescueReloaded = GameViewModel(defaults: rescueDefaults)
@@ -859,7 +859,7 @@ enum NativeAcceptance {
             let modeToolVM = GameViewModel(defaults: modeToolDefaults)
             let modeToolScene = modeToolVM.scene(for: CGSize(width: 393, height: 759))
             let toolUnearnedFails = modeToolVM.useTool(.swap) == false
-            modeToolVM.mergeScene(modeToolScene, didMerge: .tier(.bloom)) // earns Swap
+            modeToolVM.mergeScene(modeToolScene, didMerge: .tier(.ruby)) // earns Swap
             modeToolVM.mergeScene(modeToolScene, didMerge: .tier(.star)) // earns Shuffle
             modeToolVM.mergeScene(modeToolScene, didMerge: .supernova) // earns Bomb
             let bombEnterOk = modeToolVM.useTool(.bomb) == true && modeToolVM.isBombTargeting
@@ -902,12 +902,12 @@ enum NativeAcceptance {
             let quenchUnavailableBeforePrism = !quenchVM.quenchAvailable
                 && quenchVM.useQuench() == false
             quenchVM.mergeScene(quenchScene, didMerge: .tier(.prism))
-            // Crowd the pile: restore a snapshot with a Star staged at
+            // Crowd the pile: restore a snapshot with a Violet staged at
             // y 0.95 of play height — its top clears the ~0.79 danger
             // line, so dangerTime accumulates (isCrowded reads
             // dangerTime > 0). Restore resets dangerTime to 0, so two
             // update calls (dt 0, then 0.1) put it above zero.
-            quenchScene.restore(RunSnapshot(score: 0, current: .orb, next: .bloom,
+            quenchScene.restore(RunSnapshot(score: 0, current: .flame, next: .ruby,
                 gameOver: false, continueUsed: false, isNewBest: false,
                 blobs: [.init(tier: .star, x: 0.50, y: 0.95, vx: 0, vy: 0)]))
             quenchScene.update(100)
@@ -996,20 +996,20 @@ enum NativeAcceptance {
 
             // Real SpriteKit contact callback: overlap two sparks in the rendered scene,
             // allow the actual physics loop to run, and inspect its resulting tier/score.
-            liveScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+            liveScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
                 gameOver: false, continueUsed: false, isNewBest: false,
                 blobs: [.init(tier: .spark, x: 0.48, y: 0.4, vx: 0, vy: 0),
                         .init(tier: .spark, x: 0.52, y: 0.4, vx: 0, vy: 0)]))
             live.setAppActive(true)
             try? await Task.sleep(for: .seconds(3))
             let physics = liveScene.snapshot(continueUsed: false, isNewBest: false)
-            checks["live_physics_contact_merges_sparks"] = physics.score == 30 && physics.blobs.count == 1 && physics.blobs.first?.tier == .droplet
+            checks["live_physics_contact_merges_sparks"] = physics.score == 30 && physics.blobs.count == 1 && physics.blobs.first?.tier == .ember
 
             // EXCEED 2: the merge pop is real physics, not just a visual.
             // Two overlapping sparks merge, and the shockwave shoves a
             // Spark standing 48pt to the right (inside 2.6x the newborn
-            // Droplet's 24 radius = 62.4; the shove peaks at
-            // 70 x (1 - 48/62.4) = 16.1). The neighbour's velocity is sampled
+            // Ember's 24 radius = 62.4; the shove peaks at
+            // 70 x (1 - 48/57.2) = 11.3). The neighbour's velocity is sampled
             // repeatedly for up to 0.5s and the largest rightward value
             // kept: the shove is a single impulse at the merge, and its
             // peak is what proves it. A single fixed-delay sample is a
@@ -1017,13 +1017,13 @@ enum NativeAcceptance {
             // 48255375423 (neighbour had landed, floor friction ate
             // the ~10 pt/s shove) and the 0.15s sample failed in run
             // 48279206194 (the merge fired late on a loaded sim). The
-            // neighbour is a Spark, not a Bloom: a Bloom's radius would
+            // neighbour is a Spark, not a Ruby: a Ruby's radius would
             // put its edge on the pair and the contact push would
             // confound the measurement. The neighbour cannot merge with
             // the pair first: it stands 41pt from the nearest parent
             // (clear of the 36pt touch distance), and the pair overlaps
             // each other, so their contact fires on the first step.
-            liveScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+            liveScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
                 gameOver: false, continueUsed: false, isNewBest: false,
                 blobs: [.init(tier: .spark, x: 0.48, y: 0.4, vx: 0, vy: 0),
                         .init(tier: .spark, x: 0.52, y: 0.4, vx: 0, vy: 0),
@@ -1057,7 +1057,7 @@ enum NativeAcceptance {
             defer { lookfixDefaults.removePersistentDomain(forName: lookfixSuite) }
             let lookfixVM = GameViewModel(defaults: lookfixDefaults)
             let shakeBefore = lookfixVM.shakeNonce
-            lookfixVM.mergeScene(liveScene, didMerge: .tier(.droplet))
+            lookfixVM.mergeScene(liveScene, didMerge: .tier(.ember))
             checks["lookfix_ordinary_merge_shows_no_notification_or_shake"] =
                 lookfixVM.activeNotification == nil && lookfixVM.shakeNonce == shakeBefore
             lookfixVM.mergeScene(liveScene, didReachMilestone: .firstPrism)
@@ -1088,7 +1088,7 @@ enum NativeAcceptance {
             // the small "+2500" popup). The pill itself is proven by the
             // VM-level checks above: it auto-clears after 1.6s, so a 3s
             // live wait would read it expired.
-            liveScene.restore(RunSnapshot(score: 0, current: .spark, next: .droplet,
+            liveScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
                 gameOver: false, continueUsed: false, isNewBest: false,
                 blobs: [.init(tier: .prism, x: 0.42, y: 0.4, vx: 0, vy: 0),
                         .init(tier: .prism, x: 0.55, y: 0.4, vx: 0, vy: 0)]))
@@ -1102,11 +1102,11 @@ enum NativeAcceptance {
                 && liveScene.worldLabels().allSatisfy { $0.fontSize <= 24 }
 
             // Representative stable pile for screenshot and separate-process recovery.
-            liveScene.restore(RunSnapshot(score: 2500, current: .orb, next: .bloom,
+            liveScene.restore(RunSnapshot(score: 2500, current: .flame, next: .ruby,
                 gameOver: false, continueUsed: true, isNewBest: true,
                 blobs: [.init(tier: .prism, x: 0.23, y: 0.12, vx: 0, vy: 0),
                         .init(tier: .star, x: 0.72, y: 0.11, vx: 0, vy: 0),
-                        .init(tier: .bloom, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
+                        .init(tier: .ruby, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
             live.continueUsed = true
             live.isNewBest = true
             live.saveRun()
@@ -1147,11 +1147,11 @@ enum NativeAcceptance {
                 live.mergeScene(liveScene, didChangeScore: 12_000)
                 _ = live.startMode(.rush)
             }
-            liveScene.restore(RunSnapshot(score: 2500, current: .orb, next: .bloom,
+            liveScene.restore(RunSnapshot(score: 2500, current: .flame, next: .ruby,
                 gameOver: false, continueUsed: true, isNewBest: true,
                 blobs: [.init(tier: .prism, x: 0.23, y: 0.12, vx: 0, vy: 0),
                         .init(tier: .star, x: 0.72, y: 0.11, vx: 0, vy: 0),
-                        .init(tier: .bloom, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
+                        .init(tier: .ruby, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
         }
         if ProcessInfo.processInfo.arguments.contains("--show-rescue") {
             // A Rescue run in progress: the deterministic pre-packed jar.
@@ -1177,11 +1177,11 @@ enum NativeAcceptance {
             // real Supernova — the Forge fires, the jar glows hotter,
             // the HUD shows the SUPERNOVA pill in its slot. The pair
             // sits at y 0.70, 117pt above the fixture top: the closest
-            // fixture orb (the topmost Bloom) is ~132pt from the pair
+            // fixture orb (the topmost Ruby) is ~132pt from the pair
             // midpoint — just inside the Supernova shockwave radius
             // (2.6 x 55 = 143pt), but the shove there is only ~5 pt/s
             // (70 x (1 - 132/143)), a negligible nudge that cannot
-            // displace a Bloom. The cascade risk is the Supernova +
+            // displace a Ruby. The cascade risk is the Supernova +
             // chain heat, not the shockwave — the old heap cascaded
             // 23 -> 11 even though the shockwave did not reach it.
             // The pair overlaps DEEPLY (57pt apart, the same 1.1 x r
@@ -1215,7 +1215,7 @@ enum NativeAcceptance {
             let layout = liveScene.playLayout
             let jarSpan = layout.right - layout.left
             let jarHeight = layout.mouth - layout.floor
-            liveScene.restore(RunSnapshot(score: 8450, current: .orb, next: .bloom,
+            liveScene.restore(RunSnapshot(score: 8450, current: .flame, next: .ruby,
                 gameOver: false, continueUsed: false, isNewBest: true,
                 blobs: liveScene.reviewFixturePositions().map {
                     .init(tier: $0.tier, x: Double(($0.position.x - layout.left) / jarSpan), y: Double(($0.position.y - layout.floor) / jarHeight), vx: 0, vy: 0)
@@ -1298,24 +1298,24 @@ enum NativeAcceptance {
                 // with the pile bloom, the star newborn with the pile
                 // star, and the chain walks to x5+ inside one cycle no
                 // matter how long the gap is. A spark pile has nothing
-                // a droplet/orb/bloom newborn can merge with, so the
+                // an ember/flame/ruby newborn can merge with, so the
                 // low chain is exactly the staged count. The pile
                 // still colours up: the pairs' newborns accumulate on
-                // it (droplet blue, orb purple, bloom green). Spark
+                // it (ember orange-red, flame orange-red, ruby magenta). Spark
                 // spacing: diameter 36pt, the closest pair here is
                 // 52pt apart, so the pile never self-merges at restore.
                 let pile: [RunSnapshot.Blob] = hot ? [
                     .init(tier: .spark, x: 0.10, y: 0.0606, vx: 0, vy: 0),
-                    .init(tier: .droplet, x: 0.24, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .ember, x: 0.24, y: 0.0606, vx: 0, vy: 0),
                     .init(tier: .spark, x: 0.38, y: 0.0606, vx: 0, vy: 0),
-                    .init(tier: .orb, x: 0.56, y: 0.0606, vx: 0, vy: 0),
-                    .init(tier: .droplet, x: 0.78, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .flame, x: 0.56, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .ember, x: 0.78, y: 0.0606, vx: 0, vy: 0),
                     .init(tier: .spark, x: 0.92, y: 0.0606, vx: 0, vy: 0),
-                    .init(tier: .droplet, x: 0.16, y: 0.2020, vx: 0, vy: 0),
-                    .init(tier: .orb, x: 0.36, y: 0.2020, vx: 0, vy: 0),
-                    .init(tier: .bloom, x: 0.72, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .ember, x: 0.16, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .flame, x: 0.36, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .ruby, x: 0.72, y: 0.2020, vx: 0, vy: 0),
                     .init(tier: .spark, x: 0.91, y: 0.2020, vx: 0, vy: 0),
-                    .init(tier: .orb, x: 0.20, y: 0.3636, vx: 0, vy: 0),
+                    .init(tier: .flame, x: 0.20, y: 0.3636, vx: 0, vy: 0),
                     .init(tier: .star, x: 0.55, y: 0.3636, vx: 0, vy: 0),
                 ] : [
                     .init(tier: .spark, x: 0.10, y: 0.0606, vx: 0, vy: 0),
@@ -1329,7 +1329,7 @@ enum NativeAcceptance {
                     .init(tier: .spark, x: 0.72, y: 0.2020, vx: 0, vy: 0),
                     .init(tier: .spark, x: 0.91, y: 0.2020, vx: 0, vy: 0),
                 ]
-                liveScene.restore(RunSnapshot(score: 4000, current: .orb, next: .bloom,
+                liveScene.restore(RunSnapshot(score: 4000, current: .flame, next: .ruby,
                     gameOver: false, continueUsed: false, isNewBest: true,
                     blobs: pile))
                 // Jar geometry from the scene's playLayout — never
@@ -1357,14 +1357,14 @@ enum NativeAcceptance {
                     // climbs continuously and is live at ANY capture
                     // time; heat ignites at the 5th pair and stays on
                     // (each further merge at x5+ refreshes it). A star
-                    // newborn may roll into the pile Star and fire a
+                    // newborn may roll into the pile Violet and fire a
                     // Supernova — that is real gameplay too, not a
                     // staging artefact (run 48266766919 did exactly
                     // that: FORGE FIRED · x2, score 203,940). The pile
                     // stays stable: each pair nets one orb and the
                     // spontaneous cascades consume them (that run's hot
                     // pile held 11 orbs after 14 pairs).
-                    let tiers: [BlobTier] = [.spark, .droplet, .orb, .bloom, .star]
+                    let tiers: [BlobTier] = [.spark, .ember, .flame, .ruby, .star]
                     let xs: [CGFloat] = [0.25, 0.40, 0.55, 0.70, 0.85, 0.12]
                     for i in 0..<30 {
                         pairs.append((tiers[i % tiers.count], xs[i % xs.count], 0.7))
@@ -1398,8 +1398,8 @@ enum NativeAcceptance {
                     for c in 0..<8 {
                         let t = triplets[c % triplets.count]
                         pairs.append((.spark, t.0, 0.7))
-                        pairs.append((.droplet, t.1, 0.7))
-                        pairs.append((.orb, t.2, 1.8))
+                        pairs.append((.ember, t.1, 0.7))
+                        pairs.append((.flame, t.2, 1.8))
                     }
                 }
                 try? await Task.sleep(for: .seconds(hot ? 1.2 : 1.9))

@@ -6,12 +6,22 @@ import SpriteKit
 /// One of the six merge tiers. Two identical blobs that touch merge into the
 /// next tier. Tier sizes (and therefore mass) grow roughly quadratically, so
 /// big blobs settle while small ones roll into gaps.
+/// The procedural tier structure (Package H, review B2). One material
+/// per tier — molten veins, suspended sparks, glowing fissures,
+/// crystalline facets, swirling plasma, prismatic streaks. The Classic
+/// path uses the shipped art PNGs; the procedural path (every other
+/// theme) draws its core texture from this instead of colour alone, so
+/// tiers read as different materials, not just different hues.
+enum OrbMaterial: CaseIterable {
+    case molten, sparks, fissures, facets, plasma, prismatic
+}
+
 enum BlobTier: Int, CaseIterable, Identifiable, Codable {
     case spark = 0   // ember orange
-    case droplet     // ocean blue
-    case orb         // violet
-    case bloom       // forest green
-    case star        // rose/gold
+    case ember       // ember orange-red
+    case flame       // flame orange-red
+    case ruby        // magenta ruby
+    case star        // violet
     case prism       // radiant white-rainbow (max tier)
 
     var id: Int { rawValue }
@@ -19,11 +29,23 @@ enum BlobTier: Int, CaseIterable, Identifiable, Codable {
     var name: String {
         switch self {
         case .spark: return "Spark"
-        case .droplet: return "Droplet"
-        case .orb: return "Orb"
-        case .bloom: return "Bloom"
-        case .star: return "Star"
+        case .ember: return "Ember"
+        case .flame: return "Flame"
+        case .ruby: return "Ruby"
+        case .star: return "Violet"
         case .prism: return "Prism"
+        }
+    }
+
+    /// The procedural tier structure for this tier (review B2).
+    var material: OrbMaterial {
+        switch self {
+        case .spark: return .molten
+        case .ember: return .sparks
+        case .flame: return .fissures
+        case .ruby: return .facets
+        case .star: return .plasma
+        case .prism: return .prismatic
         }
     }
 
@@ -37,15 +59,16 @@ enum BlobTier: Int, CaseIterable, Identifiable, Codable {
     /// correction (18/24/30/36/44/52). The smaller small tiers + the
     /// taller jar (review §4A, ~71%) are the count fix: the 18-piece
     /// review fixture packs to ~0.56 of the play height with 147pt of
-    /// headroom below the danger line, and a full jar holds ~18–20.
+    /// headroom below the danger line, and a full jar holds 20–35+
+    /// mixed orbs by area (the old "~18–20" understated the area).
     /// The body is 0.94x the visual radius (BlobNode) as a fixed
     /// contact tolerance — documented, not a cosmetic.
     var radius: CGFloat {
         switch self {
         case .spark: return 16
-        case .droplet: return 22
-        case .orb: return 29
-        case .bloom: return 37
+        case .ember: return 22
+        case .flame: return 29
+        case .ruby: return 37
         case .star: return 45
         case .prism: return 55
         }
@@ -56,9 +79,9 @@ enum BlobTier: Int, CaseIterable, Identifiable, Codable {
     var scoreValue: Int {
         switch self {
         case .spark: return 10
-        case .droplet: return 30
-        case .orb: return 80
-        case .bloom: return 200
+        case .ember: return 30
+        case .flame: return 80
+        case .ruby: return 200
         case .star: return 500
         case .prism: return 1500
         }
@@ -70,9 +93,9 @@ enum BlobTier: Int, CaseIterable, Identifiable, Codable {
         let roll = Double.random(in: 0..<1)
         switch roll {
         case ..<0.36: return .spark
-        case ..<0.64: return .droplet
-        case ..<0.84: return .orb
-        default: return .bloom
+        case ..<0.64: return .ember
+        case ..<0.84: return .flame
+        default: return .ruby
         }
     }
 }
@@ -141,17 +164,25 @@ enum BlobTheme: String, CaseIterable, Identifiable {
     private var rgbTable: [(CGFloat, CGFloat, CGFloat)] {
         switch self {
         case .classic:
+            // Re-sampled from the shipped Classic art PNGs (Package H,
+            // review A1-1): the old table was the pre-art palette —
+            // Droplet ocean-blue, Bloom forest-green — while the art is
+            // orange / orange / orange-red / magenta-ruby / violet /
+            // rainbow, so a Ruby merge spawned a magenta orb inside a
+            // green burst. Brightened medians of the art's saturated
+            // centre pixels; hues within ~10° of the measured art hues
+            // (19/12/10/344/272/264).
             return [
                 (1.00, 0.45, 0.12), // Spark — ember orange
-                (0.15, 0.55, 0.95), // Droplet — ocean blue
-                (0.55, 0.30, 0.95), // Orb — violet
-                (0.20, 0.70, 0.35), // Bloom — forest green
-                (0.98, 0.38, 0.55), // Star — rose
-                // Prism — pale periwinkle, NOT near-white: the old
+                (1.00, 0.30, 0.05), // Ember — orange-red
+                (1.00, 0.18, 0.05), // Flame — deep orange-red
+                (0.90, 0.08, 0.18), // Ruby — magenta ruby
+                (0.55, 0.25, 1.00), // Violet — violet
+                // Prism — pale rainbow, NOT near-white: the old
                 // (0.96, 0.97, 1.00) body plus a white core plus additive
                 // glow read as one blown-out white mass (Job Zero). Still
                 // the lightest tier, now with a hue and a darkened edge.
-                (0.70, 0.76, 1.00),
+                (0.80, 0.60, 1.00),
             ]
         case .sakura:
             return [
@@ -172,13 +203,17 @@ enum BlobTheme: String, CaseIterable, Identifiable {
                 (0.72, 0.80, 1.00),
             ]
         case .moltenGold:
+            // Package H, review D4: the old table was six near-identical
+            // golds. Still one gold family, but odd tiers are dark
+            // bronze and even tiers pale gold, so adjacent tiers step in
+            // lightness; the B2 material structure does the rest.
             return [
-                (1.00, 0.75, 0.25),
+                (0.85, 0.55, 0.10),
                 (1.00, 0.80, 0.35),
-                (0.95, 0.65, 0.20),
-                (1.00, 0.85, 0.45),
-                (0.90, 0.60, 0.15),
+                (0.80, 0.45, 0.10),
                 (1.00, 0.88, 0.55),
+                (0.70, 0.40, 0.05),
+                (1.00, 0.95, 0.75),
             ]
         case .emberflare:
             return [
@@ -190,15 +225,32 @@ enum BlobTheme: String, CaseIterable, Identifiable {
                 (1.00, 0.78, 0.55),
             ]
         case .frostbite:
+            // Package H, review D4: same alternating light/dark spread
+            // as Molten Gold, inside the blue family.
             return [
-                (0.50, 0.80, 1.00),
+                (0.20, 0.45, 0.85),
                 (0.35, 0.65, 1.00),
-                (0.60, 0.85, 1.00),
-                (0.40, 0.70, 0.95),
-                (0.70, 0.90, 1.00),
-                (0.72, 0.86, 1.00),
+                (0.15, 0.35, 0.70),
+                (0.55, 0.80, 1.00),
+                (0.25, 0.55, 0.95),
+                (0.85, 0.95, 1.00),
             ]
         }
+    }
+
+    /// Hue of this theme's colour for the tier, in degrees (0–360),
+    /// for the burst-colour regression check (rgbTable is private).
+    func hueDegrees(for tier: BlobTier) -> CGFloat {
+        let (r, g, b) = rgbTable[tier.rawValue]
+        let maxV = max(r, g, b), minV = min(r, g, b)
+        let delta = maxV - minV
+        guard delta > 0.001 else { return 0 }
+        var hue: CGFloat
+        if maxV == r { hue = 60 * ((g - b) / delta).truncatingRemainder(dividingBy: 6) }
+        else if maxV == g { hue = 60 * ((b - r) / delta + 2) }
+        else { hue = 60 * ((r - g) / delta + 4) }
+        if hue < 0 { hue += 360 }
+        return hue
     }
 
     func uiColor(for tier: BlobTier) -> UIColor {
@@ -318,13 +370,21 @@ enum MergeGame {
     /// Shockwave strength stops scaling past this chain: the jar shakes,
     /// it never explodes.
     static let shockwaveChainCap = 8
-    /// Hard cap on any single body's speed after a shockwave, so repeated
-    /// pops can't fling an orb out of the jar.
+    /// Hard cap on the ADDED impulse (points/s) from one shockwave, so
+    /// repeated pops can't fling an orb out of the jar. Package H
+    /// (review A3-18): the clamp applies to the added impulse, NOT to
+    /// the body's resulting velocity — the old code braked fast orbs by
+    /// clamping the sum. Pinned by shockwave_does_not_brake_fast_orbs.
     static let shockwaveMaxSpeed: CGFloat = 320
 
     static let bestScoreKey = "moltenmerge.bestScore"
     static let hapticsEnabledKey = "moltenmerge.hapticsEnabled"
     static let soundEnabledKey = "moltenmerge.soundEnabled"
+    /// Package H, review B1: the in-app Reduce Motion override. Absent
+    /// (nil) means follow the system switch; set means the toggle rules.
+    /// The effective value lives in GlassRenderer.reduceMotion and is
+    /// applied by GameViewModel.applyReduceMotion().
+    static let reduceMotionKey = "moltenmerge.reduceMotion"
 
     // Retention (MATCH 7-10): Forge Rank XP, Embers balance, Codex
     // discoveries, active quests, lifetime quest stats, and the score
@@ -407,8 +467,8 @@ struct RunSnapshot: Codable {
 
     var isValid: Bool {
         version == 1 && score >= 0 && score <= 1_000_000_000 && blobs.count <= 500
-            && current.rawValue <= BlobTier.bloom.rawValue
-            && next.rawValue <= BlobTier.bloom.rawValue
+            && current.rawValue <= BlobTier.ruby.rawValue
+            && next.rawValue <= BlobTier.ruby.rawValue
             && blobs.allSatisfy {
                 $0.x.isFinite && $0.y.isFinite && $0.vx.isFinite && $0.vy.isFinite
                     && (-0.2...1.2).contains($0.x) && (-0.2...1.5).contains($0.y)

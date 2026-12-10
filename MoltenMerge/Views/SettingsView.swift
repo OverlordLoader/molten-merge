@@ -6,6 +6,9 @@ struct SettingsView: View {
     @EnvironmentObject var store: StoreManager
     @Environment(\.dismiss) private var dismiss
     @State private var showError = false
+    /// The game view model, for the Reduce Motion toggle (Package H,
+    /// review B1). Nil when presented without a game (the toggle hides).
+    var viewModel: GameViewModel? = nil
 
     var body: some View {
         NavigationStack {
@@ -30,6 +33,17 @@ struct SettingsView: View {
                         get: { Haptics.enabled },
                         set: { Haptics.enabled = $0 }
                     ))
+                    // Package H (review B1): in-app Reduce Motion.
+                    // Follows the system switch until changed here;
+                    // once set, the toggle rules. Takes effect
+                    // immediately (the setter re-applies to
+                    // GlassRenderer + the scene).
+                    if let viewModel {
+                        Toggle("Reduce Motion", isOn: Binding(
+                            get: { viewModel.effectiveReduceMotion },
+                            set: { viewModel.reduceMotionOverride = $0 }
+                        ))
+                    }
                 }
 
                 Section {
@@ -48,7 +62,7 @@ struct SettingsView: View {
                         Text("1.0")
                             .foregroundColor(.secondary)
                     }
-                    Text("Match two glass orbs to grow through Spark, Droplet, Orb, Bloom, Star and Prism. Merge two Prisms for a Supernova. Keep the pile below the danger line.")
+                    Text("Match two glass orbs to grow through Spark, Ember, Flame, Ruby, Violet and Prism. Merge two Prisms for a Supernova. Keep the pile below the danger line.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

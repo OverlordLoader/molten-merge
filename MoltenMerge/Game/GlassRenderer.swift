@@ -7,6 +7,14 @@ import UIKit
 /// Everything is generated in code via UIGraphicsImageRenderer -> SKTexture.
 enum GlassRenderer {
 
+    /// Package H (review B1): the effective Reduce Motion value. Set by
+    /// GameViewModel.applyReduceMotion() from the system switch plus
+    /// the in-app override (MergeGame.reduceMotionKey); defaults to the
+    /// system value. Every effect in this file reads this flag — never
+    /// reduceMotion directly, so the in-app
+    /// toggle actually works.
+    static var reduceMotion = UIAccessibility.isReduceMotionEnabled
+
     // MARK: - Texture helpers
 
     /// Cached soft round particle dot (white core fading to transparent).
@@ -85,9 +93,9 @@ enum GlassRenderer {
     static func orbArtTexture(for tier: BlobTier) -> SKTexture? {
         switch tier {
         case .spark: return artTexture(named: "orb-tier1-spark")
-        case .droplet: return artTexture(named: "orb-tier2-ember")
-        case .orb: return artTexture(named: "orb-tier3-flame")
-        case .bloom: return artTexture(named: "orb-tier4-ruby")
+        case .ember: return artTexture(named: "orb-tier2-ember")
+        case .flame: return artTexture(named: "orb-tier3-flame")
+        case .ruby: return artTexture(named: "orb-tier4-ruby")
         case .star: return artTexture(named: "orb-tier5-violet")
         case .prism: return artTexture(named: "orb-tier6-prism")
         }
@@ -104,9 +112,9 @@ enum GlassRenderer {
     static func orbArtDiscFraction(for tier: BlobTier) -> CGFloat {
         switch tier {
         case .spark: return 134 / 256
-        case .droplet: return 165 / 256
-        case .orb: return 185 / 256
-        case .bloom: return 205 / 256
+        case .ember: return 165 / 256
+        case .flame: return 185 / 256
+        case .ruby: return 205 / 256
         case .star: return 225 / 256
         case .prism: return 240 / 256
         }
@@ -125,24 +133,29 @@ enum GlassRenderer {
     /// glass layers" rule. A single opaque jar image over the physics
     /// arena is forbidden; this is the split that makes it legal.
     ///
-    /// The interior is cleared in image space (y-down), x 0.26..0.74,
-    /// y 0.20..0.81, which covers the measured transparent body
-    /// (x 0.279..0.723, y 0.217..0.798) and shaves the inner edges of
-    /// the bright wall columns. What remains is the rim, the outer wall
-    /// columns, and the base foot — the frame around the pile, never a
-    /// sheet over it. The frame is drawn at alpha 0.38: the Batch 1
-    /// columns are near-white, and at full opacity they would wash out
-    /// the wall-adjacent orbs (the wiring screenshot proved it). The
-    /// texture is built once and cached; the node is rebuilt per layout
-    /// like the rear jar, and takes the same shop tint.
+    /// The interior is cleared in image space (y-down), x 0.20..0.80,
+    /// y 0.20..0.81 — exactly the physics interior: jarSpriteGeometry
+    /// maps image x 0.20..0.80 to jarLeft..jarRight, so the cleared
+    /// interior matches the playfield and no frame column sits over a
+    /// wall-hugging orb. (The old 0.26..0.74 cutout left a 0.30-alpha
+    /// near-white column over the outer 37pt of the interior on each
+    /// side — Package H, review A2-3.) What remains is the rim, the
+    /// outer wall columns, and the base foot — the frame around the
+    /// pile, never a sheet over it. The frame is drawn at alpha 0.45:
+    /// the Batch 1 columns are near-white, and at full opacity they
+    /// would wash out the wall-adjacent orbs; 0.45 is safe now that the
+    /// cutout matches the interior (Package F used 0.30 because the
+    /// old cutout left the columns over the orbs). The texture is
+    /// built once and cached; the node is rebuilt per layout like the
+    /// rear jar, and takes the same shop tint.
     private static let jarFrameTexture: SKTexture? = {
         guard let image = UIImage(named: "jar-glass") else { return nil }
         let size = image.size
         let frame = UIGraphicsImageRenderer(size: size).image { ctx in
             image.draw(at: .zero)
             ctx.cgContext.setBlendMode(.clear)
-            ctx.cgContext.fill(CGRect(x: size.width * 0.26, y: size.height * 0.20,
-                                      width: size.width * 0.48, height: size.height * 0.61))
+            ctx.cgContext.fill(CGRect(x: size.width * 0.20, y: size.height * 0.20,
+                                      width: size.width * 0.60, height: size.height * 0.61))
         }
         return SKTexture(image: frame)
     }()
@@ -158,12 +171,11 @@ enum GlassRenderer {
         sprite.size = geometry.size
         sprite.position = geometry.position
         // Review §4E layer table: front glass/rim 40 (above the orbs at
-        // 20, below the claw at 45). Alpha 0.30, down from 0.38 (Package
-        // F, defect d: the jar rim was too bright/dominant — the Batch 1
-        // columns are near-white, and at 0.38 they still washed out the
-        // wall-adjacent orbs in the Package E screenshots).
-        sprite.zPosition = 40
-        sprite.alpha = 0.30
+        // 2, below the claw at 45). Alpha 0.45 (Package H: the cutout
+        // now matches the physics interior, so the rim no longer sits
+        // on wall-adjacent orbs; Package F used 0.30 for that reason).
+        sprite.zPosition = ZLayer.jarFrame
+        sprite.alpha = 0.45
         sprite.name = "jarFrame"
         if let tint {
             sprite.color = tint
@@ -180,8 +192,8 @@ enum GlassRenderer {
     /// that grip the held orb. Built procedurally (shapes, not a sprite):
     /// no dropper art was supplied, and a mechanism should read as one.
     ///
-    /// The prongs are sized once, for the largest droppable orb (Bloom,
-    /// radius 36) — the claw is a fixed mechanism that holds any tier,
+    /// The prongs are sized once, for the largest droppable orb (Ruby,
+    /// radius 37) — the claw is a fixed mechanism that holds any tier,
     /// so only the held orb swaps when the current tier changes. The
     /// caller rebuilds the "heldOrb" child; the prongs and mount stay.
     /// Local origin is the held orb's centre. Prong nodes are named
@@ -233,8 +245,8 @@ enum GlassRenderer {
         // Prongs: from the hub, curving out then in to grip the orb's
         // upper half. Paths are drawn relative to the prong node's
         // position (the hub), so a rotation opens the claw around it.
-        // Sized for Bloom (radius 36, display 27): the tip lands just
-        // below the equator of a Bloom orb, higher on smaller tiers.
+        // Sized for Ruby (radius 37, display 27): the tip lands just
+        // below the equator of a Ruby orb, higher on smaller tiers.
         let prongPath = { (side: CGFloat) -> UIBezierPath in
             let path = UIBezierPath()
             path.move(to: .zero)
@@ -292,7 +304,7 @@ enum GlassRenderer {
             let sprite = SKSpriteNode(texture: forge)
             sprite.size = CGSize(width: 1170 * scale, height: 2532 * scale)
             sprite.position = CGPoint(x: 0, y: -size.height * 0.066)
-            sprite.zPosition = -10
+            sprite.zPosition = ZLayer.backdrop
             sprite.name = "forgeBackdrop"
             root.addChild(sprite)
             let dimAlpha: CGFloat
@@ -310,7 +322,7 @@ enum GlassRenderer {
             }
             let dim = SKSpriteNode(color: .black, size: size)
             dim.alpha = max(0.05, dimAlpha - 0.03 * CGFloat(level))
-            dim.zPosition = -9.5
+            dim.zPosition = ZLayer.backdropDim
             root.addChild(dim)
             if let tint {
                 let tintNode = SKSpriteNode(color: tint, size: size)
@@ -345,7 +357,7 @@ enum GlassRenderer {
                                      options: [])
             }
             let bg = SKSpriteNode(texture: SKTexture(image: bgImage), size: size)
-            bg.zPosition = -10
+            bg.zPosition = ZLayer.backdrop
             root.addChild(bg)
 
             // 2. Warm furnace glow near bottom-center. Restored Forge pieces
@@ -369,7 +381,7 @@ enum GlassRenderer {
                 ]))
             glow.position = CGPoint(x: 0, y: -size.height * 0.32)
             glow.blendMode = .add
-            glow.zPosition = -9
+            glow.zPosition = ZLayer.backdropGlow
             root.addChild(glow)
         }
 
@@ -382,7 +394,7 @@ enum GlassRenderer {
                 (1.0, UIColor(white: 0, alpha: 0.7)),
             ],
             radius: hypot(size.width, size.height) / 2))
-        vignette.zPosition = 10
+        vignette.zPosition = ZLayer.vignette
         root.addChild(vignette)
 
         // 4. Two ambient ember emitters low on screen. Restored pieces
@@ -391,11 +403,11 @@ enum GlassRenderer {
             let emitter = emberEmitter()
             emitter.particleBirthRate = 10 + CGFloat(3 * level)
             emitter.position = CGPoint(x: x, y: -size.height * 0.38)
-            emitter.zPosition = -8
+            emitter.zPosition = ZLayer.backdropEmber
             root.addChild(emitter)
         }
 
-        if UIAccessibility.isReduceMotionEnabled {
+        if reduceMotion {
             root.enumerateChildNodes(withName: "//*") { node, _ in
                 node.removeAllActions()
                 (node as? SKEmitterNode)?.particleBirthRate = 0
@@ -444,7 +456,7 @@ enum GlassRenderer {
             if tier == .prism {
                 let sparks = emberEmitter()
                 sparks.particleColor = SKColor(white: 1, alpha: 1)
-                sparks.particleBirthRate = UIAccessibility.isReduceMotionEnabled ? 0 : 6
+                sparks.particleBirthRate = reduceMotion ? 0 : 6
                 root.addChild(sparks)
             }
             return root
@@ -492,6 +504,12 @@ enum GlassRenderer {
                          clockwise: false)
                 c.strokePath()
                 c.restoreGState()
+                // Tier structure (Package H, review B2): the material
+                // of this tier, drawn into the core so tiers differ by
+                // structure, not just colour. Classic never reaches
+                // this closure (art path above), so this is the
+                // procedural themes only.
+                drawTierStructure(c, material: tier.material, center: center, radius: radius)
                 // Nebula starfield speckles.
                 if theme == .nebula {
                     c.setFillColor(UIColor(white: 1, alpha: 0.9).cgColor)
@@ -597,7 +615,7 @@ enum GlassRenderer {
             root.addChild(sparks)
         }
 
-        if UIAccessibility.isReduceMotionEnabled {
+        if reduceMotion {
             root.enumerateChildNodes(withName: "//*") { node, _ in
                 node.removeAllActions()
                 (node as? SKEmitterNode)?.particleBirthRate = 0
@@ -683,7 +701,7 @@ enum GlassRenderer {
             let sprite = SKSpriteNode(texture: jarArt)
             sprite.size = geometry.size
             sprite.position = geometry.position
-            sprite.zPosition = -2
+            sprite.zPosition = ZLayer.rearJar
             sprite.name = "jarArt"
             if let tint {
                 sprite.color = tint
@@ -721,13 +739,130 @@ enum GlassRenderer {
         fill.zPosition = -1
         root.addChild(fill)
 
-        if UIAccessibility.isReduceMotionEnabled {
+        if reduceMotion {
             root.enumerateChildNodes(withName: "//*") { node, _ in
                 node.removeAllActions()
                 (node as? SKEmitterNode)?.particleBirthRate = 0
             }
         }
         return root
+    }
+
+    /// Package H (review B2): the procedural tier structure, drawn into
+    /// the core texture so tiers read as different materials, not just
+    /// different colours. All positions are fixed fractions of the
+    /// radius — deterministic, no randomness — so the same tier always
+    /// looks the same. Drawn after the rim light, before theme dressing.
+    private static func drawTierStructure(_ c: CGContext, material: OrbMaterial,
+                                          center: CGPoint, radius: CGFloat) {
+        let r = radius
+        switch material {
+        case .molten:
+            // Three wavy lighter veins across the body.
+            c.saveGState()
+            c.setStrokeColor(UIColor(white: 1, alpha: 0.35).cgColor)
+            c.setLineWidth(max(1.5, r * 0.05))
+            c.setLineCap(.round)
+            for (y0, amp) in [(-0.35, 0.12), (0.05, 0.15), (0.4, 0.10)] {
+                let y = center.y + r * y0
+                let path = CGMutablePath()
+                path.move(to: CGPoint(x: center.x - r * 0.6, y: y))
+                path.addCurve(to: CGPoint(x: center.x + r * 0.6, y: y + r * amp),
+                              control1: CGPoint(x: center.x - r * 0.2, y: y - r * amp),
+                              control2: CGPoint(x: center.x + r * 0.2, y: y + r * amp * 2))
+                c.addPath(path)
+                c.strokePath()
+            }
+            c.restoreGState()
+        case .sparks:
+            // Five bright dots suspended in the glass.
+            c.setFillColor(UIColor(white: 1, alpha: 0.85).cgColor)
+            let seeds: [(CGFloat, CGFloat, CGFloat)] = [
+                (-0.35, -0.30, 0.07), (0.30, -0.35, 0.06), (0.0, 0.05, 0.08),
+                (-0.30, 0.35, 0.06), (0.35, 0.30, 0.07),
+            ]
+            for (fx, fy, fr) in seeds {
+                c.fillEllipse(in: CGRect(x: center.x + r * fx - r * fr,
+                                         y: center.y + r * fy - r * fr,
+                                         width: r * fr * 2, height: r * fr * 2))
+            }
+        case .fissures:
+            // Three jagged dark cracks with bright cores.
+            c.saveGState()
+            c.setLineCap(.round)
+            c.setLineJoin(.round)
+            let cracks: [[CGPoint]] = [
+                [CGPoint(x: -0.5, y: -0.5), CGPoint(x: -0.2, y: -0.1), CGPoint(x: -0.45, y: 0.3)],
+                [CGPoint(x: 0.5, y: -0.4), CGPoint(x: 0.15, y: 0.0), CGPoint(x: 0.4, y: 0.45)],
+                [CGPoint(x: -0.1, y: -0.6), CGPoint(x: 0.05, y: -0.2), CGPoint(x: -0.05, y: 0.2)],
+            ]
+            for points in cracks {
+                let path = CGMutablePath()
+                path.move(to: CGPoint(x: center.x + r * points[0].x, y: center.y + r * points[0].y))
+                for p in points.dropFirst() {
+                    path.addLine(to: CGPoint(x: center.x + r * p.x, y: center.y + r * p.y))
+                }
+                c.setStrokeColor(UIColor(white: 0, alpha: 0.45).cgColor)
+                c.setLineWidth(max(2, r * 0.07))
+                c.addPath(path)
+                c.strokePath()
+                c.setStrokeColor(UIColor(white: 1, alpha: 0.5).cgColor)
+                c.setLineWidth(max(1, r * 0.025))
+                c.addPath(path)
+                c.strokePath()
+            }
+            c.restoreGState()
+        case .facets:
+            // Straight chords, white at low alpha — cut glass.
+            c.saveGState()
+            c.setStrokeColor(UIColor(white: 1, alpha: 0.25).cgColor)
+            c.setLineWidth(max(1.5, r * 0.04))
+            let chords: [(CGPoint, CGPoint)] = [
+                (CGPoint(x: -0.6, y: -0.3), CGPoint(x: 0.2, y: -0.7)),
+                (CGPoint(x: 0.2, y: -0.7), CGPoint(x: 0.7, y: 0.1)),
+                (CGPoint(x: -0.6, y: -0.3), CGPoint(x: -0.1, y: 0.6)),
+                (CGPoint(x: -0.1, y: 0.6), CGPoint(x: 0.7, y: 0.1)),
+                (CGPoint(x: -0.6, y: -0.3), CGPoint(x: 0.7, y: 0.1)),
+            ]
+            for (a, b) in chords {
+                c.move(to: CGPoint(x: center.x + r * a.x, y: center.y + r * a.y))
+                c.addLine(to: CGPoint(x: center.x + r * b.x, y: center.y + r * b.y))
+                c.strokePath()
+            }
+            c.restoreGState()
+        case .plasma:
+            // Two offset arcs, white at low alpha — swirling plasma.
+            c.saveGState()
+            c.setStrokeColor(UIColor(white: 1, alpha: 0.3).cgColor)
+            c.setLineWidth(max(2, r * 0.08))
+            c.setLineCap(.round)
+            c.addArc(center: CGPoint(x: center.x - r * 0.15, y: center.y + r * 0.1),
+                     radius: r * 0.55, startAngle: .pi * 0.9, endAngle: .pi * 1.7, clockwise: false)
+            c.strokePath()
+            c.addArc(center: CGPoint(x: center.x + r * 0.15, y: center.y - r * 0.1),
+                     radius: r * 0.5, startAngle: .pi * 1.9, endAngle: .pi * 0.7, clockwise: false)
+            c.strokePath()
+            c.restoreGState()
+        case .prismatic:
+            // Three short radial streaks in different hues.
+            c.saveGState()
+            c.setLineWidth(max(2, r * 0.06))
+            c.setLineCap(.round)
+            let streaks: [(CGFloat, UIColor)] = [
+                (0.0, UIColor(red: 1, green: 0.4, blue: 0.4, alpha: 0.7)),
+                (2.1, UIColor(red: 0.4, green: 1, blue: 0.5, alpha: 0.7)),
+                (4.2, UIColor(red: 0.5, green: 0.6, blue: 1, alpha: 0.7)),
+            ]
+            for (angle, color) in streaks {
+                c.setStrokeColor(color.cgColor)
+                let a = CGPoint(x: center.x + cos(angle) * r * 0.25, y: center.y + sin(angle) * r * 0.25)
+                let b = CGPoint(x: center.x + cos(angle) * r * 0.75, y: center.y + sin(angle) * r * 0.75)
+                c.move(to: a)
+                c.addLine(to: b)
+                c.strokePath()
+            }
+            c.restoreGState()
+        }
     }
 
     /// Dashed red danger line texture, rendered at the exact pixel width so
@@ -773,20 +908,23 @@ enum GlassRenderer {
         label.verticalAlignmentMode = .center
         // Review §4E layer table: score popups above the front glass
         // (40) and the claw (45), so a popup is never covered by the jar.
-        label.zPosition = 50
-        if UIAccessibility.isReduceMotionEnabled {
+        label.zPosition = ZLayer.popup
+        if reduceMotion {
             label.run(.sequence([.wait(forDuration: 0.6), .fadeOut(withDuration: 0.2), .removeFromParent()]))
             return label
         }
         label.setScale(0.6)
+        // Package H (review A3-14): the ordinary +points popup was
+        // ~1.15s; the rise is now 0.30s and the fade 0.20s, so the
+        // whole effect is ~0.5s and never stacks into a slow crawl.
         label.run(.sequence([
             .group([
                 .scale(to: 1.15, duration: 0.16),
-                .moveBy(x: 0, y: 26, duration: 0.7),
+                .moveBy(x: 0, y: 26, duration: 0.30),
             ]),
             .group([
                 .scale(to: 1.0, duration: 0.12),
-                .fadeOut(withDuration: 0.45),
+                .fadeOut(withDuration: 0.20),
             ]),
             .removeFromParent(),
         ]))
@@ -822,19 +960,26 @@ enum GlassRenderer {
     /// particle spray. The caller positions the returned node; it removes
     /// itself after firing. The shards sprite is a normal-blend sprite,
     /// NOT additive — its bright white core would blow out on `.add`
-    /// (Job Zero again). `radius` is the newborn orb's radius; the
-    /// starburst spans 1.6x its diameter.
-    static func burst(at point: CGPoint, color: SKColor, radius: CGFloat = 27) -> SKNode {
+    /// (Job Zero again). `tier` drives the effect scale (Package H,
+    /// review A3-14): particle lifetime 0.25 + 0.12 * tier and count
+    /// 14 + 6 * tier, so a small merge lands in ~150–300ms of visible
+    /// motion and a big one reads bigger. The old fixed 0.9s lifetime
+    /// with a 1.4s cleanup was 3–5x too slow. Tiers 3+ add two offset
+    /// emitters hue-shifted ±0.06 for a chromatic burst (A3-17).
+    /// Reduce Motion collapses the burst to a single static particle.
+    static func burst(at point: CGPoint, color: SKColor, tier: BlobTier) -> SKNode {
         let root = SKNode()
         root.position = point
+        let lifetime: CGFloat = 0.25 + 0.12 * CGFloat(tier.rawValue)
+        let count = 14 + 6 * tier.rawValue
         let e = SKEmitterNode()
         e.particleTexture = softDotTexture
-        e.numParticlesToEmit = UIAccessibility.isReduceMotionEnabled ? 1 : 42
+        e.numParticlesToEmit = reduceMotion ? 1 : count
         e.particleBirthRate = 300
         e.emissionAngleRange = .pi * 2
-        e.particleSpeed = UIAccessibility.isReduceMotionEnabled ? 0 : 130
-        e.particleSpeedRange = UIAccessibility.isReduceMotionEnabled ? 0 : 130
-        e.particleLifetime = 0.9
+        e.particleSpeed = reduceMotion ? 0 : 130
+        e.particleSpeedRange = reduceMotion ? 0 : 130
+        e.particleLifetime = lifetime
         e.particleScale = 0.1
         e.particleScaleSpeed = -0.09
         e.particleColor = color
@@ -844,12 +989,36 @@ enum GlassRenderer {
         e.particleBlendMode = .add
         e.yAcceleration = -120
         root.addChild(e)
+        // Chromatic burst (A3-17): tiers 3+ spray two extra additive
+        // emitters offset ±2pt with the hue shifted ±0.06.
+        if !reduceMotion, tier.rawValue >= 3 {
+            for (offset, shift) in [(-2, 0.06), (2, -0.06)] {
+                let extra = SKEmitterNode()
+                extra.particleTexture = softDotTexture
+                extra.numParticlesToEmit = count / 2
+                extra.particleBirthRate = 300
+                extra.emissionAngleRange = .pi * 2
+                extra.particleSpeed = 100
+                extra.particleSpeedRange = 100
+                extra.particleLifetime = lifetime
+                extra.particleScale = 0.08
+                extra.particleScaleSpeed = -0.07
+                extra.particleColor = color.shiftedHue(by: CGFloat(shift))
+                extra.particleColorBlendFactor = 1.0
+                extra.particleAlpha = 0.9
+                extra.particleAlphaSpeed = -1.0
+                extra.particleBlendMode = .add
+                extra.yAcceleration = -120
+                extra.position = CGPoint(x: CGFloat(offset), y: 0)
+                root.addChild(extra)
+            }
+        }
         if let shards = artTexture(named: "burst-shards") {
             let sprite = SKSpriteNode(texture: shards)
-            let d = radius * 2 * 1.6
+            let d = tier.radius * 2 * 1.6
             sprite.size = CGSize(width: d, height: d)
             sprite.zPosition = 1
-            if UIAccessibility.isReduceMotionEnabled {
+            if reduceMotion {
                 sprite.run(.sequence([
                     .fadeOut(withDuration: 0.4),
                     .removeFromParent(),
@@ -867,11 +1036,84 @@ enum GlassRenderer {
             }
             root.addChild(sprite)
         }
-        // Self-cleanup: all 42 particles are out well before 1.4s.
+        // Self-cleanup: the longest-lived particle (Prism, 0.85s) is
+        // out well before lifetime + 0.3s.
         root.run(.sequence([
-            SKAction.wait(forDuration: 1.4),
+            SKAction.wait(forDuration: lifetime + 0.3),
             SKAction.removeFromParent(),
         ]))
         return root
+    }
+
+    /// Expanding Supernova ring (Package H, review A3-15): a circle
+    /// that scales to 3.2x over 0.45s while its line thins to 0 and it
+    /// fades out. Fired from the Supernova branch alongside the bursts.
+    static func shockwaveRing(radius: CGFloat, color: SKColor) -> SKNode {
+        let ring = SKShapeNode(circleOfRadius: radius)
+        ring.strokeColor = color
+        ring.fillColor = .clear
+        ring.lineWidth = 6
+        ring.zPosition = ZLayer.shockwaveRing
+        if reduceMotion {
+            ring.run(.sequence([.fadeOut(withDuration: 0.2), .removeFromParent()]))
+            return ring
+        }
+        ring.run(.sequence([
+            .group([
+                .scale(to: 3.2, duration: 0.45),
+                .fadeOut(withDuration: 0.45),
+                .customAction(withDuration: 0.45) { node, elapsed in
+                    (node as? SKShapeNode)?.lineWidth = max(0, 6 * (1 - elapsed / 0.45))
+                },
+            ]),
+            .removeFromParent(),
+        ]))
+        return ring
+    }
+
+    /// Cached rainbow band for the Prism sweep: a horizontal rainbow
+    /// gradient, so the swept band reads as hue-cycling light.
+    private static let rainbowBandTexture: SKTexture = {
+        let size = CGSize(width: 24, height: 64)
+        let image = UIGraphicsImageRenderer(size: size).image { ctx in
+            let c = ctx.cgContext
+            let colors = [UIColor.red, UIColor.orange, UIColor.yellow,
+                          UIColor.green, UIColor.blue, UIColor.purple].map(\.cgColor) as CFArray
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                      colors: colors,
+                                      locations: [0, 0.2, 0.4, 0.6, 0.8, 1])!
+            c.drawLinearGradient(gradient,
+                                 start: CGPoint(x: 0, y: 0),
+                                 end: CGPoint(x: size.width, y: 0),
+                                 options: [])
+        }
+        return SKTexture(image: image)
+    }()
+
+    /// Prism sweep (Package H, review A3-16): a rainbow band swept
+    /// across the jar width over ~0.5s when a Prism is created.
+    /// Additive, so it reads as light passing through the glass. The
+    /// caller positions the node at the jar's left edge (its centre
+    /// starts at jarLeft); it moves +width and fades out.
+    static func prismSweep(width: CGFloat, height: CGFloat) -> SKNode {
+        let band = SKSpriteNode(texture: rainbowBandTexture)
+        band.size = CGSize(width: 24, height: height)
+        band.blendMode = .add
+        band.zPosition = ZLayer.shockwaveRing
+        if reduceMotion {
+            band.alpha = 0.4
+            band.run(.sequence([.fadeOut(withDuration: 0.2), .removeFromParent()]))
+            return band
+        }
+        band.alpha = 0
+        band.run(.sequence([
+            .group([
+                .fadeAlpha(to: 0.85, duration: 0.12),
+                .moveBy(x: width, y: 0, duration: 0.5),
+            ]),
+            .fadeOut(withDuration: 0.15),
+            .removeFromParent(),
+        ]))
+        return band
     }
 }
