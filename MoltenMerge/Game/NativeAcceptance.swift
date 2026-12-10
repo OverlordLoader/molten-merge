@@ -1170,7 +1170,30 @@ enum NativeAcceptance {
             live.continueUsed = false
             live.isGameOver = true
         }
-        if ProcessInfo.processInfo.arguments.contains("--show-fired-forge") {
+        if ProcessInfo.processInfo.arguments.contains("--show-fired-forge")
+            || ProcessInfo.processInfo.arguments.contains("--show-fired-forge-gold")
+            || ProcessInfo.processInfo.arguments.contains("--show-fired-forge-frost") {
+            // Package H2, review D4: the -gold / -frost variants stage
+            // the SAME fired-forge pile in the moltenGold / frostbite
+            // theme, so the theme values are verified by screenshot,
+            // not by table alone. The theme is unlocked + selected
+            // through the real Ember-earned path, so the tier strip
+            // and NEXT preview match the pile. They run AFTER --show-
+            // codex in the harness, so the persisted theme cannot
+            // leak into the chain / codex shots.
+            let forgeTheme: BlobTheme
+            if ProcessInfo.processInfo.arguments.contains("--show-fired-forge-gold") {
+                forgeTheme = .moltenGold
+            } else if ProcessInfo.processInfo.arguments.contains("--show-fired-forge-frost") {
+                forgeTheme = .frostbite
+            } else {
+                forgeTheme = .classic
+            }
+            if forgeTheme != .classic {
+                StoreManager.shared.unlockEmberTheme(forgeTheme)
+                StoreManager.shared.selectTheme(forgeTheme)
+                liveScene.applyTheme(forgeTheme)
+            }
             // Package F (review §4B): a dense, colorful mid-run jar —
             // the 18-piece review fixture — plus a touching Prism pair
             // in mid-air above it, so real physics merges them into a

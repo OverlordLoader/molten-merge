@@ -1989,6 +1989,24 @@ extension MergeScene {
         // just colour.
         checks["orb_materials_are_distinct_per_tier"] =
             Set(BlobTier.allCases.map(\.material)).count == BlobTier.allCases.count
+        // Package H2, review D4: moltenGold and frostbite must have
+        // genuinely distinct values per tier — the old tables were
+        // six near-identical golds / blues, so tiers read only by
+        // size (and Package H's light/dark alternation still kept
+        // one hue). Adjacent tiers must differ by >= 8° hue or
+        // >= 0.10 lightness, and the theme's lightness must span
+        // >= 0.45 end to end. Size ratios are untouched — the
+        // color-blind ladder is still the radii.
+        for theme in [BlobTheme.moltenGold, .frostbite] {
+            let hues = BlobTier.allCases.map { theme.hueDegrees(for: $0) }
+            let lights = BlobTier.allCases.map { theme.lightness(for: $0) }
+            let adjacentDistinct = zip(hues, hues.dropFirst()).enumerated().allSatisfy { i, pair in
+                let hueDiff = abs(pair.0 - pair.1)
+                return min(hueDiff, 360 - hueDiff) >= 8 || abs(lights[i] - lights[i + 1]) >= 0.10
+            }
+            let span = (lights.max() ?? 0) - (lights.min() ?? 0)
+            checks["theme_\(theme.rawValue)_tiers_distinct"] = adjacentDistinct && span >= 0.45
+        }
         // Look fix: shake is view-layer only. The scene never shakes
         // anything — after a Supernova AND a tier-4 merge, no scene node
         // (world, jar, foreground glass, dropper, background) carries a

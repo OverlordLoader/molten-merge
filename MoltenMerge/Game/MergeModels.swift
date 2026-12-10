@@ -203,17 +203,22 @@ enum BlobTheme: String, CaseIterable, Identifiable {
                 (0.72, 0.80, 1.00),
             ]
         case .moltenGold:
-            // Package H, review D4: the old table was six near-identical
-            // golds. Still one gold family, but odd tiers are dark
-            // bronze and even tiers pale gold, so adjacent tiers step in
-            // lightness; the B2 material structure does the rest.
+            // Package H2, review D4: the old table was six
+            // near-identical golds (and Package H's light/dark
+            // alternation still kept one hue), so tiers read only
+            // by size. Now a real metal ladder, dark to light with
+            // hue steps inside the warm family: dark bronze ->
+            // copper -> amber -> rose gold -> bright gold -> pale
+            // champagne. Adjacent tiers differ by >= 8° hue or
+            // >= 0.10 lightness; lightness spans 0.32 -> 0.91.
+            // Pinned by theme_moltenGold_tiers_distinct.
             return [
-                (0.85, 0.55, 0.10),
-                (1.00, 0.80, 0.35),
-                (0.80, 0.45, 0.10),
-                (1.00, 0.88, 0.55),
-                (0.70, 0.40, 0.05),
-                (1.00, 0.95, 0.75),
+                (0.58, 0.30, 0.06), // Spark — dark bronze
+                (0.85, 0.40, 0.08), // Ember — copper
+                (1.00, 0.72, 0.10), // Flame — amber
+                (0.93, 0.48, 0.36), // Ruby — rose gold
+                (1.00, 0.88, 0.45), // Violet — bright gold
+                (1.00, 0.96, 0.82), // Prism — pale champagne
             ]
         case .emberflare:
             return [
@@ -225,15 +230,21 @@ enum BlobTheme: String, CaseIterable, Identifiable {
                 (1.00, 0.78, 0.55),
             ]
         case .frostbite:
-            // Package H, review D4: same alternating light/dark spread
-            // as Molten Gold, inside the blue family.
+            // Package H2, review D4: same treatment as Molten Gold —
+            // the old table was six near-identical blues. Now a real
+            // ice ladder, dark to light with hue steps inside the
+            // cold family: deep ocean -> ice blue -> cyan -> glacial
+            // violet -> pale ice -> near-white frost. Adjacent tiers
+            // differ by >= 8° hue or >= 0.10 lightness; lightness
+            // spans 0.35 -> 0.965. Pinned by
+            // theme_frostbite_tiers_distinct.
             return [
-                (0.20, 0.45, 0.85),
-                (0.35, 0.65, 1.00),
-                (0.15, 0.35, 0.70),
-                (0.55, 0.80, 1.00),
-                (0.25, 0.55, 0.95),
-                (0.85, 0.95, 1.00),
+                (0.08, 0.28, 0.62), // Spark — deep ocean
+                (0.15, 0.50, 0.95), // Ember — ice blue
+                (0.10, 0.72, 0.92), // Flame — cyan
+                (0.45, 0.55, 1.00), // Ruby — glacial violet
+                (0.55, 0.82, 1.00), // Violet — pale ice
+                (0.93, 0.98, 1.00), // Prism — near-white frost
             ]
         }
     }
@@ -251,6 +262,14 @@ enum BlobTheme: String, CaseIterable, Identifiable {
         else { hue = 60 * ((r - g) / delta + 4) }
         if hue < 0 { hue += 360 }
         return hue
+    }
+
+    /// Lightness of this theme's colour for the tier (HSL lightness,
+    /// (max+min)/2), for the theme-spread regression check (rgbTable
+    /// is private). Package H2, review D4.
+    func lightness(for tier: BlobTier) -> CGFloat {
+        let (r, g, b) = rgbTable[tier.rawValue]
+        return (max(r, g, b) + min(r, g, b)) / 2
     }
 
     func uiColor(for tier: BlobTier) -> UIColor {
