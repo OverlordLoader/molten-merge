@@ -1933,7 +1933,7 @@ private struct HUDView: View {
 /// The persistent retention strip (review §4A): five equal cells —
 /// RANK, QUEST, DAILY, STREAK, NEXT UNLOCK — all live model values.
 /// Equal widths + gutters, so no cell can crowd or truncate its
-/// neighbour (defects a and h). Values are 12pt or larger where they
+/// neighbour (defects a and h). Values are 11pt or larger where they
 /// fit, scaled down only when a long name (e.g. "Prism Master") needs
 /// it. Shows only while no event notification owns the slot.
 /// The QUEST cell shows the first INCOMPLETE quest (defect e: the old
@@ -1973,10 +1973,13 @@ private struct RetentionStripView: View {
     /// Package H's one-line form truncated mid-word ("QUEST 3/5 me…",
     /// "STRE…", "NEXT…") because label + value on one line needs
     /// ~125pt in a ~69pt cell; two lines give each text the full cell
-    /// width. The value scales to a 0.6 floor (Package G used 0.65;
-    /// 0.6 covers the longest unlock values, e.g. "Molten Gold 99%",
-    /// on a 360pt phone — see the `retention_strip_cells_fit_full_text`
-    /// check). The row is 36pt, so the HUD is 82pt below the safe area.
+    /// width. The value is 11pt with a 0.55 floor (Package G used
+    /// 12pt/0.65; the first H1 run failed its own check because the
+    /// longest unlock values, e.g. "Molten Gold 99%", are ~108pt at
+    /// 12pt — 0.6 of that is 64.8pt, over the 62.4pt cell on a 360pt
+    /// phone. 11pt/0.55 clears it with margin — see the
+    /// `retention_strip_cells_fit_full_text` check). The row is 36pt,
+    /// so the HUD is 82pt below the safe area.
     @ViewBuilder
     private func stripCell(label: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -1986,10 +1989,10 @@ private struct RetentionStripView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Text(value)
-                .font(.system(size: 12, weight: .bold))
+                .font(.system(size: 11, weight: .bold))
                 .foregroundColor(.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .minimumScaleFactor(0.55)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

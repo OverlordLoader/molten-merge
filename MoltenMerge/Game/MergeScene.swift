@@ -1615,8 +1615,8 @@ extension MergeScene {
         // cells give each text the full cell width. Asserted at the
         // narrowest phone (360pt: cell (360 − 24 − 24) / 5 = 62.4pt)
         // with real font metrics: every label fits at 9pt semibold
-        // (0.7 floor), every worst-case value fits at 12pt bold
-        // (0.6 floor — the strip's minimumScaleFactor).
+        // (0.7 floor), every worst-case value fits at 11pt bold
+        // (0.55 floor — the strip's minimumScaleFactor).
         let stripCellW: CGFloat = (360 - 24 - 24) / 5
         func stripFits(_ text: String, size: CGFloat, weight: UIFont.Weight, floor: CGFloat) -> Bool {
             let full = (text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: weight)]).width
@@ -1629,7 +1629,7 @@ extension MergeScene {
             && ["Prism", "Prism Master", "3/5 merges", "All done", "0/1 today", "1/1 done",
                 "0 days", "365 days", "All unlocked", "Ember Jar 99%", "Ember Glow 99%",
                 "Frost Jar 99%", "Molten Gold 99%", "Prism Hall 99%"].allSatisfy {
-                stripFits($0, size: 12, weight: .bold, floor: 0.6)
+                stripFits($0, size: 11, weight: .bold, floor: 0.55)
             }
         // Look fix: the dropper claw holds the current orb and tracks
         // the aim column; the foreground glass frame exists over the
