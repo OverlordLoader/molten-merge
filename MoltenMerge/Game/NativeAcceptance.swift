@@ -479,12 +479,12 @@ enum NativeAcceptance {
             let starPoint = CGPoint(
                 x: bombLayout.left + 0.72 * (bombLayout.right - bombLayout.left),
                 y: bombLayout.floor + 0.11 * (bombLayout.mouth - bombLayout.floor))
-            let pickedViolet = snapshotScene.bombTarget(at: starPoint)
-            if let pickedViolet {
-                snapshotScene.applyBomb(to: pickedViolet)
+            let pickedStar = snapshotScene.bombTarget(at: starPoint)
+            if let pickedStar {
+                snapshotScene.applyBomb(to: pickedStar)
             }
             let bombed = snapshotScene.snapshot(continueUsed: false, isNewBest: false)
-            checks["scene_bomb_removes_picked_orb"] = pickedViolet?.tier == .star
+            checks["scene_bomb_removes_picked_orb"] = pickedStar?.tier == .star
                 && bombed.blobs.count == 2
                 && !bombed.blobs.contains { $0.tier == .star }
                 && bombed.blobs.contains { $0.tier == .prism }
@@ -743,7 +743,7 @@ enum NativeAcceptance {
                 && RescueRules.winBlobCount == 1
             // Rescue win: two orbs left does NOT win; one orb does, and
             // the clear time + best time are recorded. The win time is
-            // measured from rescueRunViolettDate (overridden here to an
+            // measured from rescueRunStartDate (overridden here to an
             // exact 42.5s ago, so the recorded time is exact to a tenth).
             let rescueSuite = "moltenmerge.acceptance.retention.modes.rescue.\(UUID().uuidString)"
             let rescueDefaults = UserDefaults(suiteName: rescueSuite)!
@@ -759,7 +759,7 @@ enum NativeAcceptance {
                         .init(tier: .spark, x: 0.70, y: 0.10, vx: 0, vy: 0)]))
             rescueVM.mergeScene(rescueScene, didMerge: .tier(.ember))
             let twoOrbsDoNotWin = !rescueVM.isGameOver && rescueVM.lastRescueTime == nil
-            rescueVM.rescueRunViolettDate = Date().addingTimeInterval(-42.5)
+            rescueVM.rescueRunStartDate = Date().addingTimeInterval(-42.5)
             rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
                 gameOver: false, continueUsed: false, isNewBest: false,
                 blobs: [.init(tier: .spark, x: 0.50, y: 0.10, vx: 0, vy: 0)]))
@@ -774,7 +774,7 @@ enum NativeAcceptance {
             // survive a fresh view model on the same defaults (relaunch).
             rescueVM.restart()
             let modeSurvivesRestart = rescueVM.mode == .rescue
-            rescueVM.rescueRunViolettDate = Date().addingTimeInterval(-90)
+            rescueVM.rescueRunStartDate = Date().addingTimeInterval(-90)
             rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
                 gameOver: false, continueUsed: false, isNewBest: false,
                 blobs: [.init(tier: .spark, x: 0.50, y: 0.10, vx: 0, vy: 0)]))
@@ -784,7 +784,7 @@ enum NativeAcceptance {
                 && !rescueVM.isNewBestRescue
                 && abs((rescueVM.lastRescueTime ?? -1) - 90) < 0.2
             rescueVM.restart()
-            rescueVM.rescueRunViolettDate = Date().addingTimeInterval(-30)
+            rescueVM.rescueRunStartDate = Date().addingTimeInterval(-30)
             rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
                 gameOver: false, continueUsed: false, isNewBest: false,
                 blobs: [.init(tier: .spark, x: 0.50, y: 0.10, vx: 0, vy: 0)]))

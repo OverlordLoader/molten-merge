@@ -879,7 +879,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// danger line). The view model reads this for Quench availability.
     var isCrowded: Bool { dangerTime > 0 }
 
-    /// Violetts a Quench: freezes physics for 3s (physicsWorld.speed = 0
+    /// Starts a Quench: freezes physics for 3s (physicsWorld.speed = 0
     /// — update() still runs, so the timer counts down and the danger
     /// clock is frozen with it; see update()). The player then drags
     /// exactly one orb. The view model gates the call (Prism earned
