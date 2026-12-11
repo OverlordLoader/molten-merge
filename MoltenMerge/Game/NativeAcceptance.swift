@@ -12,6 +12,7 @@ enum NativeAcceptance {
         guard !ran else { return }
         ran = true
         var checks: [String: Bool] = [:]
+        var densityGateReport: [String: Any]?
         let relaunch = ProcessInfo.processInfo.arguments.contains("--acceptance-relaunch")
         let liveScene = live.scene(for: CGSize(width: 393, height: 759))
         if relaunch {
@@ -1277,7 +1278,7 @@ enum NativeAcceptance {
             liveScene.reset()
             live.setAppActive(true)
             var drops = 0
-            while drops < 110 {
+            while drops < 260 {
                 let m = liveScene.densityGateMetrics()
                 let inRange = (20...40).contains(m.count)
                 if inRange && m.fill >= 0.68 { break }
@@ -1288,13 +1289,16 @@ enum NativeAcceptance {
                 }
                 liveScene.dropBlob(atX: liveScene.densityGateAimX())
                 drops += 1
-                try? await Task.sleep(for: .milliseconds(650))
+                try? await Task.sleep(for: .milliseconds(450))
             }
             try? await Task.sleep(for: .seconds(3))
             let settled = liveScene.densityGateMetrics()
             checks["density_gate_count_20_40"] = (20...40).contains(settled.count)
             checks["density_gate_fill_at_least_065"] = settled.fill >= 0.65
             checks["density_gate_board_not_game_over"] = !live.isGameOver
+            densityGateReport = ["count": settled.count, "fill": Double(settled.fill),
+                                 "top": Double(settled.top), "drops": drops,
+                                 "danger": Double(liveScene.playLayout.danger)]
         }
         if ProcessInfo.processInfo.arguments.contains("--show-codex") {
             // The Orb Codex, pushed from the Forge sheet by ForgeView's
@@ -1304,9 +1308,10 @@ enum NativeAcceptance {
             // shard pattern by the time this shot is taken.
             live.showForge = true
         }
-        let report: [String: Any] = ["passed": checks.values.allSatisfy { $0 },
+        var report: [String: Any] = ["passed": checks.values.allSatisfy { $0 },
             "checks": checks, "count": checks.count, "phase": relaunch ? "relaunch" : "integration",
             "scope": "native integration and simulator physics; excludes live ads, real purchases and device acceptance"]
+        if let densityGateReport { report["density_gate"] = densityGateReport }
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let name = relaunch ? "acceptance-relaunch.json" : "acceptance.json"
         do {

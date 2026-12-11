@@ -170,6 +170,16 @@ def main():
                 time.sleep(0.5)
             else:
                 raise RuntimeError(f"Acceptance report not rewritten for --show-{screen}")
+            # The screenshot launches carry real assertions too (the
+            # density-gate launches assert count/fill on the settled
+            # board) — a green run must mean those passed, not just
+            # that a report file was rewritten.
+            screen_result = json.loads(relaunch_report.read_text())
+            (OUTPUT / f"{screen}-report.json").write_text(json.dumps(screen_result, indent=2))
+            print(f"[smoke] --show-{screen}: {screen_result.get('count')} checks, "
+                  f"passed={screen_result.get('passed')}, density={screen_result.get('density_gate')}", flush=True)
+            if not screen_result.get("passed"):
+                raise RuntimeError(f"Acceptance failed for --show-{screen}: {screen_result}")
             time.sleep(4)
             run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / f"{screen}.png"))
             # The forge/gameover captures in the first green run were

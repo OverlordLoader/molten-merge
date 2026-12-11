@@ -273,7 +273,13 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let r = currentTier.radius
         let lo = jarLeft + r, hi = jarRight - r
         guard hi > lo else { return (jarLeft + jarRight) / 2 }
-        let matchBias: CGFloat = blobs.count >= 36 ? 260 : 70
+        // Match bias only once the count nears the gate ceiling:
+        // merging eagerly all the way up eats the board's area
+        // (deep merges release 18-26% of disk area, a Supernova
+        // deletes two Prisms outright), so a player who merges
+        // perfectly never gets crowded. Crowding is what happens
+        // when drops outpace merges; consolidation is for the cap.
+        let matchBias: CGFloat = blobs.count >= 34 ? 220 : 0
         var bestX = (jarLeft + jarRight) / 2
         var bestScore = CGFloat.greatestFiniteMagnitude
         var x = lo
