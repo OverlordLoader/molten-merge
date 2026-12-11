@@ -332,7 +332,15 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // accumulate to the gate state instead of cascading into
         // a Supernova that clears it. Not a player model — the
         // merging-player evidence is reported separately.
-        let matchBias: CGFloat = matchBiasOverride ?? (blobs.count >= 20 ? -220 : 220)
+        // Package N: with 104/148 top tiers, merge-seeking until
+        // 20 orbs produced 3-Prism piles of 14-15 orbs at fill
+        // 0.53 — below the count band (CI 48893876837, all 5
+        // Classic attempts). Avoid matches once a Prism exists
+        // or count >= 14, so small tiers accumulate count while
+        // fill grows. The band itself is unchanged.
+        let hasPrism = blobs.contains { $0.tier == .prism }
+        let matchBias: CGFloat = matchBiasOverride
+            ?? ((hasPrism || blobs.count >= 14) ? -220 : 220)
         var bestX = (jarLeft + jarRight) / 2
         var bestScore = CGFloat.greatestFiniteMagnitude
         var x = lo

@@ -1494,7 +1494,9 @@ enum NativeAcceptance {
             // drop_mix_single_source.)
             //
             // Bot, stated plainly: perfect valley-packer, merge-
-            // seeking below 20 orbs, match-avoiding at/above 20
+            // seeking until a Prism exists or 14 orbs (Package N
+            // 104/148: merge-seeking to 20 made 3-Prism piles
+            // below the count band), match-avoiding after
             // (merge-seeking late cascades into Supernovas that
             // clear the pile — observed fill 0.53 -> 0.11).
             // It generates the composition; it does not model a
@@ -1610,7 +1612,16 @@ enum NativeAcceptance {
                         // falling through the band at 320ms cadence.
                         if m.top >= layoutNow.danger - 60 && m.maxSpeed < 80 { break }
                     } else if m.fill >= 0.53
-                                && (m.tierCounts[BlobTier.prism.name] ?? 0) >= 1 {
+                                && (m.tierCounts[BlobTier.prism.name] ?? 0) >= 1
+                                && m.count >= max(8, Int((18
+                                    * Double(layoutNow.right - layoutNow.left)
+                                    * Double(layoutNow.danger - layoutNow.floor)
+                                    / 151_420).rounded(.down))) {
+                        // Package N: fill+Prism alone stopped at
+                        // 14-15 orbs (3 Prisms) below the count
+                        // band; keep accumulating small tiers
+                        // until count enters the band. Band
+                        // thresholds themselves unchanged.
                         break
                     }
                     if accepted >= 110 && !nearDanger { break }
@@ -1721,7 +1732,7 @@ enum NativeAcceptance {
                                  "tierCounts": settled.tierCounts,
                                  "snapshots": snapshots,
                                  "mergingPlayer": mergingSnapshots,
-                                 "botStrategy": "valley-packer; matchBias +220 below 20 orbs, -220 (avoid matches) at/above; mergingPlayer always +220",
+                                 "botStrategy": "valley-packer; matchBias +220 until Prism present or 14 orbs, -220 (avoid matches) after; mergingPlayer always +220",
                                  "dropMix": "22/28/26/24 production (BlobTier.dropWeights), seed \(seedUsed)",
                                  "seedUsed": seedUsed,
                                  "attemptReports": attemptReports,
