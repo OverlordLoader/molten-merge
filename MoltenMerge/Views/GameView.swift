@@ -1833,10 +1833,18 @@ private struct HUDView: View {
                 // acceptance check hud_status_text_fits_all_widths
                 // measures every status string's longest word
                 // against HUDLayout.statusWidth at 360...430pt.
-                statusLine
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                // ZStack+Color.clear: when no status applies the
+                // line is EmptyView, whose frame collapses and
+                // shrank the whole row to a centred pill (Package
+                // M classic capture). The clear layer always owns
+                // the flexible width.
+                ZStack(alignment: .leading) {
+                    Color.clear
+                    statusLine
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 5) {
                     Text("NEXT")
                         .font(.caption.weight(.bold))
@@ -1878,6 +1886,7 @@ private struct HUDView: View {
                 .accessibilityLabel("Settings")
             }
             .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity)
             .frame(height: 42)
             .background(Color(red: 0.07, green: 0.06, blue: 0.08).opacity(0.94))
             .clipShape(RoundedRectangle(cornerRadius: 12))
