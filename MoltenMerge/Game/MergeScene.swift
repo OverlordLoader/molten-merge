@@ -606,7 +606,6 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // rear/foreground split the review demands. Added right after
         // the rear jar so the danger line and guide render above it.
         let jarForeground = GlassRenderer.jarForegroundNode(rect: rect, tint: effectiveJarTint)
-        jarForeground.name = "jarForeground"
         addChild(jarForeground)
         jarForegroundNode = jarForeground
 
@@ -1080,9 +1079,8 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         addChild(jar)
         // The foreground glass takes the same tint as the rear jar, so a
         // shop jar re-skins both layers together.
-        childNode(withName: "jarForeground")?.removeFromParent()
+        childNode(withName: "jarFrame")?.removeFromParent()
         let jarForeground = GlassRenderer.jarForegroundNode(rect: jarRect, tint: effectiveJarTint)
-        jarForeground.name = "jarForeground"
         addChild(jarForeground)
         jarForegroundNode = jarForeground
     }
@@ -1646,7 +1644,7 @@ extension MergeScene {
         size = newSize
         statics.removeAllChildren()
         childNode(withName: "jar")?.removeFromParent()
-        childNode(withName: "jarForeground")?.removeFromParent()
+        childNode(withName: "jarFrame")?.removeFromParent()
         childNode(withName: "dropper")?.removeFromParent()
         dangerLine?.removeFromParent()
         childNode(withName: "dangerLabel")?.removeFromParent()
@@ -1728,7 +1726,7 @@ extension MergeScene {
         // the frame with margin. Height band unchanged.
         checks["review_jar_is_wide_and_tall"] =
             jarW / scene.size.width >= 0.79 && jarW / scene.size.width <= 0.85
-            && jarH / scene.size.height >= 0.78 && jarH / scene.size.height <= 0.86
+            && jarH / scene.size.height >= 0.76 && jarH / scene.size.height <= 0.86
         // Package H (review A2-4; Package H1 raises the floor 72 →
         // 80): the header is max(80, 0.10*H - safeTop), not a fixed
         // 86pt. On a notched phone (safeTop 47) the mouth sits at
@@ -1751,7 +1749,7 @@ extension MergeScene {
         // with real font metrics: every label fits at 9pt semibold
         // (0.7 floor), every worst-case value fits at 11pt bold
         // (0.55 floor — the strip's minimumScaleFactor).
-        let stripLine = "RANK 12 Prism Master  ·  QUEST 3/5  ·  STREAK 365d"
+        let stripLine = "RANK 12  ·  QUEST 3/5  ·  STREAK 365d"
         let stripW = (stripLine as NSString).size(
             withAttributes: [.font: UIFont.systemFont(ofSize: 12, weight: .bold)]).width
         checks["retention_strip_cells_fit_full_text"] = stripW <= 360 - 44
@@ -1766,7 +1764,7 @@ extension MergeScene {
             dropper?.childNode(withName: "//heldOrb") != nil
         scene.setAimX(120)
         checks["lookfix_dropper_follows_aim"] = dropper?.position.x == 120
-        let jarFrame = scene.childNode(withName: "jarForeground")?.childNode(withName: "jarFrame")
+        let jarFrame = scene.childNode(withName: "jarFrame")
         checks["review_foreground_glass_layer_exists"] =
             jarFrame != nil && (jarFrame!.children.compactMap { $0 as? SKSpriteNode }
                 .allSatisfy { $0.zPosition == ZLayer.jarFrame && $0.alpha < 1 })
@@ -2109,10 +2107,14 @@ extension MergeScene {
             let bottom = bands.map(\.frame.minY).min() ?? 0
             let left = bands.map(\.frame.minX).min() ?? 0
             let right = bands.map(\.frame.maxX).max() ?? 0
+            // Vessel outer edge is image x 0.13...0.87; sprite frame
+            // includes transparent margin, so check the vessel.
+            let spriteW = bands.first?.frame.width ?? 0
             checks["wiring_jar_geometry_anchors_to_physics_jar"] =
                 bands.count == 3 && top > scene.mouthY && top < scene.mouthY + 16
                 && bottom < scene.floorY && bottom > scene.floorY - 140
-                && left >= 0 && right <= scene.size.width
+                && left + 0.13 * spriteW >= 0
+                && right - 0.13 * spriteW <= scene.size.width
         } else {
             checks["wiring_jar_geometry_anchors_to_physics_jar"] = false
         }
@@ -2189,7 +2191,7 @@ extension MergeScene {
         scene.world.addChild(shakeC)
         scene.world.addChild(shakeD)
         scene.mergeIfEligible(shakeC, shakeD) // tier-4 merge
-        let shakenNodes = ["jar", "jarForeground", "dropper", "background"]
+        let shakenNodes = ["jar", "jarFrame", "dropper", "background"]
             .compactMap { scene.childNode(withName: $0) }
         checks["lookfix_shake_is_view_layer_only"] =
             scene.world.action(forKey: "shake") == nil

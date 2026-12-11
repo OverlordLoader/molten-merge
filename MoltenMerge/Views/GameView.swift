@@ -1848,7 +1848,7 @@ private struct HUDView: View {
     /// only while picking. REMOVE is disabled until an orb is picked;
     /// CANCEL costs nothing. Moved here from the footer (Package H).
     private var retentionLine: String {
-        var parts = ["RANK \(viewModel.forgeRank) \(ForgeRank.title(for: viewModel.forgeRank))"]
+        var parts = ["RANK \(viewModel.forgeRank)"]
         if let instance = viewModel.firstIncompleteQuest, let def = instance.definition {
             parts.append("QUEST \(min(viewModel.progress(for: def), def.target))/\(def.target)")
         }
