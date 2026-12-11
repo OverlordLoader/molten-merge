@@ -1764,6 +1764,8 @@ private struct HUDView: View {
                         Text("\(viewModel.best)")
                             .font(.caption2.weight(.bold))
                             .foregroundColor(Palette.best.swiftUIColor)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                 }
                 // One status line, highest priority wins: the fired
@@ -1778,12 +1780,16 @@ private struct HUDView: View {
                 // 48290179491). The line is a fixed child of the row,
                 // optically centered on the score value.
                 statusLine
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
                     .padding(.top, 16)
                 Spacer()
                 HStack(spacing: 5) {
                     Text("NEXT")
                         .font(.caption.weight(.bold))
                         .foregroundColor(.white.opacity(0.75))
+                        .lineLimit(1)
+                        .fixedSize()
                     // Package K: NEXT orb is a real 40pt disc (was
                     // ~17-20pt through proportional scaling).
                     BlobPreviewView(tier: viewModel.nextTier,
