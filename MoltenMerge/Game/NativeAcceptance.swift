@@ -1399,7 +1399,7 @@ enum NativeAcceptance {
                 drops += 1
                 try? await Task.sleep(for: .milliseconds(450))
             }
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: .seconds(3))
             let preSettle = liveScene.densityGateMetrics()
             try? await Task.sleep(for: .seconds(1.5))
             let settled = liveScene.densityGateMetrics()
@@ -1436,7 +1436,7 @@ enum NativeAcceptance {
                                  "tierCounts": settled.tierCounts,
                                  "snapshots": snapshots,
                                  "mergingPlayer": mergingSnapshots,
-                                 "botStrategy": "valley-packer; matchBias -220 (avoid matches) below 24 orbs, +220 at/above; mergingPlayer always +220",
+                                 "botStrategy": "valley-packer; matchBias +220 below 20 orbs, -220 (avoid matches) at/above; mergingPlayer always +220",
                                  "dropMix": "22/28/26/24 production (BlobTier.dropWeights), seed 20261210",
                                  "score": live.score, "best": live.best,
                                  "danger": Double(layout.danger),
