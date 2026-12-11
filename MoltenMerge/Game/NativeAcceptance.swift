@@ -6,6 +6,29 @@ import SpriteKit
 /// The simulator script also kills/relaunches the process and checks the saved run.
 @MainActor
 enum NativeAcceptance {
+    /// HUD status text fit on every phone width, measured with
+    /// real font metrics against the same HUDLayout budget the
+    /// view allocates (r4 D1: SE rendered "TARGET FIRS…" at the
+    /// 0.5 scale floor; no check covered it). The status wraps to
+    /// two lines, so the binding constraint is the longest WORD
+    /// (plus the FIRED line with its icon) at the 0.85 scale
+    /// floor. Run in the main suite AND every density/device
+    /// launch, so CI asserts it on SE and Max too.
+    static func hudStatusTextFitsAllWidths() -> Bool {
+        [360, 375, 390, 402, 414, 430].allSatisfy { width in
+            let available = HUDLayout.statusWidth(screenWidth: CGFloat(width))
+            return HUDLayout.statusStrings.allSatisfy { line in
+                let font = UIFont.systemFont(ofSize: 11, weight: .black)
+                let words = line.split(separator: " ").map(String.init)
+                let longest = words.map {
+                    ($0 as NSString).size(withAttributes: [.font: font]).width
+                }.max() ?? 0
+                // FIRED carries a flame icon (~14pt + spacing).
+                let iconAllowance: CGFloat = line.hasPrefix("FIRED") ? 18 : 0
+                return (longest + iconAllowance) * 0.85 <= available
+            }
+        }
+    }
     private static var ran = false
 
     static func run(viewModel live: GameViewModel) async {
@@ -92,26 +115,7 @@ enum NativeAcceptance {
             milestoneVM.mergeScene(milestoneScene, didChangeScore: 12_000)
             checks["milestone_score_threshold"] = milestoneVM.achievedMilestones.contains(.score10000)
                 && !milestoneVM.achievedMilestones.contains(.score25000)
-            // Package M (r4 D1): HUD status text fit on every
-            // phone width, measured with real font metrics against
-            // the same HUDLayout budget the view allocates. The
-            // status wraps to two lines, so the binding constraint
-            // is the longest WORD (plus the FIRED line with its
-            // icon) at the 0.85 scale floor. SE rendered
-            // "TARGET FIRS…" before this; no check covered it.
-            checks["hud_status_text_fits_all_widths"] = [360, 375, 390, 402, 414, 430].allSatisfy { width in
-                let available = HUDLayout.statusWidth(screenWidth: CGFloat(width))
-                return HUDLayout.statusStrings.allSatisfy { line in
-                    let font = UIFont.systemFont(ofSize: 11, weight: .black)
-                    let words = line.split(separator: " ").map(String.init)
-                    let longest = words.map {
-                        ($0 as NSString).size(withAttributes: [.font: font]).width
-                    }.max() ?? 0
-                    // FIRED carries a flame icon (~14pt + spacing).
-                    let iconAllowance: CGFloat = line.hasPrefix("FIRED") ? 18 : 0
-                    return (longest + iconAllowance) * 0.85 <= available
-                }
-            }
+            checks["hud_status_text_fits_all_widths"] = hudStatusTextFitsAllWidths()
             checks["milestone_next_target"] = milestoneVM.nextMilestone == .firstPrism
             milestoneVM.mergeScene(milestoneScene, didReachMilestone: .firstPrism)
             milestoneVM.mergeScene(milestoneScene, didReachMilestone: .firstSupernova)
@@ -1587,6 +1591,7 @@ enum NativeAcceptance {
                     "passed": attemptPassed])
                 if attemptPassed { break }
             }
+            checks["hud_status_text_fits_all_widths"] = hudStatusTextFitsAllWidths()
             // Package M (r4 D2): stage BEST for BOTH branches —
             // it used to sit in the density else-branch, so the
             // near-danger selling shot inherited harness state
