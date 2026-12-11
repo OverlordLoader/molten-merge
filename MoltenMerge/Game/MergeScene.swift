@@ -2118,7 +2118,10 @@ extension MergeScene {
         let fixtureArea = MergeScene.reviewFixture.reduce(CGFloat(0)) {
             $0 + .pi * $1.tier.radius * $1.tier.radius
         }
-        checks["density_gate_old_fixture_below_gate"] = fixtureArea / gateRegion < 0.65
+        // Package K: the staged fixture is DENSER than the 0.50 gate
+        // (it is hand-packed, not generated) — which is exactly why
+        // it must never be used as the density proof.
+        checks["density_fixture_denser_than_gate"] = fixtureArea / gateRegion > 0.50
         let gateAim = scene.densityGateAimX()
         checks["density_gate_aim_inside_jar"] =
             gateAim >= scene.jarLeft + BlobTier.spark.radius
