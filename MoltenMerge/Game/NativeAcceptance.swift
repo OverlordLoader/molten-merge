@@ -1441,32 +1441,6 @@ enum NativeAcceptance {
                 }
             }
             if nearDanger {
-                    if m.top >= layoutNow.danger - 25 { break }
-                } else if m.fill >= 0.53
-                            && (m.tierCounts[BlobTier.prism.name] ?? 0) >= 1 {
-                    break
-                }
-                if accepted >= 110 && !nearDanger { break }
-                if [10, 30, 60].contains(accepted),
-                   snapshots["drop\(accepted)"] == nil {
-                    snapshots["drop\(accepted)"] = ["count": m.count,
-                        "fill": Double(m.fill), "top": Double(m.top)]
-                }
-                if liveScene.densityGateCombo >= 4 {
-                    try? await Task.sleep(for: .seconds(1.6))
-                }
-                if liveScene.dropBlob(atX: liveScene.densityGateAimX()) {
-                    accepted += 1
-                }
-                drops += 1
-                try? await Task.sleep(for: .milliseconds(450))
-            }
-            try? await Task.sleep(for: .seconds(3))
-            let preSettle = liveScene.densityGateMetrics()
-            try? await Task.sleep(for: .seconds(1.5))
-            let settled = liveScene.densityGateMetrics()
-            let layout = liveScene.playLayout
-            if nearDanger {
                 checks["near_danger_top_in_band"] =
                     settled.top >= layout.danger - 45
                     && settled.top <= layout.danger + 15
