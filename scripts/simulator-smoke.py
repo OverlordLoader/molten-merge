@@ -245,7 +245,7 @@ def main():
                 run("xcrun", "simctl", "install", mid, str(app))
                 mpid = parse_launch_pid(run("xcrun", "simctl", "launch", mid, bundle,
                     "--acceptance", "--acceptance-relaunch",
-                    "--show-density-gate-gold").strip())
+                    "--show-density-gate-gold", "--skip-merging-player").strip())
                 mcontainer = Path(run("xcrun", "simctl", "get_app_container",
                                       mid, bundle, "data").strip())
                 mreport_path = mcontainer / "Documents" / "acceptance-relaunch.json"

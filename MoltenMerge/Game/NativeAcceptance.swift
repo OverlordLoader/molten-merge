@@ -1340,7 +1340,8 @@ enum NativeAcceptance {
             var mergingSnapshots: [String: Any] = [:]
             // Merging-player evidence once (gold launch); repeating
             // it per theme/device only burns CI time.
-            if !nearDanger && gateTheme == .moltenGold {
+            if !nearDanger && gateTheme == .moltenGold
+                && !ProcessInfo.processInfo.arguments.contains("--skip-merging-player") {
                 var mAccepted = 0
                 var mDrops = 0
                 while mDrops < 90 && mAccepted < 60 {
