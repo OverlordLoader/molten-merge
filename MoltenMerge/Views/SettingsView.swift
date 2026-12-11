@@ -232,11 +232,14 @@ struct SettingsView: View {
     }
 
     private func themeSwatches(_ theme: BlobTheme) -> some View {
+        // Package L: swatches are the actual orb art (BlobPreviewView
+        // renders the same sprite the game uses), not flat palette
+        // circles — the circles drifted from the art (gold tier 5
+        // yellow swatch, purple orb; r3 review).
         HStack(spacing: -8) {
             ForEach(BlobTier.allCases) { tier in
-                Circle()
-                    .fill(theme.swiftUIColor(for: tier))
-                    .frame(width: 24, height: 24)
+                BlobPreviewView(tier: tier, theme: theme, size: 24,
+                                proportionalAnchor: .prism).equatable()
                     .overlay(Circle().stroke(.white.opacity(0.5), lineWidth: 1))
             }
         }

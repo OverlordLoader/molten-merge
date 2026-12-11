@@ -7,6 +7,7 @@ on:
       - "**/*.plist"
       - "**/*.xcassets/**"
       - "scripts/simulator-smoke.py"
+      - "scripts/measure-orb-colors.py"
       - ".github/workflows/ios-simulator.yml"
 permissions:
   contents: read
@@ -27,6 +28,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Install Pillow for rendered-pixel colour measurement
+        run: python3 -m pip install --user --break-system-packages pillow
       - name: Compile and launch the actual game without signing
         run: python3 scripts/simulator-smoke.py
       - name: Preserve simulator app, startup screenshot and build log

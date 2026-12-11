@@ -1,4 +1,5 @@
-"""Rendered-pixel tier colour proof (Package K, other-guys r2 P2).
+"""Rendered-pixel tier colour proof (Package K, other-guys r2 P2;
+Package L: run in CI with a failing floor).
 
 Samples actual orb pixels from a density-gate capture using the orb
 positions in its report JSON, then computes adjacent-tier CIEDE2000
@@ -103,8 +104,10 @@ def main():
                 if not (0 <= px < image.width and 0 <= py < image.height):
                     continue
                 r, g, b = image.getpixel((px, py))
-                # Exclude specular whites and dark outlines/glass.
-                if max(r, g, b) > 242 or max(r, g, b) < 45:
+                # Exclude specular whites (near-white: ALL channels
+                # bright — Package L; the old max-channel rule also
+                # rejected saturated reds/blues) and dark glass.
+                if min(r, g, b) > 242 or max(r, g, b) < 45:
                     continue
                 pixels.append((r, g, b))
         if len(pixels) >= 8:
@@ -123,13 +126,30 @@ def main():
         print(f"  {tier:7s} median RGB {tuple(round(c) for c in rgb)} "
               f"L*={labs[tier][0]:.1f}")
     print("  adjacent-tier separation (rendered pixels):")
+    # Package L failing floor: every tier must be sampled and every
+    # adjacent pair must clear dE2000 >= 5.0 (regression floor —
+    # current weakest pairs measure 5.9 Classic Spark->Ember and
+    # 6.0 Gold Flame->Ruby; those need re-art, proposed in Package
+    # L notes, and 25 remains the printed quality target, not the
+    # gate). Missing tiers/pairs FAIL instead of being skipped.
+    failures = []
+    for tier in TIERS:
+        if tier not in labs:
+            failures.append(f"{tier}: no sampled orbs")
     for a, b in zip(TIERS, TIERS[1:]):
         if a in labs and b in labs:
             de = delta_e_2000(labs[a], labs[b])
             dl = abs(labs[a][0] - labs[b][0])
             print(f"    {a}->{b}: dE2000={de:.1f}  greyscale |dL*|={dl:.1f}"
-                  f"  {'PASS>=25' if de >= 25 else 'below 25'}")
+                  f"  {'quality>=25' if de >= 25 else 'below quality 25'}")
+            if de < 5.0:
+                failures.append(f"{a}->{b} dE2000={de:.1f} < floor 5.0")
+    if failures:
+        print("  FAIL: " + "; ".join(failures))
+        return 1
+    print("  PASS: all tiers sampled, all adjacent pairs >= floor 5.0")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

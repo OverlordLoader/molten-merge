@@ -900,8 +900,14 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// removal happens on confirm, and cancel consumes nothing.
     @discardableResult
     func useTool(_ tool: JarTool) -> Bool {
+        // Package L: tool modes are mutually exclusive. During Bomb
+        // targeting the scene is paused, so Shuffle/Swap used to be
+        // spent with no effect; Bomb could also start during a
+        // Quench and hide its Cancel (r3 review). Any active mode
+        // rejects every tool, use unspent.
         guard earnedTools.contains(tool), toolUsesRemaining(tool) > 0,
               !isGameOver, !showSettings, !showForge, appActive,
+              !isBombTargeting, !quenchActive,
               let scene else { return false }
         switch tool {
         case .shuffle:
@@ -965,6 +971,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         quenchEarned && !quenchUsed && !isGameOver
             && !showSettings && !showForge && appActive
             && (scene?.isCrowded ?? false) && !quenchActive
+            && !isBombTargeting  // Package L: exclusive modes
     }
 
     /// Starts a Quench (EXCEED 4): freezes physics while the
@@ -986,9 +993,13 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     }
 
     /// Quench cancelled: orb restored by the scene, use NOT spent.
+    /// Package L: persist immediately — a mid-drag save followed
+    /// by cancel + reload used to restore the moved orb AND the
+    /// spent use, because cancel never saved (r3 review).
     func mergeSceneQuenchDidCancel(_ scene: MergeScene) {
         quenchActive = false
         quenchDragInProgress = false
+        saveRun()
     }
 
     /// Cancel button on the Quench hint (Package K).
@@ -1750,7 +1761,9 @@ private struct HUDView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("SCORE")
                         .font(.caption2.weight(.semibold))
-                        .foregroundColor(Palette.score.swiftUIColor)
+                        .foregroundColor(store.selectedTheme == .frostbite
+                            ? Color(red: 0.45, green: 0.75, blue: 1.0)
+                            : Palette.score.swiftUIColor)
                     Text("\(viewModel.score)")
                         .font(.system(.title3, design: .rounded, weight: .bold))
                         .lineLimit(1)
@@ -1763,7 +1776,9 @@ private struct HUDView: View {
                             .foregroundColor(.white.opacity(0.55))
                         Text("\(viewModel.best)")
                             .font(.caption2.weight(.bold))
-                            .foregroundColor(Palette.best.swiftUIColor)
+                            .foregroundColor(store.selectedTheme == .frostbite
+                                ? Color(red: 0.55, green: 0.80, blue: 1.0)
+                                : Palette.best.swiftUIColor)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                     }
@@ -1782,6 +1797,7 @@ private struct HUDView: View {
                 statusLine
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.top, 16)
                 Spacer()
                 HStack(spacing: 5) {
@@ -1830,7 +1846,9 @@ private struct HUDView: View {
             .background(Color(red: 0.07, green: 0.06, blue: 0.08).opacity(0.94))
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12)
-                .stroke(Color(red: 0.66, green: 0.45, blue: 0.23).opacity(0.55), lineWidth: 1))
+                .stroke((store.selectedTheme == .frostbite
+                    ? Color(red: 0.35, green: 0.60, blue: 0.95)
+                    : Color(red: 0.66, green: 0.45, blue: 0.23)).opacity(0.55), lineWidth: 1))
             // Row 2: the single notification slot (Package H, review
             // A2-2 — moved here from the footer, where the conditional
             // rows grew upward into the jar). One occupant at a time,
@@ -1987,6 +2005,14 @@ private struct HUDView: View {
         .clipShape(Capsule())
     }
 
+    /// Package L: HUD accents follow the theme — frostbite reads
+    /// cold in the chrome too, not amber on a blue board.
+    private var statusColor: Color {
+        store.selectedTheme == .frostbite
+            ? Color(red: 0.55, green: 0.80, blue: 1.0)
+            : Palette.best.swiftUIColor
+    }
+
     @ViewBuilder
     private var statusLine: some View {
         if viewModel.forgeFiredThisRun {
@@ -1995,7 +2021,7 @@ private struct HUDView: View {
                 Text("FIRED ×2")
             }
             .font(.caption.weight(.black))
-            .foregroundColor(Palette.best.swiftUIColor)
+            .foregroundColor(statusColor)
         } else if viewModel.mode == .rescue {
             // Count-gate fix: the old "RESCUE · CLEAR THE JAR" truncated
             // to "RESCUE · CLEAR THE…" in the HUD row (the status line
@@ -2003,13 +2029,13 @@ private struct HUDView: View {
             // Shorter copy + scale-to-fit, so the full line always shows.
             Text("RESCUE · CLEAR JAR")
                 .font(.caption2.weight(.black))
-                .foregroundColor(Palette.best.swiftUIColor)
+                .foregroundColor(statusColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         } else if viewModel.isDailyRun {
             Text("DAILY CHALLENGE")
                 .font(.caption2.weight(.black))
-                .foregroundColor(Palette.best.swiftUIColor)
+                .foregroundColor(statusColor)
         } else if let next = viewModel.nextMilestone {
             Text("TARGET \(next.title.uppercased())")
                 .font(.caption2.weight(.semibold))

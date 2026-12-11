@@ -895,6 +895,18 @@ enum NativeAcceptance {
                 && modeToolVM.toolUsesRemaining(.bomb) == 1
                 && modeToolVM.useTool(.bomb) == true // re-entering still works
             modeToolVM.cancelBomb()
+            // Package L: tool modes are exclusive — during Bomb
+            // targeting Swap/Shuffle/Bomb are rejected with uses
+            // unspent (they used to spend into a paused scene).
+            _ = modeToolVM.useTool(.bomb)
+            let exclusiveDuringBomb = modeToolVM.isBombTargeting
+                && modeToolVM.useTool(.swap) == false
+                && modeToolVM.useTool(.shuffle) == false
+                && modeToolVM.useTool(.bomb) == false
+                && modeToolVM.usedTools.isEmpty
+            modeToolVM.cancelBomb()
+            checks["tool_modes_exclusive_during_bomb"] = exclusiveDuringBomb
+                && !modeToolVM.isBombTargeting && modeToolVM.usedTools.isEmpty
             checks["modes_tools_earned_only_by_play"] = toolUnearnedFails
                 && modeToolVM.earnedTools == Set([.swap, .shuffle, .bomb])
                 && bombEnterOk && bombCancelCostsNothing
@@ -946,7 +958,19 @@ enum NativeAcceptance {
             let quenchCostsNoToolBudget = JarTool.allCases.allSatisfy {
                 quenchVM.toolUsesRemaining($0) == JarTool.maxUsesPerToolPerRun
             }
-            // No timer: end by drag end — delegate marks used, physics resumes.
+            // Package L: cancel restores, keeps the use, and
+            // persists immediately — a reload right after cancel
+            // must not resurrect a spent use (mid-drag save ->
+            // cancel -> reload loophole, r3 review).
+            quenchVM.cancelQuench()
+            let quenchCancelReloaded = GameViewModel(defaults: quenchDefaults)
+            _ = quenchCancelReloaded.scene(for: CGSize(width: 393, height: 759))
+            checks["quench_cancel_persists_unspent"] = !quenchVM.quenchActive
+                && !quenchVM.quenchUsed
+                && quenchScene.physicsWorld.speed == 1
+                && !quenchCancelReloaded.quenchUsed
+            // Re-enter and end by drag end — delegate marks used.
+            _ = quenchVM.useQuench()
             quenchScene.endQuenchDrag()
             let quenchOncePerRun = !quenchVM.quenchActive && quenchVM.quenchUsed
                 && quenchScene.physicsWorld.speed == 1
@@ -1301,8 +1325,19 @@ enum NativeAcceptance {
             // 1,134 / 2,124 / 4,072 / 7,238 / 13,685), giving
             // 22-34 orbs; the band is 18...34 to allow Prism-heavy
             // (fewer, bigger) and Spark-heavy (more, smaller)
-            // boards. The loop does NOT stop on count — count is
-            // asserted after the fact, never fitted.
+            // boards. Package L: the band SCALES with region area
+            // per device (band = 18...34 x region/151,420, derived
+            // in code below) — SE's region is 27% smaller and the
+            // unscaled band failed there while CI stayed green
+            // (r3 review). Selection honesty: the generator retries
+            // up to 5 fixed seeds and selects the first board
+            // meeting the composition criteria — that IS selection
+            // for the screenshot, stated plainly. Every attempt
+            // (seed, count, fill, accepted, pass) is reported,
+            // including failures; the gate proves a board in band
+            // is reachable within the fixed seed set, not that
+            // ordinary play lands there. Pacing evidence is the
+            // ungated merging-player run.
             //
             // Distribution: production mix 22/28/26/24 via
             // BlobTier.dropWeights, seeded for reproducibility.
@@ -1345,7 +1380,7 @@ enum NativeAcceptance {
                 var mAccepted = 0
                 var mDrops = 0
                 while mDrops < 90 && mAccepted < 60 {
-                    if [10, 30, 60].contains(mAccepted),
+                    if [10, 30].contains(mAccepted),
                        mergingSnapshots["drop\(mAccepted)"] == nil {
                         let s = liveScene.densityGateMetrics()
                         mergingSnapshots["drop\(mAccepted)"] = [
@@ -1360,6 +1395,14 @@ enum NativeAcceptance {
                     }
                     mDrops += 1
                     try? await Task.sleep(for: .milliseconds(320))
+                }
+                // Package L: drop60 snapshot taken here — inside the
+                // loop it was unreachable (loop exits at 60).
+                if mergingSnapshots["drop60"] == nil {
+                    let s = liveScene.densityGateMetrics()
+                    mergingSnapshots["drop60"] = [
+                        "count": s.count, "fill": Double(s.fill),
+                        "top": Double(s.top)]
                 }
                 try? await Task.sleep(for: .seconds(1.5))
                 let mFinal = liveScene.densityGateMetrics()
@@ -1388,11 +1431,14 @@ enum NativeAcceptance {
             var accepted = 0
             var snapshots: [String: Any] = [:]
             var attempts = 0
+            var attemptReports: [[String: Any]] = []
+            var seedUsed = 20261210
             var settled = liveScene.densityGateMetrics()
             var preSettle = settled
             var layout = liveScene.playLayout
             for attempt in 0..<5 {
                 attempts = attempt + 1
+                seedUsed = 20261210 + attempt
                 if attempt > 0 {
                     live.startClassicRun()
                     liveScene.setDailySeed(UInt64(20261210 + attempt))
@@ -1433,17 +1479,31 @@ enum NativeAcceptance {
                 try? await Task.sleep(for: .seconds(1.5))
                 settled = liveScene.densityGateMetrics()
                 layout = liveScene.playLayout
-                if nearDanger {
-                    if settled.top >= layout.danger - 80
+                // Per-device count band: 18...34 derived at region
+                // 151,420pt2 (402pt phone), scaled by this device's
+                // region area. SE (110,500) -> 13...25; Max scales up.
+                let regionArea = Double(layout.right - layout.left)
+                    * Double(layout.danger - layout.floor)
+                let bandScale = regionArea / 151_420
+                let bandLow = max(8, Int((18 * bandScale).rounded(.down)))
+                let bandHigh = Int((34 * bandScale).rounded(.up))
+                let attemptPassed = nearDanger
+                    ? (settled.top >= layout.danger - 80
                         && settled.top <= layout.danger + 15
-                        && !live.isGameOver { break }
-                } else if (18...34).contains(settled.count)
-                            && settled.fill >= 0.50
-                            && settled.top <= layout.danger - 40
-                            && (settled.tierCounts[BlobTier.prism.name] ?? 0) >= 1
-                            && !live.isGameOver {
-                    break
-                }
+                        && !live.isGameOver)
+                    : ((bandLow...bandHigh).contains(settled.count)
+                        && settled.fill >= 0.50
+                        && settled.top <= layout.danger - 40
+                        && accepted < 110
+                        && (settled.tierCounts[BlobTier.prism.name] ?? 0) >= 1
+                        && !live.isGameOver)
+                attemptReports.append([
+                    "attempt": attempts, "seed": seedUsed,
+                    "count": settled.count, "fill": Double(settled.fill),
+                    "top": Double(settled.top), "acceptedDrops": accepted,
+                    "countBand": [bandLow, bandHigh],
+                    "passed": attemptPassed])
+                if attemptPassed { break }
             }
             if nearDanger {
                 checks["near_danger_top_in_band"] =
@@ -1451,15 +1511,24 @@ enum NativeAcceptance {
                     && settled.top <= layout.danger + 15
                 checks["near_danger_not_game_over"] = !live.isGameOver
             } else {
-                checks["density_gate_count_18_34"] = (18...34).contains(settled.count)
+                let regionArea = Double(layout.right - layout.left)
+                    * Double(layout.danger - layout.floor)
+                let bandScale = regionArea / 151_420
+                let bandLow = max(8, Int((18 * bandScale).rounded(.down)))
+                let bandHigh = Int((34 * bandScale).rounded(.up))
+                checks["density_gate_count_in_derived_band"] =
+                    (bandLow...bandHigh).contains(settled.count)
                 checks["density_gate_fill_at_least_050"] = settled.fill >= 0.50
                 checks["density_gate_headroom_at_least_40"] =
                     settled.top <= layout.danger - 40
-                // Bound, not a target: mean production drop area ~1,982pt²;
-                // fill 0.53 of the ~151k region needs ~80k retained, so
-                // even at 40% merge drain ~68 drops suffice. 110 is a
-                // failure bound with headroom, not a fitted ceiling.
-                checks["density_gate_drops_at_most_110"] = accepted <= 110
+                // Package L: strictly < 110 — hitting the drop cap
+                // is a failure, so this check can actually fail
+                // (was <= 110 against a loop that breaks at 110:
+                // tautological, r3 review).
+                checks["density_gate_drops_under_110"] = accepted < 110
+                checks["density_gate_all_attempts_reported"] =
+                    attemptReports.count == attempts
+                    && attemptReports.allSatisfy { ($0["seed"] as? Int) != nil }
                 checks["density_gate_settled_stable"] =
                     settled.maxSpeed < 12 && settled.count == preSettle.count
                 checks["density_gate_not_game_over"] = !live.isGameOver
@@ -1478,7 +1547,10 @@ enum NativeAcceptance {
                                  "snapshots": snapshots,
                                  "mergingPlayer": mergingSnapshots,
                                  "botStrategy": "valley-packer; matchBias +220 below 20 orbs, -220 (avoid matches) at/above; mergingPlayer always +220",
-                                 "dropMix": "22/28/26/24 production (BlobTier.dropWeights), seed 20261210",
+                                 "dropMix": "22/28/26/24 production (BlobTier.dropWeights), seed \(seedUsed)",
+                                 "seedUsed": seedUsed,
+                                 "attemptReports": attemptReports,
+                                 "gatePassed": attemptReports.last?["passed"] as? Bool ?? false,
                                  "score": live.score, "best": live.best,
                                  "danger": Double(layout.danger),
                                  "safeBottom": Double(liveScene.safeBottom),
@@ -1486,6 +1558,7 @@ enum NativeAcceptance {
                                  "orbs": liveScene.densityGateOrbs(),
                                  "jarFootY": Double(liveScene.jarFootY),
                                  "footMarginScreen": Double(liveScene.safeBottom + liveScene.jarFootY),
+                                 "footAboveFooter": Double(liveScene.jarFootY - 78),
                                  "toolsClearance": Double(layout.floor - 78),
                                  "layout": ["left": Double(layout.left),
                                             "right": Double(layout.right),

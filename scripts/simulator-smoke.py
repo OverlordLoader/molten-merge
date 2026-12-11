@@ -185,9 +185,11 @@ def main():
             # and were never asserted in this loop.
             if screen.startswith("density-gate"):
                 gate = {k: screen_result.get("checks", {}).get(k) for k in
-                        ("density_gate_count_18_34", "density_gate_fill_at_least_050",
+                        ("density_gate_count_in_derived_band",
+                         "density_gate_fill_at_least_050",
                          "density_gate_headroom_at_least_40",
-                         "density_gate_drops_at_most_110",
+                         "density_gate_drops_under_110",
+                         "density_gate_all_attempts_reported",
                          "density_gate_settled_stable",
                          "density_gate_not_game_over",
                          "density_gate_prism_present")}
@@ -197,9 +199,13 @@ def main():
                 # floor clearance above the tools row, from the
                 # report's own layout numbers.
                 report = screen_result.get("density_gate") or {}
-                if report.get("footMarginScreen", 0) < 12:
-                    raise RuntimeError(f"Jar foot margin too small for --show-{screen}: {report}")
-                if report.get("toolsClearance", 0) < 8:
+                # Package L: jar foot must end above the 78pt footer
+                # (TIERS/tools no longer overlap the vessel), and the
+                # floor clearance is the claimed 14pt, not a weaker
+                # bound the arithmetic cannot cross.
+                if report.get("footAboveFooter", -1) < 0:
+                    raise RuntimeError(f"Jar foot under footer for --show-{screen}: {report}")
+                if report.get("toolsClearance", 0) < 14:
                     raise RuntimeError(f"Tools row covers floor for --show-{screen}: {report}")
             if screen == "near-danger":
                 nd = {k: screen_result.get("checks", {}).get(k) for k in
@@ -217,6 +223,20 @@ def main():
             print(f"[smoke] after --show-{screen}: app alive={alive}", flush=True)
             if not alive:
                 raise RuntimeError(f"Application died before --show-{screen} screenshot")
+        # Package L: rendered-pixel colour separation in CI with a
+        # failing floor (measure-orb-colors.py exits nonzero on a
+        # missing tier or adjacent pair below dE2000 5.0).
+        for theme in ("gold", "frost", "classic"):
+            out = subprocess.run(
+                ["python3", "scripts/measure-orb-colors.py",
+                 str(OUTPUT / f"density-gate-{theme}.png"),
+                 str(OUTPUT / f"density-gate-{theme}-report.json")],
+                capture_output=True, text=True, timeout=300)
+            print(out.stdout, flush=True)
+            if out.returncode != 0:
+                raise RuntimeError(
+                    f"Orb colour separation failed for {theme}: {out.stdout} {out.stderr}")
+            proof[f"orb_colors_{theme}"] = out.stdout.strip().splitlines()[-1]
         # Package K device matrix: SE-class and Pro Max captures of
         # the density board with printed layout. Device types are
         # discovered, not assumed; a missing type is recorded in the
@@ -235,6 +255,12 @@ def main():
         maxes = [t for t in types if "Pro Max" in t["name"]]
         if maxes:
             matrix_targets.append(("max", maxes[-1]))
+        # Package L: a missing matrix device is a failure, not a
+        # silent omission (r3 review).
+        if len(matrix_targets) != 2:
+            raise RuntimeError(
+                f"Device matrix incomplete: {[t[0] for t in matrix_targets]} "
+                f"(devicetypes_error={proof['device_matrix'].get('devicetypes_error')})")
         for label, dtype in matrix_targets:
             mid = None
             try:
@@ -270,10 +296,24 @@ def main():
                       f"footMargin={report.get('footMarginScreen')} "
                       f"toolsClearance={report.get('toolsClearance')} "
                       f"count={report.get('count')} fill={report.get('fill')}", flush=True)
-                if report.get("footMarginScreen", 0) < 12:
-                    raise RuntimeError(f"Jar foot margin too small on {label}: {report}")
-                if report.get("toolsClearance", 0) < 8:
+                if report.get("footAboveFooter", -1) < 0:
+                    raise RuntimeError(f"Jar foot under footer on {label}: {report}")
+                if report.get("toolsClearance", 0) < 14:
                     raise RuntimeError(f"Tools row covers floor on {label}: {report}")
+                # Package L: the matrix enforces the density gate
+                # (per-device derived band) — SE once passed CI at
+                # 14 orbs against an 18-34 band nobody asserted.
+                mgate = {k: mresult.get("checks", {}).get(k) for k in
+                         ("density_gate_count_in_derived_band",
+                          "density_gate_fill_at_least_050",
+                          "density_gate_headroom_at_least_40",
+                          "density_gate_drops_under_110",
+                          "density_gate_all_attempts_reported",
+                          "density_gate_settled_stable",
+                          "density_gate_not_game_over",
+                          "density_gate_prism_present")}
+                if not all(mgate.values()):
+                    raise RuntimeError(f"Density gate failed on {label}: {mgate} {report}")
                 time.sleep(4)
                 run("xcrun", "simctl", "io", mid, "screenshot",
                     str(OUTPUT / f"{label}-density.png"))
@@ -289,8 +329,6 @@ def main():
                                    check=False, capture_output=True)
                     subprocess.run(["xcrun", "simctl", "delete", mid],
                                    check=False, capture_output=True)
-        if not matrix_targets:
-            proof["device_matrix"]["skipped"] = "no SE/Pro Max device types on runner"
         proof.update(status="native_regressions_passed", bundle_id=bundle,
                      simulator=device["name"], process_alive_after_relaunch=True)
         (OUTPUT / "INSTALL.txt").write_text(

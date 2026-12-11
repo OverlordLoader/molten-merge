@@ -113,11 +113,20 @@ enum GlassRenderer {
         return texture
     }
 
+    /// Frost hue rotation (Package L): 150°, not 180°. A half-turn
+    /// maps the jar's yellow-green rim reflections (hue ~60-90°)
+    /// to violet-blue but leaves orange-gold (30°) at cyan while
+    /// chartreuse fringes survived as green-yellow bands on the
+    /// neck/foot (r3 review). 150° puts orange at 180° (cyan),
+    /// gold at 210° (blue) and yellow-green at 210-240° (blue-
+    /// violet) — no green band remains.
+    static let frostHueAngle: CGFloat = 2.618  // 150 degrees
+
     /// Jar glass texture for a theme: frostbite gets the hue-rotated
     /// cold jar; every other theme the original warm glass.
     static func jarTexture(theme: BlobTheme) -> SKTexture? {
         if theme == .frostbite,
-           let cold = hueRotatedTexture(named: "jar-glass", angle: .pi) {
+           let cold = hueRotatedTexture(named: "jar-glass", angle: Self.frostHueAngle) {
             return cold
         }
         return artTexture(named: "jar-glass")
@@ -193,7 +202,7 @@ enum GlassRenderer {
         // walls, and base match the rear glass.
         let source: UIImage?
         if theme == .frostbite,
-           let cold = hueRotatedTexture(named: "jar-glass", angle: .pi) {
+           let cold = hueRotatedTexture(named: "jar-glass", angle: Self.frostHueAngle) {
             source = UIImage(cgImage: cold.cgImage())
         } else {
             source = UIImage(named: "jar-glass")
@@ -234,17 +243,23 @@ enum GlassRenderer {
         let topBandTop = mouthY + 0.013 * 1280 * scale
         let botBandTop = floorY + 0.005 * 1280 * scale
         // Package K: cap the base band so the jar foot keeps a real
-        // screen margin. At native aspect the foot landed 4.5pt from
-        // the screen edge on 16 Pro and off-screen on SE-class
-        // heights; the base compresses mildly (85-91%) instead.
-        let botH = min(0.19 * 1280 * scale, max(40, botBandTop - minBaseY))
+        // screen margin. Package L: minBaseY is now the footer
+        // shelf (80pt), so the base band is short; it CROPS the
+        // top slice of the base texture instead of squashing the
+        // whole foot curve into a few points — the wall columns
+        // end cleanly on the footer, TIERS/tools no longer sit
+        // on the vessel.
+        let nativeBotH = 0.19 * 1280 * scale
+        let botH = min(nativeBotH, max(8, botBandTop - minBaseY))
+        let botFrac = botH / nativeBotH
         // Texture rects are y-up: top band image y 0...0.20 is
         // texture y 0.80...1.0, and so on.
         let bands: [(CGRect, CGFloat, CGFloat)] = [
             (CGRect(x: 0, y: 0.80, width: 1, height: 0.20), topH, topBandTop - topH / 2),
             (CGRect(x: 0, y: 0.19, width: 1, height: 0.61),
              (topBandTop - topH) - botBandTop, (topBandTop - topH + botBandTop) / 2),
-            (CGRect(x: 0, y: 0, width: 1, height: 0.19), botH, botBandTop - botH / 2),
+            (CGRect(x: 0, y: 0.19 - 0.19 * botFrac, width: 1, height: 0.19 * botFrac),
+             botH, botBandTop - botH / 2),
         ]
         for (texRect, height, centerY) in bands {
             let sprite = SKSpriteNode(texture: SKTexture(rect: texRect, in: texture))
@@ -393,7 +408,7 @@ enum GlassRenderer {
         // jar) is theme-driven. Frostbite hue-rotates the forge cold;
         // an equipped background cosmetic no longer overrides it.
         let forgeTexture = theme == .frostbite
-            ? (hueRotatedTexture(named: "background-forge", angle: .pi)
+            ? (hueRotatedTexture(named: "background-forge", angle: Self.frostHueAngle)
                ?? artTexture(named: "background-forge"))
             : artTexture(named: "background-forge")
         if let forge = forgeTexture {

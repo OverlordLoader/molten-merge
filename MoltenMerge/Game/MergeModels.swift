@@ -141,114 +141,34 @@ enum BlobTheme: String, CaseIterable, Identifiable {
         case .classic: return "Classic"
         case .sakura: return "Sakura"
         case .nebula: return "Nebula"
-        case .moltenGold: return "Molten Gold"
-        case .emberflare: return "Emberflare"
-        case .frostbite: return "Frostbite"
-        }
-    }
-
-    var tagline: String {
-        switch self {
-        case .classic: return "The original molten glow"
-        case .sakura: return "Cherry-blossom glass with drifting petals"
-        case .nebula: return "Cosmic glass with a starfield core"
-        case .moltenGold: return "Every orb poured in gold glass"
-        case .emberflare: return "Ember Week's limited flare glass"
-        case .frostbite: return "Frost Week's limited ice glass"
-        }
-    }
-
-    /// App Store Connect product ID, or nil for the always-available Classic.
-    /// MUST match the products created in App Store Connect exactly.
-    var productID: String? {
-        switch self {
-        case .classic, .moltenGold, .emberflare, .frostbite: return nil
-        case .sakura: return StoreManager.sakuraThemeID
-        case .nebula: return StoreManager.nebulaThemeID
-        }
-    }
-
-    /// Shown while the App Store product hasn't loaded yet.
-    var fallbackPrice: String { "$1.99" }
-
-    // Base colors as 0...1 RGB triples, indexed by tier raw value.
-    private var rgbTable: [(CGFloat, CGFloat, CGFloat)] {
-        switch self {
-        case .classic:
-            // Package K: sampled from the new Classic art set
-            // (mock ladder baked in; bright-pixel medians measured
-            // hues 22/6/228/352/281/279, brightened here for burst
-            // use). Tier 3 is true cobalt blue — bursts match the
-            // orb that spawned them.
-            return [
-                (1.00, 0.37, 0.02), // Spark — amber orange
-                (1.00, 0.11, 0.02), // Ember — orange-red
-                (0.05, 0.20, 1.00), // Flame — cobalt blue
-                (0.95, 0.02, 0.14), // Ruby — ruby red
-                (0.60, 0.13, 0.85), // Violet — violet
-                (0.78, 0.66, 0.88), // Prism — pale lavender
-            ]
-        case .sakura:
-            return [
-                (1.00, 0.55, 0.62),
-                (1.00, 0.65, 0.72),
-                (0.98, 0.48, 0.66),
-                (1.00, 0.75, 0.82),
-                (0.96, 0.38, 0.58),
-                (0.98, 0.80, 0.88),
-            ]
-        case .nebula:
-            return [
-                (0.35, 0.45, 1.00),
-                (0.45, 0.32, 0.98),
-                (0.58, 0.28, 0.95),
-                (0.30, 0.62, 1.00),
-                (0.72, 0.38, 1.00),
-                (0.72, 0.80, 1.00),
-            ]
         case .moltenGold:
-            // Package H2, review D4: the old table was six
-            // near-identical golds (and Package H's light/dark
-            // alternation still kept one hue), so tiers read only
-            // by size. Now a real metal ladder, dark to light with
-            // hue steps inside the warm family: dark bronze ->
-            // copper -> amber -> rose gold -> bright gold -> pale
-            // champagne. Adjacent tiers differ by >= 8° hue or
-            // >= 0.10 lightness; lightness spans 0.32 -> 0.91.
-            // Pinned by theme_moltenGold_tiers_distinct.
+            // Package L: sampled from the shipped gold art set
+            // (bright-pixel medians, hues 21/31/11/354/293/18).
+            // The old metal-ladder table disagreed with the art —
+            // tier 5 swatch read bright gold while the orb is
+            // purple — so bursts/swatches lied (r3 review). Table
+            // now matches art; swatches render the art itself.
             return [
-                (0.45, 0.22, 0.05), // Spark — dark bronze
-                (0.85, 0.38, 0.06), // Ember — copper
-                (1.00, 0.68, 0.05), // Flame — amber
-                (0.95, 0.42, 0.38), // Ruby — rose gold
-                (1.00, 0.85, 0.30), // Violet — bright gold
-                (1.00, 0.97, 0.85), // Prism — pale champagne
+                (0.76, 0.30, 0.05), // Spark — burnt orange
+                (0.83, 0.43, 0.01), // Ember — copper orange
+                (0.80, 0.15, 0.01), // Flame — red orange
+                (0.75, 0.02, 0.09), // Ruby — ruby red
+                (0.63, 0.17, 0.69), // Violet — purple (as painted)
+                (0.89, 0.66, 0.56), // Prism — pale champagne
             ]
-        case .emberflare:
-            return [
-                (1.00, 0.30, 0.10),
-                (1.00, 0.45, 0.15),
-                (0.95, 0.25, 0.30),
-                (1.00, 0.55, 0.20),
-                (0.90, 0.20, 0.40),
-                (1.00, 0.78, 0.55),
-            ]
+        case .emberflare: return "Emberflare"
         case .frostbite:
-            // Package H2, review D4: same treatment as Molten Gold —
-            // the old table was six near-identical blues. Now a real
-            // ice ladder, dark to light with hue steps inside the
-            // cold family: deep ocean -> ice blue -> cyan -> glacial
-            // violet -> pale ice -> near-white frost. Adjacent tiers
-            // differ by >= 8° hue or >= 0.10 lightness; lightness
-            // spans 0.35 -> 0.965. Pinned by
-            // theme_frostbite_tiers_distinct.
+            // Package L: sampled from the shipped frost art set
+            // (bright-pixel medians, hues 214/215/185/236/269/219).
+            // Old ice-ladder table disagreed with the art (tier 5
+            // pale ice vs painted purple) — bursts/swatches lied.
             return [
-                (0.04, 0.18, 0.55), // Spark — deep ocean
-                (0.08, 0.42, 0.98), // Ember — ice blue
-                (0.02, 0.78, 0.90), // Flame — cyan
-                (0.48, 0.45, 1.00), // Ruby — glacial violet
-                (0.45, 0.85, 1.00), // Violet — pale ice
-                (0.95, 0.99, 1.00), // Prism — near-white frost
+                (0.29, 0.48, 0.73), // Spark — steel blue
+                (0.00, 0.31, 0.76), // Ember — deep ice blue
+                (0.00, 0.73, 0.79), // Flame — cyan
+                (0.41, 0.44, 0.93), // Ruby — glacial violet-blue
+                (0.56, 0.36, 0.78), // Violet — purple (as painted)
+                (0.67, 0.74, 0.87), // Prism — pale frost
             ]
         }
     }

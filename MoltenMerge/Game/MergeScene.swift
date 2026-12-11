@@ -126,6 +126,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private var dangerLabelNode: SKLabelNode?
     private var guideLine: SKSpriteNode?
     private var aimX: CGFloat = 0
+    /// Claw prong half-width in points (prong path max |x| 38 +
+    /// stroke 5/2, rounded up). Aim/drop clamp by this so the
+    /// prongs never cross the jar walls at edge aim.
+    static let clawHalfWidth: CGFloat = 41
     /// Safe-area insets (points) from the SwiftUI host. The scene is
     /// full-screen (the SpriteView ignores safe areas), so the layout
     /// must reserve them explicitly — the review's §4A formula is
@@ -265,10 +269,19 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let region = (jarRight - jarLeft) * (dangerY - floorY)
         var tiers: [String: Int] = [:]
         for b in blobs { tiers[b.tier.name, default: 0] += 1 }
+        // Package L: `top` is the SETTLED pile top — orbs still
+        // falling (speed > 80pt/s) are excluded, so a snapshot
+        // taken 320ms after a drop no longer reports the falling
+        // orb near the mouth as the pile top (r3 review: 11 orbs
+        // at fill 0.275 reporting top 549 vs danger 569).
+        let settledTop = blobs.filter {
+            let v = $0.physicsBody?.velocity ?? .zero
+            return hypot(v.dx, v.dy) <= 80
+        }.map { $0.position.y + $0.tier.radius }.max() ?? floorY
         return DensityGateMetrics(
             count: blobs.count,
             fill: region > 0 ? area / region : 0,
-            top: blobs.map { $0.position.y + $0.tier.radius }.max() ?? floorY,
+            top: settledTop,
             maxSpeed: blobs.map {
                 let v = $0.physicsBody?.velocity ?? .zero
                 return hypot(v.dx, v.dy)
@@ -291,10 +304,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     /// Bot aim for the density evidence (Package K, stated plainly):
     /// a perfect valley-packer scanning every 8pt. With no override
-    /// it is merge-INDIFFERENT below 24 orbs (matchBias 0) and
-    /// merge-seeking at/above 24 (matchBias 220) — a composition
+    /// it is merge-SEEKING below 20 orbs (matchBias +220) and
+    /// match-AVOIDING at/above 20 (matchBias -220) — a composition
     /// generator for the crowded screenshot, NOT a player model.
-    /// Pass matchBiasOverride 220 for the merging-player run-shape
+    /// (Package L: this comment previously described the opposite
+    /// policy; the code below is the truth.) Pass
+    /// matchBiasOverride 220 for the merging-player run-shape
     /// evidence, which always seeks matches the way a player does.
     func densityGateAimX(matchBiasOverride: CGFloat? = nil) -> CGFloat {
         let blobs = world.children.compactMap { $0 as? BlobNode }
@@ -402,10 +417,13 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
     }
 
-    /// Lowest scene Y the jar foot may reach: 16pt above the screen
-    /// edge (scene sits inside the safe area, so screen margin =
-    /// safeBottom + sceneY).
-    var jarMinBaseY: CGFloat { 16 - safeBottom }
+    /// Lowest scene Y the jar foot may reach (Package L): 80pt
+    /// from the scene bottom — 2pt above the 78pt SwiftUI footer
+    /// (tools + TIERS strip), so the vessel ends on the footer
+    /// shelf instead of running underneath the chrome (r3 review:
+    /// TIERS strip overlapped the jar foot in every capture). The
+    /// base band crops (does not squash) to fit; see bandedJar.
+    var jarMinBaseY: CGFloat { 80 }
 
     /// Actual jar foot Y in scene points (base band bottom), for
     /// the density report's screen-margin assertion.
@@ -413,7 +431,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let jarW = jarRight - jarLeft
         let scale = (jarW / 0.63) / 1024
         let botBandTop = floorY + 0.005 * 1280 * scale
-        let botH = min(0.19 * 1280 * scale, max(40, botBandTop - jarMinBaseY))
+        let botH = min(0.19 * 1280 * scale, max(8, botBandTop - jarMinBaseY))
         return botBandTop - botH
     }
     private var backgroundStyle: ForgeBackgroundStyle = .classic
@@ -819,7 +837,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// follows the aim too (it sits left of the claw).
     func setAimX(_ x: CGFloat) {
         guard prepared, !gameOver else { return }
-        let r = currentTier.radius
+        // Package L: clamp by the claw's prong half-width (~41pt:
+        // prong path reaches x=38 + lineWidth/2), not the orb
+        // radius — at edge aim the prongs used to overlap the jar
+        // rim/neck (r3 review). The drop clamp matches, so the
+        // orb always spawns under the claw centre.
+        let r = max(currentTier.radius, Self.clawHalfWidth)
         aimX = min(max(x, jarLeft + r), jarRight - r)
         guideLine?.position.x = aimX
         dropperNode?.position.x = aimX
@@ -881,7 +904,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             updateChainBadge()
         }
 
-        let r = currentTier.radius
+        let r = max(currentTier.radius, Self.clawHalfWidth)
         let cx = min(max(x, jarLeft + r), jarRight - r)
         aimX = cx
         guideLine?.position.x = aimX
@@ -907,7 +930,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // right clockwise (+0.3) — the tips swing out from the orb.
         rebuildDropperOrb()
         if !reduceMotion {
-            let prongs = [dropperNode?.childNode(withName: "prongL"), dropperNode?.childNode(withName: "prongR")]
+            // Package L: prongs are grandchildren (dropper ->
+            // contents root -> prongL/R); the direct-child lookup
+            // never found them and the release animation did
+            // nothing (r3 review). "//name" searches descendants.
+            let prongs = [dropperNode?.childNode(withName: "//prongL"), dropperNode?.childNode(withName: "//prongR")]
             prongs[0]?.run(.sequence([
                 .rotate(toAngle: -0.3, duration: 0.12),
                 .rotate(toAngle: 0, duration: 0.18),
@@ -2219,23 +2246,23 @@ extension MergeScene {
         // just colour.
         checks["orb_materials_are_distinct_per_tier"] =
             Set(BlobTier.allCases.map(\.material)).count == BlobTier.allCases.count
-        // Package H2, review D4: moltenGold and frostbite must have
-        // genuinely distinct values per tier — the old tables were
-        // six near-identical golds / blues, so tiers read only by
-        // size (and Package H's light/dark alternation still kept
-        // one hue). Adjacent tiers must differ by >= 8° hue or
-        // >= 0.10 lightness, and the theme's lightness must span
-        // >= 0.45 end to end. Size ratios are untouched — the
-        // color-blind ladder is still the radii.
-        for theme in [BlobTheme.moltenGold, .frostbite] {
-            let hues = BlobTier.allCases.map { theme.hueDegrees(for: $0) }
-            let lights = BlobTier.allCases.map { theme.lightness(for: $0) }
-            let adjacentDistinct = zip(hues, hues.dropFirst()).enumerated().allSatisfy { i, pair in
-                let hueDiff = abs(pair.0 - pair.1)
-                return min(hueDiff, 360 - hueDiff) >= 8 || abs(lights[i] - lights[i + 1]) >= 0.10
-            }
-            let span = (lights.max() ?? 0) - (lights.min() ?? 0)
-            checks["theme_\(theme.rawValue)_tiers_distinct"] = adjacentDistinct && span >= 0.45
+        // Package L: gold/frost burst tables must match the shipped
+        // art (sampled bright-pixel median hues), like Classic
+        // above. The old H2 distinctness/span check pinned the
+        // procedural ladder tables that disagreed with the art
+        // (gold tier-5 yellow table vs purple orb) — pinning a
+        // fiction. Rendered-pixel separation is measured by
+        // scripts/measure-orb-colors.py in CI, not table values.
+        let artThemeHues: [BlobTheme: [BlobTier: CGFloat]] = [
+            .moltenGold: [.spark: 21, .ember: 31, .flame: 11, .ruby: 354, .star: 293, .prism: 18],
+            .frostbite: [.spark: 214, .ember: 215, .flame: 185, .ruby: 236, .star: 269, .prism: 219],
+        ]
+        for (theme, hues) in artThemeHues {
+            checks["theme_\(theme.rawValue)_burst_colors_match_art"] =
+                BlobTier.allCases.allSatisfy { tier in
+                    let diff = abs(theme.hueDegrees(for: tier) - (hues[tier] ?? 0))
+                    return min(diff, 360 - diff) <= 25
+                }
         }
         // Look fix: shake is view-layer only. The scene never shakes
         // anything — after a Supernova AND a tier-4 merge, no scene node
