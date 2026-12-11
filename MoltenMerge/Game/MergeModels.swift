@@ -56,7 +56,7 @@ enum BlobTier: Int, CaseIterable, Identifiable, Codable {
     /// the Ruby->Violet step crosses sqrt(2) so a top-tier merge
     /// adds area instead of draining it — the old all-below-sqrt(2)
     /// ladder is why crowding took 136-238 drops. Drop mix shifts up
-    /// (28/28/24/20) for the same pacing reason: crowded state
+    /// (22/28/26/24) for the same pacing reason: crowded state
     /// target 40-70 drops, asserted in the density launches.
     /// Body is 0.94x visual radius (BlobNode), documented tolerance.
     var radius: CGFloat {
@@ -88,9 +88,9 @@ enum BlobTier: Int, CaseIterable, Identifiable, Codable {
     static func randomDropTier() -> BlobTier {
         let roll = Double.random(in: 0..<1)
         switch roll {
-        case ..<0.28: return .spark
-        case ..<0.56: return .ember
-        case ..<0.80: return .flame
+        case ..<0.22: return .spark
+        case ..<0.50: return .ember
+        case ..<0.76: return .flame
         default: return .ruby
         }
     }

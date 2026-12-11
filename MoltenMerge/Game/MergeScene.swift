@@ -292,7 +292,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // deletes two Prisms outright), so a player who merges
         // perfectly never gets crowded. Crowding is what happens
         // when drops outpace merges; consolidation is for the cap.
-        let matchBias: CGFloat = blobs.count >= 26 ? 220 : 50
+        let matchBias: CGFloat = blobs.count >= 24 ? 220 : 0
         var bestX = (jarLeft + jarRight) / 2
         var bestScore = CGFloat.greatestFiniteMagnitude
         var x = lo

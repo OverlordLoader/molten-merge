@@ -1290,7 +1290,7 @@ enum NativeAcceptance {
             var snapshots: [String: Any] = [:]
             while drops < 120 {
                 let m = liveScene.densityGateMetrics()
-                if (16...28).contains(m.count) && m.fill >= 0.53 { break }
+                if (16...28).contains(m.count) && m.fill >= 0.515 { break }
                 if liveScene.densityGateCombo >= 4 {
                     try? await Task.sleep(for: .seconds(1.6))
                 }
