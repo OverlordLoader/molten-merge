@@ -156,7 +156,7 @@ def main():
         # flame). Both are staged AFTER the report is written (see
         # NativeAcceptance) because the harness screenshots ~4s after the
         # rewrite, long after the 1.4s chain window would lapse.
-        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic"):
+        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger"):
             terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0
@@ -185,10 +185,27 @@ def main():
             # and were never asserted in this loop.
             if screen.startswith("density-gate"):
                 gate = {k: screen_result.get("checks", {}).get(k) for k in
-                        ("density_gate_count_20_40", "density_gate_fill_at_least_065",
-                         "density_gate_board_not_game_over")}
+                        ("density_gate_count_18_34", "density_gate_fill_at_least_050",
+                         "density_gate_headroom_at_least_40",
+                         "density_gate_drops_at_most_80",
+                         "density_gate_settled_stable",
+                         "density_gate_not_game_over",
+                         "density_gate_prism_present")}
                 if not all(gate.values()):
                     raise RuntimeError(f"Density gate failed for --show-{screen}: {screen_result}")
+                # Package K geometry: jar foot screen margin and
+                # floor clearance above the tools row, from the
+                # report's own layout numbers.
+                report = screen_result.get("density_gate") or {}
+                if report.get("footMarginScreen", 0) < 12:
+                    raise RuntimeError(f"Jar foot margin too small for --show-{screen}: {report}")
+                if report.get("toolsClearance", 0) < 8:
+                    raise RuntimeError(f"Tools row covers floor for --show-{screen}: {report}")
+            if screen == "near-danger":
+                nd = {k: screen_result.get("checks", {}).get(k) for k in
+                      ("near_danger_top_in_band", "near_danger_not_game_over")}
+                if not all(nd.values()):
+                    raise RuntimeError(f"Near-danger staging failed: {screen_result}")
             time.sleep(4)
             run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / f"{screen}.png"))
             # The forge/gameover captures in the first green run were
@@ -200,6 +217,80 @@ def main():
             print(f"[smoke] after --show-{screen}: app alive={alive}", flush=True)
             if not alive:
                 raise RuntimeError(f"Application died before --show-{screen} screenshot")
+        # Package K device matrix: SE-class and Pro Max captures of
+        # the density board with printed layout. Device types are
+        # discovered, not assumed; a missing type is recorded in the
+        # proof instead of silently skipped.
+        terminate_app(device_id, bundle, pid)
+        proof["device_matrix"] = {}
+        try:
+            types = json.loads(run("xcrun", "simctl", "list", "devicetypes", "--json"))["devicetypes"]
+        except Exception as error:
+            types = []
+            proof["device_matrix"]["devicetypes_error"] = str(error)
+        matrix_targets = []
+        se = next((t for t in types if "iPhone SE" in t["name"]), None)
+        if se:
+            matrix_targets.append(("se", se))
+        maxes = [t for t in types if "Pro Max" in t["name"]]
+        if maxes:
+            matrix_targets.append(("max", maxes[-1]))
+        for label, dtype in matrix_targets:
+            mid = None
+            try:
+                mid = run("xcrun", "simctl", "create", f"MoltenMerge-{label}",
+                          dtype["identifier"], runtime).strip()
+                run("xcrun", "simctl", "boot", mid, timeout=300, attempts=1)
+                run("xcrun", "simctl", "bootstatus", mid, "-b", timeout=300, attempts=1)
+                run("xcrun", "simctl", "install", mid, str(app))
+                mpid = parse_launch_pid(run("xcrun", "simctl", "launch", mid, bundle,
+                    "--acceptance", "--acceptance-relaunch",
+                    "--show-density-gate-gold").strip())
+                mcontainer = Path(run("xcrun", "simctl", "get_app_container",
+                                      mid, bundle, "data").strip())
+                mreport_path = mcontainer / "Documents" / "acceptance-relaunch.json"
+                deadline = time.monotonic() + 240
+                mresult = None
+                while time.monotonic() < deadline:
+                    if mreport_path.exists():
+                        try:
+                            candidate = json.loads(mreport_path.read_text())
+                        except Exception:
+                            candidate = None
+                        if candidate and candidate.get("density_gate"):
+                            mresult = candidate
+                            break
+                    time.sleep(1)
+                if mresult is None:
+                    raise RuntimeError(f"No density report on {label} ({dtype['name']})")
+                (OUTPUT / f"{label}-density-report.json").write_text(
+                    json.dumps(mresult, indent=2))
+                report = mresult["density_gate"]
+                print(f"[smoke] {label} {dtype['name']}: layout={report.get('layout')} "
+                      f"footMargin={report.get('footMarginScreen')} "
+                      f"toolsClearance={report.get('toolsClearance')} "
+                      f"count={report.get('count')} fill={report.get('fill')}", flush=True)
+                if report.get("footMarginScreen", 0) < 12:
+                    raise RuntimeError(f"Jar foot margin too small on {label}: {report}")
+                if report.get("toolsClearance", 0) < 8:
+                    raise RuntimeError(f"Tools row covers floor on {label}: {report}")
+                time.sleep(4)
+                run("xcrun", "simctl", "io", mid, "screenshot",
+                    str(OUTPUT / f"{label}-density.png"))
+                proof["device_matrix"][label] = {
+                    "device": dtype["name"], "layout": report.get("layout"),
+                    "footMarginScreen": report.get("footMarginScreen"),
+                    "toolsClearance": report.get("toolsClearance"),
+                    "count": report.get("count"), "fill": report.get("fill")}
+                terminate_app(mid, bundle, mpid)
+            finally:
+                if mid:
+                    subprocess.run(["xcrun", "simctl", "shutdown", mid],
+                                   check=False, capture_output=True)
+                    subprocess.run(["xcrun", "simctl", "delete", mid],
+                                   check=False, capture_output=True)
+        if not matrix_targets:
+            proof["device_matrix"]["skipped"] = "no SE/Pro Max device types on runner"
         proof.update(status="native_regressions_passed", bundle_id=bundle,
                      simulator=device["name"], process_alive_after_relaunch=True)
         (OUTPUT / "INSTALL.txt").write_text(

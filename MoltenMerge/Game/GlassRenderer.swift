@@ -1,4 +1,5 @@
 import SpriteKit
+import CoreImage
 import UIKit
 
 /// Procedural visual core for Molten Merge, adapted from Molten's
@@ -89,6 +90,39 @@ enum GlassRenderer {
         return SKTexture(image: image)
     }
 
+    /// Hue-rotated copy of a named asset, cached (Package K frost
+    /// whole-screen). A colorBlendFactor tint cannot recolour
+    /// saturated warm glass (0.35 blend toward blue left the frost
+    /// jar orange — other-guys r2); rotating hue by ~180 degrees
+    /// turns the warm forge/jar cold while preserving luminance,
+    /// detail, and alpha. Returns nil when the asset/filter fails,
+    /// so callers fall back to the original texture.
+    private static var hueRotatedCache: [String: SKTexture] = [:]
+    static func hueRotatedTexture(named name: String, angle: CGFloat) -> SKTexture? {
+        let key = "\(name)-\(angle)"
+        if let cached = hueRotatedCache[key] { return cached }
+        guard let image = UIImage(named: name), let cg = image.cgImage,
+              let filter = CIFilter(name: "CIHueAdjust") else { return nil }
+        filter.setValue(CIImage(cgImage: cg), forKey: kCIInputImageKey)
+        filter.setValue(angle, forKey: kCIInputAngleKey)
+        guard let output = filter.outputImage,
+              let rendered = CIContext().createCGImage(output, from: output.extent)
+        else { return nil }
+        let texture = SKTexture(cgImage: rendered)
+        hueRotatedCache[key] = texture
+        return texture
+    }
+
+    /// Jar glass texture for a theme: frostbite gets the hue-rotated
+    /// cold jar; every other theme the original warm glass.
+    static func jarTexture(theme: BlobTheme) -> SKTexture? {
+        if theme == .frostbite,
+           let cold = hueRotatedTexture(named: "jar-glass", angle: .pi) {
+            return cold
+        }
+        return artTexture(named: "jar-glass")
+    }
+
     /// The orb art texture for a tier in an art-backed theme, or nil
     /// when the asset is missing / the theme is procedural. Classic is
     /// the Batch 1 set; Molten Gold and Frostbite are the glossy sets
@@ -146,9 +180,9 @@ enum GlassRenderer {
     /// glass layers" rule. A single opaque jar image over the physics
     /// arena is forbidden; this is the split that makes it legal.
     ///
-    /// The interior is cleared in image space (y-down), x 0.20..0.80,
-    /// y 0.20..0.81 — exactly the physics interior: jarSpriteGeometry
-    /// maps image x 0.20..0.80 to jarLeft..jarRight, so the cleared
+    /// The interior is cleared in image space (y-down), x 0.185..0.815,
+    /// y 0.16..0.81 — the physics interior: bandedJar maps image
+    /// x 0.185..0.815 to jarLeft..jarRight, so the cleared
     /// interior matches the playfield and no frame column sits over a
     /// wall-hugging orb. (The old 0.26..0.74 cutout left a 0.30-alpha
     /// near-white column over the outer 37pt of the interior on each
@@ -161,8 +195,17 @@ enum GlassRenderer {
     /// old cutout left the columns over the orbs). The texture is
     /// built once and cached; the node is rebuilt per layout like the
     /// rear jar, and takes the same shop tint.
-    private static let jarFrameTexture: SKTexture? = {
-        guard let image = UIImage(named: "jar-glass") else { return nil }
+    private static func jarFrameTexture(theme: BlobTheme) -> SKTexture? {
+        // Frostbite: frame cut from the hue-rotated cold jar so rim,
+        // walls, and base match the rear glass.
+        let source: UIImage?
+        if theme == .frostbite,
+           let cold = hueRotatedTexture(named: "jar-glass", angle: .pi) {
+            source = UIImage(cgImage: cold.cgImage())
+        } else {
+            source = UIImage(named: "jar-glass")
+        }
+        guard let image = source else { return nil }
         let size = image.size
         let frame = UIGraphicsImageRenderer(size: size).image { ctx in
             image.draw(at: .zero)
@@ -171,7 +214,7 @@ enum GlassRenderer {
                                       width: size.width * 0.63, height: size.height * 0.65))
         }
         return SKTexture(image: frame)
-    }()
+    }
 
     /// The foreground glass node. Uses jarSpriteGeometry, so the frame
     /// aligns exactly with the rear jar. Returns an empty node when the
@@ -186,7 +229,8 @@ enum GlassRenderer {
     /// cutout starts at image y 0.16 so no 0.45-alpha sheet sits
     /// over the danger zone (other-guys review).
     static func bandedJar(texture: SKTexture, rect: CGRect, z: CGFloat,
-                          alpha: CGFloat, tint: UIColor?, name: String) -> SKNode {
+                          alpha: CGFloat, tint: UIColor?, name: String,
+                          minBaseY: CGFloat = -18) -> SKNode {
         let root = SKNode()
         root.name = name
         let jarLeft = rect.minX + 12, jarRight = rect.maxX - 12
@@ -194,9 +238,13 @@ enum GlassRenderer {
         let spriteW = (jarRight - jarLeft) / 0.63
         let scale = spriteW / 1024
         let topH = 0.20 * 1280 * scale
-        let botH = 0.19 * 1280 * scale
         let topBandTop = mouthY + 0.013 * 1280 * scale
         let botBandTop = floorY + 0.005 * 1280 * scale
+        // Package K: cap the base band so the jar foot keeps a real
+        // screen margin. At native aspect the foot landed 4.5pt from
+        // the screen edge on 16 Pro and off-screen on SE-class
+        // heights; the base compresses mildly (85-91%) instead.
+        let botH = min(0.19 * 1280 * scale, max(40, botBandTop - minBaseY))
         // Texture rects are y-up: top band image y 0...0.20 is
         // texture y 0.80...1.0, and so on.
         let bands: [(CGRect, CGFloat, CGFloat)] = [
@@ -220,10 +268,13 @@ enum GlassRenderer {
         return root
     }
 
-    static func jarForegroundNode(rect: CGRect, tint: UIColor? = nil) -> SKNode {
-        guard let frame = jarFrameTexture else { return SKNode() }
+    static func jarForegroundNode(rect: CGRect, tint: UIColor? = nil,
+                                  theme: BlobTheme = .classic,
+                                  minBaseY: CGFloat = -18) -> SKNode {
+        guard let frame = jarFrameTexture(theme: theme) else { return SKNode() }
         return bandedJar(texture: frame, rect: rect, z: ZLayer.jarFrame,
-                         alpha: 0.45, tint: tint, name: "jarFrame")
+                         alpha: 0.45, tint: theme == .frostbite ? nil : tint,
+                         name: "jarFrame", minBaseY: minBaseY)
     }
 
     // MARK: - Dropper claw (look fix)
@@ -331,7 +382,8 @@ enum GlassRenderer {
     /// back to the old procedural gradient + furnace glow when the
     /// asset is missing.
     static func studioBackground(size: CGSize, glowLevel: Int = 0,
-                                 style: ForgeBackgroundStyle = .classic) -> SKNode {
+                                 style: ForgeBackgroundStyle = .classic,
+                                 theme: BlobTheme = .classic) -> SKNode {
         let root = SKNode()
         let level = min(max(glowLevel, 0), ForgePiece.all.count)
 
@@ -344,7 +396,14 @@ enum GlassRenderer {
         // furnace). Shop backgrounds tint the same image instead of
         // swapping it, so an equipped background stays visibly different
         // and the forge never disappears.
-        if let forge = artTexture(named: "background-forge") {
+        // Package K: the backdrop (including what shows through the
+        // jar) is theme-driven. Frostbite hue-rotates the forge cold;
+        // an equipped background cosmetic no longer overrides it.
+        let forgeTexture = theme == .frostbite
+            ? (hueRotatedTexture(named: "background-forge", angle: .pi)
+               ?? artTexture(named: "background-forge"))
+            : artTexture(named: "background-forge")
+        if let forge = forgeTexture {
             let scale = max(size.width / 1170, size.height / 2532)
             let sprite = SKSpriteNode(texture: forge)
             sprite.size = CGSize(width: 1170 * scale, height: 2532 * scale)
@@ -354,7 +413,10 @@ enum GlassRenderer {
             root.addChild(sprite)
             let dimAlpha: CGFloat
             let tint: UIColor?
-            switch style {
+            if theme == .frostbite {
+                dimAlpha = 0.22
+                tint = UIColor(red: 0.15, green: 0.35, blue: 0.75, alpha: 0.16)
+            } else { switch style {
             case .classic:
                 dimAlpha = 0.32
                 tint = nil
@@ -364,7 +426,7 @@ enum GlassRenderer {
             case .prismHall:
                 dimAlpha = 0.30
                 tint = UIColor(red: 0.55, green: 0.45, blue: 1.0, alpha: 0.14)
-            }
+            } }
             let dim = SKSpriteNode(color: .black, size: size)
             dim.alpha = max(0.05, dimAlpha - 0.03 * CGFloat(level))
             dim.zPosition = ZLayer.backdropDim
@@ -446,6 +508,9 @@ enum GlassRenderer {
         // quicken them.
         for x in [-size.width * 0.28, size.width * 0.28] {
             let emitter = emberEmitter()
+            if theme == .frostbite {
+                emitter.particleColor = UIColor(red: 0.65, green: 0.85, blue: 1.0, alpha: 0.8)
+            }
             emitter.particleBirthRate = 10 + CGFloat(3 * level)
             emitter.position = CGPoint(x: x, y: -size.height * 0.38)
             emitter.zPosition = ZLayer.backdropEmber
@@ -795,11 +860,14 @@ enum GlassRenderer {
                 CGPoint(x: (jarLeft + jarRight) / 2, y: mouthY - 0.4867 * spriteH))
     }
 
-    static func jarNode(rect: CGRect, tint: UIColor? = nil) -> SKNode {
+    static func jarNode(rect: CGRect, tint: UIColor? = nil,
+                        theme: BlobTheme = .classic,
+                        minBaseY: CGFloat = -18) -> SKNode {
         let root = SKNode()
-        if let jarArt = artTexture(named: "jar-glass") {
+        if let jarArt = jarTexture(theme: theme) {
             root.addChild(bandedJar(texture: jarArt, rect: rect, z: ZLayer.rearJar,
-                                    alpha: 1, tint: tint, name: "jarArt"))
+                                    alpha: 1, tint: theme == .frostbite ? nil : tint,
+                                    name: "jarArt", minBaseY: minBaseY))
             return root
         }
         // Fallback when the asset is missing: the old procedural outline.

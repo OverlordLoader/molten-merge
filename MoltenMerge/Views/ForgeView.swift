@@ -8,6 +8,7 @@ import SwiftUI
 /// restoration (buy pieces with Embers) and links to the shop, Daily
 /// Challenge, weekly event, achievements, and leaderboard.
 struct ForgeView: View {
+    @EnvironmentObject var store: StoreManager
     @ObservedObject var viewModel: GameViewModel
     @Environment(\.dismiss) private var dismiss
     // DEBUG-only screenshot deep-link: the --show-codex launch arg pushes
@@ -406,9 +407,11 @@ struct ForgeView: View {
                             .foregroundColor(.white.opacity(0.6))
                     }
                     Spacer()
-                    Text(unlocked ? "Unlocked" : "Rank \(unlock.requiredRank)")
-                        .font(.caption.weight(.bold))
-                        .foregroundColor(unlocked ? Palette.best.swiftUIColor : .white.opacity(0.55))
+                    // Package K: an "Unlocked" row must DO something —
+                    // unlock with Embers / equip right here (the old
+                    // ShopView route is deleted; Settings has the
+                    // same surface for themes/jars/backgrounds).
+                    unlockAction(unlock, rankReached: unlocked)
                 }
                 .padding(12)
                 .background(Color(white: 0.08))
@@ -502,6 +505,51 @@ struct ForgeView: View {
             .padding(16)
             .background(Color(white: 0.12))
             .cornerRadius(16)
+        }
+    }
+
+    @ViewBuilder
+    private func unlockAction(_ unlock: ForgeUnlock, rankReached: Bool) -> some View {
+        if let item = CosmeticShopItem.byID(unlock.id) {
+            let owned = viewModel.ownedCosmetics.contains(item.id)
+            let equipped: Bool = {
+                switch item.kind {
+                case .jar: return viewModel.equippedJarID == item.id
+                case .background: return viewModel.equippedBackgroundID == item.id
+                case .skin: return item.theme.map { store.selectedTheme == $0 } ?? false
+                }
+            }()
+            if equipped {
+                Label("Equipped", systemImage: "checkmark.circle.fill")
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(.green)
+            } else if owned {
+                Button("Equip") {
+                    SoundManager.shared.play(.click)
+                    Haptics.selection()
+                    _ = viewModel.equipCosmetic(item)
+                }
+                .font(.caption.weight(.bold))
+                .foregroundColor(Palette.score.swiftUIColor)
+            } else if !rankReached {
+                Text("Rank \(unlock.requiredRank)")
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(.white.opacity(0.55))
+            } else {
+                Button {
+                    SoundManager.shared.play(.click)
+                    Haptics.selection()
+                    if viewModel.buyCosmetic(item) {
+                        _ = viewModel.equipCosmetic(item)
+                    }
+                } label: {
+                    Label("\(item.emberCost)", systemImage: "flame.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(Palette.best.swiftUIColor)
+                }
+                .disabled(viewModel.embers < item.emberCost)
+                .accessibilityLabel("Unlock \(item.name) for \(item.emberCost) Embers")
+            }
         }
     }
 }

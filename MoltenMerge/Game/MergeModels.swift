@@ -52,12 +52,13 @@ enum BlobTier: Int, CaseIterable, Identifiable, Codable {
     /// Visual radius in points — and the physics collision radius.
     /// Package J (Henry Dec 11 + other-guys review): diameters
     /// 28/38/52/72/96/132. Start smaller than the old 32, top grown
-    /// to 132 = ~40% of the ~330pt interior (Fruit Merge band), and
-    /// the Ruby->Violet step crosses sqrt(2) so a top-tier merge
-    /// adds area instead of draining it — the old all-below-sqrt(2)
-    /// ladder is why crowding took 136-238 drops. Drop mix shifts up
-    /// (22/28/26/24) for the same pacing reason: crowded state
-    /// target 40-70 drops, asserted in the density launches.
+    /// to 132 = ~40% of the ~330pt interior (Fruit Merge band).
+    /// Honest arithmetic (Package K, other-guys r2): every step is
+    /// still BELOW sqrt(2) (ratios 1.33-1.39), so every merge still
+    /// drains disk area (4-11% per merge, worst Ruby->Violet) and a
+    /// perfectly-merging board never fills. Crossing sqrt(2) at the
+    /// top is proposed to Henry, not implemented. Drop mix is
+    /// 22/28/26/24 (see dropWeights).
     /// Body is 0.94x visual radius (BlobNode), documented tolerance.
     var radius: CGFloat {
         switch self {
@@ -83,16 +84,30 @@ enum BlobTier: Int, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// THE drop distribution — single source of truth (Package K).
+    /// Production random drops, the Daily Challenge seeded RNG, and
+    /// the density gate all draw from this table. Package J changed
+    /// the mix here while SeededRNG kept its own 36/28/20/16 bands,
+    /// so the gate never sampled the shipped mix and daily runs
+    /// played differently from Classic. Weights sum to 1.
+    static let dropWeights: [(tier: BlobTier, weight: Double)] = [
+        (.spark, 0.22), (.ember, 0.28), (.flame, 0.26), (.ruby, 0.24),
+    ]
+
+    /// Tier for a uniform roll in [0, 1) under dropWeights.
+    static func dropTier(forRoll roll: Double) -> BlobTier {
+        var cumulative = 0.0
+        for entry in dropWeights {
+            cumulative += entry.weight
+            if roll < cumulative { return entry.tier }
+        }
+        return dropWeights[dropWeights.count - 1].tier
+    }
+
     /// The tiers the dropper can hand out. Prism (and usually Star) are only
     /// reachable by merging — that is the whole game.
     static func randomDropTier() -> BlobTier {
-        let roll = Double.random(in: 0..<1)
-        switch roll {
-        case ..<0.22: return .spark
-        case ..<0.50: return .ember
-        case ..<0.76: return .flame
-        default: return .ruby
-        }
+        dropTier(forRoll: Double.random(in: 0..<1))
     }
 }
 

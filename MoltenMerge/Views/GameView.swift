@@ -373,7 +373,10 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // EXCEED 4: the Quench state rides in the snapshot so a relaunch
         // does not re-grant it (the scene does not own this bookkeeping).
         saved.quenchEarned = quenchEarned
-        saved.quenchUsed = quenchUsed
+        // Package K mid-drag save loophole: if an orb has been
+        // grabbed/moved, the snapshot preserves the moved orb, so
+        // the use is spent in the save even if the drag never ends.
+        saved.quenchUsed = quenchUsed || (quenchActive && quenchDragInProgress)
         if saved.isValid, let data = try? JSONEncoder().encode(saved) {
             defaults.set(data, forKey: saveKey)
         }
@@ -427,7 +430,8 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     /// Drops a blob at a SwiftUI view point (origin top-left).
     func drop(at point: CGPoint, in size: CGSize) {
-        guard !isGameOver, !showSettings, !showForge, appActive else { return }
+        // Package K: VoiceOver drop must not bypass a frozen Quench.
+        guard !isGameOver, !showSettings, !showForge, appActive, !quenchActive else { return }
         scene?.dropBlob(atX: point.x)
     }
 
@@ -671,6 +675,21 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         persistCosmetics()
         applyEquippedCosmeticsToScene()
         return true
+    }
+
+    /// Unequips the jar/background cosmetic (back to Classic).
+    func unequipCosmetic(kind: CosmeticKind) {
+        switch kind {
+        case .jar:
+            equippedJarID = nil
+            defaults.removeObject(forKey: MergeGame.equippedJarKey)
+        case .background:
+            equippedBackgroundID = nil
+            defaults.removeObject(forKey: MergeGame.equippedBackgroundKey)
+        case .skin:
+            StoreManager.shared.selectTheme(.classic)
+        }
+        applyEquippedCosmeticsToScene()
     }
 
     /// Records an event-only skin as owned (weekly set completed). The
@@ -964,6 +983,19 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         quenchDragInProgress = false
         quenchUsed = true
         saveRun()
+    }
+
+    /// Quench cancelled: orb restored by the scene, use NOT spent.
+    func mergeSceneQuenchDidCancel(_ scene: MergeScene) {
+        quenchActive = false
+        quenchDragInProgress = false
+    }
+
+    /// Cancel button on the Quench hint (Package K).
+    func cancelQuench() {
+        guard quenchActive, let scene else { return }
+        quenchDragInProgress = false
+        scene.cancelQuench()
     }
 
     /// Begins the Quench drag at a SwiftUI view point. Returns true
@@ -1599,15 +1631,13 @@ struct GameView: View {
                         }
                         .padding(.bottom, 2)
                     }
-                    // Tier strip: the miniature progression ladder — our
-                    // actual six tiers up to Prism, Batch 1 art, each
-                    // orb sized by its real radius (Prism anchors the
-                    // strip). Display-only; the dropper holds the orb.
-                    // Bottom padding is the real safe area + 4 (defect
-                    // b: the strip was clipped at the bottom edge).
-                    // Count-gate fix: vertical padding 1 (not 2) — part
-                    // of the 16pt footer trim that clears the tools row
-                    // off the physics floor (see the VStack comment).
+                    // Tier strip: the miniature progression ladder.
+                    // Package K: bottom padding is 4, NOT safeBottom+4
+                    // — the GeometryReader already sits inside the
+                    // safe area, so adding the inset again pushed the
+                    // tools row 18pt into the playfield and sliced
+                    // floor orbs. Footer is now 78pt from the safe-
+                    // area bottom; scene floor reserve is 92.
                     HStack(spacing: 4) {
                         Text("TIERS")
                             .font(.caption2.weight(.black))
@@ -1626,7 +1656,7 @@ struct GameView: View {
                     .padding(.vertical, 1)
                     .background(Color(red: 0.07, green: 0.06, blue: 0.08))
                     .clipShape(Capsule())
-                    .padding(.bottom, geo.safeAreaInsets.bottom + 4)
+                    .padding(.bottom, 4)
                 }
             }
             .onAppear {
@@ -1754,9 +1784,11 @@ private struct HUDView: View {
                     Text("NEXT")
                         .font(.caption.weight(.bold))
                         .foregroundColor(.white.opacity(0.75))
+                    // Package K: NEXT orb is a real 40pt disc (was
+                    // ~17-20pt through proportional scaling).
                     BlobPreviewView(tier: viewModel.nextTier,
-                                    theme: store.selectedTheme, size: 38,
-                                    proportionalAnchor: .flame).equatable()
+                                    theme: store.selectedTheme, size: 44,
+                                    orbDiameter: 40).equatable()
                 }
                 Button {
                     SoundManager.shared.play(.click)
@@ -1920,17 +1952,33 @@ private struct HUDView: View {
         .accessibilityLabel("Quench: freeze the jar and drag one orb")
     }
 
-    /// Quench active hint, compact 28pt: the freeze is running.
+    /// Quench active hint with a hit-testable CANCEL (Package K):
+    /// the freeze has no timer, so it must always have an exit that
+    /// costs nothing. Cancelling restores a grabbed orb.
     @ViewBuilder
     private var quenchHint: some View {
-        Text("QUENCH — drag one orb to safety")
-            .font(.caption.weight(.bold))
+        HStack(spacing: 10) {
+            Text("QUENCH — drag one orb to safety")
+                .font(.caption.weight(.bold))
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Button("CANCEL") {
+                SoundManager.shared.play(.click)
+                viewModel.cancelQuench()
+            }
+            .font(.caption.weight(.black))
             .foregroundColor(.white)
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
-            .background(Color(red: 0.25, green: 0.5, blue: 0.75).opacity(0.9))
+            .background(.white.opacity(0.2))
             .clipShape(Capsule())
-            .allowsHitTesting(false)
+            .accessibilityLabel("Cancel Quench, keep the use")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .background(Color(red: 0.25, green: 0.5, blue: 0.75).opacity(0.9))
+        .clipShape(Capsule())
     }
 
     @ViewBuilder
@@ -2046,6 +2094,9 @@ struct BlobPreviewView: View, Equatable {
     /// visible (Package H: the old 0.14 floor made the strip orbs
     /// unreadably small). Nil = the old fixed radius (Codex, settings).
     var proportionalAnchor: BlobTier? = nil
+    /// Package K: exact orb disc diameter in points (NEXT preview).
+    /// Overrides proportional scaling; cached like anchored previews.
+    var orbDiameter: CGFloat? = nil
 
     /// Render cache for anchored previews (Package H, review A2-7):
     /// the tier strip + NEXT preview rendered 7 SKViews every frame.
@@ -2072,6 +2123,9 @@ struct BlobPreviewView: View, Equatable {
     }
 
     private func cacheKey() -> String? {
+        if let orbDiameter {
+            return "\(theme.rawValue)-\(tier.rawValue)-\(Int(size))-d\(Int(orbDiameter))"
+        }
         guard let anchor = proportionalAnchor else { return nil }
         return "\(theme.rawValue)-\(tier.rawValue)-\(Int(size))-\(anchor.rawValue)"
     }
@@ -2097,7 +2151,9 @@ struct BlobPreviewView: View, Equatable {
         scene.scaleMode = .resizeFill
         scene.backgroundColor = .clear
         let radius: CGFloat
-        if let anchor = proportionalAnchor {
+        if let orbDiameter {
+            radius = orbDiameter / 2
+        } else if let anchor = proportionalAnchor {
             radius = max(size * 0.22, size * 0.30 * sqrt(tier.radius / anchor.radius))
         } else {
             radius = size * 0.30

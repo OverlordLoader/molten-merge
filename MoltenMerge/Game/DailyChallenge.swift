@@ -3,9 +3,9 @@ import Foundation
 // MARK: - Seeded drops (MATCH 13: Daily Challenge)
 
 /// Deterministic RNG for the Daily Challenge: the same seed deals the same
-/// drop sequence for everyone. xorshift64star; the tier distribution matches
-/// BlobTier.randomDropTier exactly (36/28/20/16 over Spark/Ember/Flame/Ruby)
-/// so a daily run is no easier or harder than a Classic run by distribution.
+/// drop sequence for everyone. xorshift64star; tiers come from
+/// BlobTier.dropWeights — the same table production drops use — so a
+/// daily run is no easier or harder than a Classic run by distribution.
 struct SeededRNG {
     private var state: UInt64
 
@@ -23,15 +23,9 @@ struct SeededRNG {
         return x &* 0x2545F4914F6CDD1D
     }
 
-    /// Next drop tier, same bands as BlobTier.randomDropTier.
+    /// Next drop tier, from BlobTier.dropWeights (single source).
     mutating func nextTier() -> BlobTier {
-        let roll = Double(next() % 10_000) / 10_000
-        switch roll {
-        case ..<0.36: return .spark
-        case ..<0.64: return .ember
-        case ..<0.84: return .flame
-        default: return .ruby
-        }
+        BlobTier.dropTier(forRoll: Double(next() % 10_000) / 10_000)
     }
 }
 

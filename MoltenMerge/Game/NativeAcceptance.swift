@@ -359,9 +359,34 @@ enum NativeAcceptance {
             checks["event_skin_revoke_restores_classic"] = !StoreManager.shared.isThemeOwned(.emberflare)
                 && StoreManager.shared.selectedTheme == .classic
             // Shop rank gates mirror ForgeUnlock for the five shared ids.
-            checks["shop_rank_gates_match_forge_unlocks"] = CosmeticShopItem.all
+            checks["cosmetic_rank_gates_match_forge_unlocks"] = CosmeticShopItem.all
                 .compactMap { item in ForgeUnlock.all.first { $0.id == item.id }.map { ($0, item) } }
                 .allSatisfy { $0.0.requiredRank == $0.1.requiredRank }
+            // Package K P0: drop mix single source. Seeded and
+            // production paths share BlobTier.dropWeights; boundary
+            // rolls map to the production bands 22/28/26/24.
+            checks["drop_mix_single_source"] =
+                abs(BlobTier.dropWeights.reduce(0) { $0 + $1.weight } - 1) < 0.0001
+                && BlobTier.dropTier(forRoll: 0.0) == .spark
+                && BlobTier.dropTier(forRoll: 0.219) == .spark
+                && BlobTier.dropTier(forRoll: 0.22) == .ember
+                && BlobTier.dropTier(forRoll: 0.499) == .ember
+                && BlobTier.dropTier(forRoll: 0.50) == .flame
+                && BlobTier.dropTier(forRoll: 0.759) == .flame
+                && BlobTier.dropTier(forRoll: 0.76) == .ruby
+                && BlobTier.dropTier(forRoll: 0.999) == .ruby
+            // Seeded distribution sanity: 10k draws land near the
+            // production weights (the old private 36% Spark band
+            // would fail the Spark bound by a wide margin).
+            var mixRNG = SeededRNG(seed: 20261210)
+            var mixCounts: [BlobTier: Int] = [:]
+            for _ in 0..<10_000 { mixCounts[mixRNG.nextTier(), default: 0] += 1 }
+            checks["seeded_mix_matches_production"] =
+                abs(Double(mixCounts[.spark] ?? 0) / 10_000 - 0.22) < 0.02
+                && abs(Double(mixCounts[.ruby] ?? 0) / 10_000 - 0.24) < 0.02
+            // Package K P0: purchases stay globally disabled while
+            // ember-earned themes equip outside the purchase guard.
+            checks["purchases_globally_disabled"] = !StoreManager.purchasesEnabled
             checks["cosmetics_are_embers_only"] = CosmeticShopItem.all.filter(\.isBuyable).allSatisfy { $0.emberCost > 0 }
                 && ForgePiece.all.allSatisfy { $0.emberCost > 0 }
                 && ForgePiece.all.count == 6
@@ -383,10 +408,10 @@ enum NativeAcceptance {
             // (100 XP) it buys — and the first buy unlocks First Fitting
             // +50, so Embers land at 350 - 150 + 50 = 250, Forge XP at
             // 100 + 50 = 150.
-            checks["shop_rank_gate_blocks_then_allows"] = shopVM.buyCosmetic(CosmeticShopItem.byID("jar-ember")!) == false
+            checks["cosmetic_rank_gate_blocks_then_allows"] = shopVM.buyCosmetic(CosmeticShopItem.byID("jar-ember")!) == false
                 && shopVM.embers == 350
             shopVM.forgeXP = 100
-            checks["shop_purchase_spends_and_equips"] = shopVM.buyCosmetic(CosmeticShopItem.byID("jar-ember")!) == true
+            checks["cosmetic_unlock_spends_and_equips"] = shopVM.buyCosmetic(CosmeticShopItem.byID("jar-ember")!) == true
                 && shopVM.embers == 250 && shopVM.forgeXP == 150
                 && shopVM.ownedCosmetics.contains("jar-ember")
                 && shopVM.unlockedAchievements.contains("shop-first-buy")
@@ -397,22 +422,22 @@ enum NativeAcceptance {
             // exact balance. Event skins are never buyable; Molten Gold
             // needs Rank 5.
             shopVM.forgeXP = 600
-            checks["shop_rejects_short_balance"] = shopVM.buyCosmetic(CosmeticShopItem.byID("jar-frost")!) == false
+            checks["cosmetic_rejects_short_balance"] = shopVM.buyCosmetic(CosmeticShopItem.byID("jar-frost")!) == false
                 && shopVM.embers == 250
             shopVM.embers = 500
-            checks["shop_second_jar_buys_and_equips"] = shopVM.buyCosmetic(CosmeticShopItem.byID("jar-frost")!) == true
+            checks["cosmetic_second_jar_unlocks_and_equips"] = shopVM.buyCosmetic(CosmeticShopItem.byID("jar-frost")!) == true
                 && shopVM.embers == 200
                 && shopVM.equipCosmetic(CosmeticShopItem.byID("jar-frost")!) == true
                 && shopVM.equippedJarID == "jar-frost"
-            checks["shop_background_buys_at_exact_balance"] = shopVM.buyCosmetic(CosmeticShopItem.byID("background-ember-glow")!) == true
+            checks["cosmetic_background_unlocks_at_exact_balance"] = shopVM.buyCosmetic(CosmeticShopItem.byID("background-ember-glow")!) == true
                 && shopVM.embers == 0
                 && shopVM.equipCosmetic(CosmeticShopItem.byID("background-ember-glow")!) == true
                 && shopVM.equippedBackgroundID == "background-ember-glow"
-            checks["shop_rejects_event_skin_and_rank_gate"] = shopVM.buyCosmetic(CosmeticShopItem.byID("skin-emberflare")!) == false
+            checks["cosmetic_rejects_event_skin_and_rank_gate"] = shopVM.buyCosmetic(CosmeticShopItem.byID("skin-emberflare")!) == false
                 && shopVM.buyCosmetic(CosmeticShopItem.byID("skin-molten-gold")!) == false
                 && shopVM.embers == 0
             let shopReloaded = GameViewModel(defaults: shopDefaults)
-            checks["shop_state_persists"] = shopReloaded.ownedCosmetics == shopVM.ownedCosmetics
+            checks["cosmetic_state_persists"] = shopReloaded.ownedCosmetics == shopVM.ownedCosmetics
                 && shopReloaded.equippedJarID == "jar-frost"
                 && shopReloaded.equippedBackgroundID == "background-ember-glow"
                 && shopReloaded.embers == 0
@@ -1251,23 +1276,50 @@ enum NativeAcceptance {
         }
         if ProcessInfo.processInfo.arguments.contains("--show-density-gate-gold")
             || ProcessInfo.processInfo.arguments.contains("--show-density-gate-frost")
-            || ProcessInfo.processInfo.arguments.contains("--show-density-gate-classic") {
-            // Package I (2026-12-10, Henry: "Switch to the density
-            // gate"): the crowded board is GENERATED, not staged —
-            // real drops from the real drop distribution (seeded, so
-            // the sequence is reproducible), aimed the way a player
-            // aims (lowest valley, biased to a same-tier neighbour),
-            // merges live, settled by real physics. The gate (Claude
-            // review D1): settled count 20...40 and fill
-            // Sigma(pi r^2) / (jarW x (dangerY - floorY)) >= 0.65.
-            // The fill loop measures the live board before every drop
-            // and stops at 0.68 fill (margin over the gate) once the
-            // count is in range; near the danger line it stops as
-            // soon as the gate is met rather than pushing the pile
-            // into a game over. Chain heat pauses the fill so the
-            // lowered danger line cools — a player pacing drops does
-            // the same. Runs after the fired-forge theme shots, last
-            // in the harness, so the persisted theme leaks nowhere.
+            || ProcessInfo.processInfo.arguments.contains("--show-density-gate-classic")
+            || ProcessInfo.processInfo.arguments.contains("--show-near-danger") {
+            // PACKAGE K GATE — derivation written down (other-guys r2:
+            // thresholds must constrain, not chase measurements).
+            //
+            // Design target, in one sentence: a crowded-but-readable
+            // settled pile filling about half the jar height with the
+            // payoff orb present and real headroom below the danger
+            // line — the approved mock's composition (~55% pile).
+            //
+            // Fill derivation: fill = sum(pi r^2) / (interiorW x
+            // (danger-floor)). A settled pile packs at ~0.78 disk
+            // area per occupied rectangle, so fill 0.50 = pile
+            // occupying 0.50/0.78 = 64% of the danger region, which
+            // is 79.2% of jar height => pile ~51% of jar height.
+            // Gate fill >= 0.50; the generator stops at 0.53 so the
+            // check has margin instead of threading the threshold.
+            //
+            // Count derivation: at fill 0.50-0.58 the region
+            // (~318 x ~477 = ~152k pt2 on 402pt phones) holds
+            // 76-88k pt2 of disks. Settled mean disk area for this
+            // ladder/mix is ~2,600-3,400 pt2 (tier areas 616 /
+            // 1,134 / 2,124 / 4,072 / 7,238 / 13,685), giving
+            // 22-34 orbs; the band is 18...34 to allow Prism-heavy
+            // (fewer, bigger) and Spark-heavy (more, smaller)
+            // boards. The loop does NOT stop on count — count is
+            // asserted after the fact, never fitted.
+            //
+            // Distribution: production mix 22/28/26/24 via
+            // BlobTier.dropWeights, seeded for reproducibility.
+            // (Package J's gate sampled SeededRNG's private
+            // 36/28/20/16 — fixed in Package K; the seeded and
+            // random paths now share one table, asserted by
+            // drop_mix_single_source.)
+            //
+            // Bot, stated plainly: perfect valley-packer, merge-
+            // indifferent below 24 orbs, merge-seeking at/above 24.
+            // It generates the composition; it does not model a
+            // player. The merging-player run below (always
+            // merge-seeking) is the pacing evidence, reported
+            // separately and NOT gated — a merging player fills
+            // slower because every merge drains area.
+            let nearDanger = ProcessInfo.processInfo.arguments
+                .contains("--show-near-danger")
             let gateTheme: BlobTheme = ProcessInfo.processInfo.arguments
                 .contains("--show-density-gate-gold") ? .moltenGold
                 : (ProcessInfo.processInfo.arguments
@@ -1279,28 +1331,70 @@ enum NativeAcceptance {
             liveScene.setDailySeed(20261210)
             liveScene.reset()
             live.setAppActive(true)
-            // Package J re-derived gate (other-guys review): correct
-            // jar (no double safe-area), wider ladder, mock density
-            // ~18 orbs / ~55% pile / headroom. Gate: count 16...28,
-            // fill >= 0.50, top below danger-40, crowded within 80
-            // accepted drops, measured settling (maxSpeed < 12 and
-            // count stable over the settle window).
+
+            // Merging-player run-shape: 60 drops, always seeking
+            // matches, snapshots at 10/30/60 accepted drops (taken
+            // before the next drop, ~450ms after the previous one).
+            var mergingSnapshots: [String: Any] = [:]
+            if !nearDanger {
+                var mAccepted = 0
+                var mDrops = 0
+                while mDrops < 90 && mAccepted < 60 {
+                    if [10, 30, 60].contains(mAccepted),
+                       mergingSnapshots["drop\(mAccepted)"] == nil {
+                        let s = liveScene.densityGateMetrics()
+                        mergingSnapshots["drop\(mAccepted)"] = [
+                            "count": s.count, "fill": Double(s.fill),
+                            "top": Double(s.top)]
+                    }
+                    if liveScene.densityGateCombo >= 4 {
+                        try? await Task.sleep(for: .seconds(1.6))
+                    }
+                    if liveScene.dropBlob(atX: liveScene.densityGateAimX(matchBiasOverride: 220)) {
+                        mAccepted += 1
+                    }
+                    mDrops += 1
+                    try? await Task.sleep(for: .milliseconds(450))
+                }
+                try? await Task.sleep(for: .seconds(1.5))
+                let mFinal = liveScene.densityGateMetrics()
+                mergingSnapshots["final"] = [
+                    "acceptedDrops": mAccepted, "count": mFinal.count,
+                    "fill": Double(mFinal.fill), "top": Double(mFinal.top),
+                    "tierCounts": mFinal.tierCounts,
+                    "gameOver": live.isGameOver]
+                // Fresh board for the composition gate.
+                live.startClassicRun()
+                liveScene.setDailySeed(20261210)
+                liveScene.reset()
+                live.setAppActive(true)
+            }
+
+            // Composition gate (or near-danger staging): drop until
+            // the target state, bounded so a failure is a failure.
             var drops = 0
             var accepted = 0
             var snapshots: [String: Any] = [:]
-            while drops < 120 {
+            while drops < 160 {
                 let m = liveScene.densityGateMetrics()
-                if (16...28).contains(m.count) && m.fill >= 0.515 { break }
+                let layoutNow = liveScene.playLayout
+                if nearDanger {
+                    if m.top >= layoutNow.danger - 25 { break }
+                } else if m.fill >= 0.53
+                            && (m.tierCounts[BlobTier.prism.name] ?? 0) >= 1 {
+                    break
+                }
+                if accepted >= 75 && !nearDanger { break }
+                if [10, 30, 60].contains(accepted),
+                   snapshots["drop\(accepted)"] == nil {
+                    snapshots["drop\(accepted)"] = ["count": m.count,
+                        "fill": Double(m.fill), "top": Double(m.top)]
+                }
                 if liveScene.densityGateCombo >= 4 {
                     try? await Task.sleep(for: .seconds(1.6))
                 }
                 if liveScene.dropBlob(atX: liveScene.densityGateAimX()) {
                     accepted += 1
-                    if [10, 30, 60].contains(accepted) {
-                        let s = liveScene.densityGateMetrics()
-                        snapshots["drop\(accepted)"] = ["count": s.count,
-                            "fill": Double(s.fill), "top": Double(s.top)]
-                    }
                 }
                 drops += 1
                 try? await Task.sleep(for: .milliseconds(450))
@@ -1310,19 +1404,44 @@ enum NativeAcceptance {
             try? await Task.sleep(for: .seconds(1.5))
             let settled = liveScene.densityGateMetrics()
             let layout = liveScene.playLayout
-            checks["density_gate_count_20_40"] = (16...28).contains(settled.count)
-            checks["density_gate_fill_at_least_065"] = settled.fill >= 0.50
-                && settled.top <= layout.danger - 40
-            checks["density_gate_board_not_game_over"] = !live.isGameOver
-                && accepted <= 80 && settled.maxSpeed < 12
-                && settled.count == preSettle.count
+            if nearDanger {
+                checks["near_danger_top_in_band"] =
+                    settled.top >= layout.danger - 45
+                    && settled.top <= layout.danger + 15
+                checks["near_danger_not_game_over"] = !live.isGameOver
+            } else {
+                checks["density_gate_count_18_34"] = (18...34).contains(settled.count)
+                checks["density_gate_fill_at_least_050"] = settled.fill >= 0.50
+                checks["density_gate_headroom_at_least_40"] =
+                    settled.top <= layout.danger - 40
+                checks["density_gate_drops_at_most_80"] = accepted <= 80
+                checks["density_gate_settled_stable"] =
+                    settled.maxSpeed < 12 && settled.count == preSettle.count
+                checks["density_gate_not_game_over"] = !live.isGameOver
+                checks["density_gate_prism_present"] =
+                    (settled.tierCounts[BlobTier.prism.name] ?? 0) >= 1
+                // Selling-shot sanity: BEST must read as a record
+                // this run is chasing, not inherited harness state
+                // 35x the score (other-guys r2).
+                live.best = max(100, Int((Double(live.score) * 1.15 / 100).rounded()) * 100)
+            }
             densityGateReport = ["count": settled.count, "fill": Double(settled.fill),
                                  "top": Double(settled.top), "drops": drops,
                                  "acceptedDrops": accepted,
                                  "maxSpeed": Double(settled.maxSpeed),
                                  "tierCounts": settled.tierCounts,
                                  "snapshots": snapshots,
+                                 "mergingPlayer": mergingSnapshots,
+                                 "botStrategy": "valley-packer; matchBias 0 below 24 orbs, 220 at/above; mergingPlayer always 220",
+                                 "dropMix": "22/28/26/24 production (BlobTier.dropWeights), seed 20261210",
+                                 "score": live.score, "best": live.best,
                                  "danger": Double(layout.danger),
+                                 "safeBottom": Double(liveScene.safeBottom),
+                                 "safeTop": Double(liveScene.safeTop),
+                                 "orbs": liveScene.densityGateOrbs(),
+                                 "jarFootY": Double(liveScene.jarFootY),
+                                 "footMarginScreen": Double(liveScene.safeBottom + liveScene.jarFootY),
+                                 "toolsClearance": Double(layout.floor - 78),
                                  "layout": ["left": Double(layout.left),
                                             "right": Double(layout.right),
                                             "floor": Double(layout.floor),
