@@ -1312,7 +1312,9 @@ enum NativeAcceptance {
             // drop_mix_single_source.)
             //
             // Bot, stated plainly: perfect valley-packer, merge-
-            // indifferent below 24 orbs, merge-seeking at/above 24.
+            // seeking below 20 orbs, match-avoiding at/above 20
+            // (merge-seeking late cascades into Supernovas that
+            // clear the pile — observed fill 0.53 -> 0.11).
             // It generates the composition; it does not model a
             // player. The merging-player run below (always
             // merge-seeking) is the pacing evidence, reported
@@ -1372,13 +1374,73 @@ enum NativeAcceptance {
 
             // Composition gate (or near-danger staging): drop until
             // the target state, bounded so a failure is a failure.
+            // Physics timing makes any single seeded run a coin
+            // flip (observed: fill 0.53 in 53 drops and fill 0.30
+            // in 110 drops on the same seed), so the generator
+            // retries with the next seed, up to 5 attempts, and
+            // reports how many it took. It is a composition
+            // generator, not a pacing claim — pacing is the
+            // merging-player run above, single attempt, ungated.
             var drops = 0
             var accepted = 0
             var snapshots: [String: Any] = [:]
-            while drops < 160 {
-                let m = liveScene.densityGateMetrics()
-                let layoutNow = liveScene.playLayout
+            var attempts = 0
+            var settled = liveScene.densityGateMetrics()
+            var preSettle = settled
+            var layout = liveScene.playLayout
+            for attempt in 0..<5 {
+                attempts = attempt + 1
+                if attempt > 0 {
+                    live.startClassicRun()
+                    liveScene.setDailySeed(UInt64(20261210 + attempt))
+                    liveScene.reset()
+                    live.setAppActive(true)
+                    snapshots = [:]
+                }
+                drops = 0
+                accepted = 0
+                while drops < 160 {
+                    let m = liveScene.densityGateMetrics()
+                    let layoutNow = liveScene.playLayout
+                    if nearDanger {
+                        if m.top >= layoutNow.danger - 25 { break }
+                    } else if m.fill >= 0.53
+                                && (m.tierCounts[BlobTier.prism.name] ?? 0) >= 1 {
+                        break
+                    }
+                    if accepted >= 110 && !nearDanger { break }
+                    if [10, 30, 60].contains(accepted),
+                       snapshots["drop\(accepted)"] == nil {
+                        snapshots["drop\(accepted)"] = ["count": m.count,
+                            "fill": Double(m.fill), "top": Double(m.top)]
+                    }
+                    if liveScene.densityGateCombo >= 4 {
+                        try? await Task.sleep(for: .seconds(1.6))
+                    }
+                    if liveScene.dropBlob(atX: liveScene.densityGateAimX()) {
+                        accepted += 1
+                    }
+                    drops += 1
+                    try? await Task.sleep(for: .milliseconds(450))
+                }
+                try? await Task.sleep(for: .seconds(3))
+                preSettle = liveScene.densityGateMetrics()
+                try? await Task.sleep(for: .seconds(1.5))
+                settled = liveScene.densityGateMetrics()
+                layout = liveScene.playLayout
                 if nearDanger {
+                    if settled.top >= layout.danger - 45
+                        && settled.top <= layout.danger + 15
+                        && !live.isGameOver { break }
+                } else if (18...34).contains(settled.count)
+                            && settled.fill >= 0.50
+                            && settled.top <= layout.danger - 40
+                            && (settled.tierCounts[BlobTier.prism.name] ?? 0) >= 1
+                            && !live.isGameOver {
+                    break
+                }
+            }
+            if nearDanger {
                     if m.top >= layoutNow.danger - 25 { break }
                 } else if m.fill >= 0.53
                             && (m.tierCounts[BlobTier.prism.name] ?? 0) >= 1 {
@@ -1431,7 +1493,7 @@ enum NativeAcceptance {
             }
             densityGateReport = ["count": settled.count, "fill": Double(settled.fill),
                                  "top": Double(settled.top), "drops": drops,
-                                 "acceptedDrops": accepted,
+                                 "acceptedDrops": accepted, "attempts": attempts,
                                  "maxSpeed": Double(settled.maxSpeed),
                                  "tierCounts": settled.tierCounts,
                                  "snapshots": snapshots,
