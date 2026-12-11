@@ -1359,7 +1359,7 @@ enum NativeAcceptance {
                         mAccepted += 1
                     }
                     mDrops += 1
-                    try? await Task.sleep(for: .milliseconds(450))
+                    try? await Task.sleep(for: .milliseconds(320))
                 }
                 try? await Task.sleep(for: .seconds(1.5))
                 let mFinal = liveScene.densityGateMetrics()
@@ -1424,7 +1424,7 @@ enum NativeAcceptance {
                         accepted += 1
                     }
                     drops += 1
-                    try? await Task.sleep(for: .milliseconds(450))
+                    try? await Task.sleep(for: .milliseconds(320))
                 }
                 try? await Task.sleep(for: .seconds(3))
                 preSettle = liveScene.densityGateMetrics()
