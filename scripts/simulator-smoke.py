@@ -72,11 +72,34 @@ def terminate_app(device_id, bundle, pid):
     raise RuntimeError(f"app process {pid} would not die after SIGKILL")
 
 
+
+def assert_check_prefix(result, prefix, label):
+    """Assert every check whose name starts with prefix is true.
+
+    Package M (r4 D8): replaces two hand-maintained 8-key
+    allowlists — a new density_gate_*/near_danger_* check is
+    gating the moment it exists, instead of silently non-gating
+    until someone edits both lists. Empty prefix match fails:
+    a renamed/removed gate must not pass by vacuity.
+    """
+    gate = {k: v for k, v in result.get("checks", {}).items()
+            if k.startswith(prefix)}
+    if not gate or not all(gate.values()):
+        raise RuntimeError(f"{label} failed ({prefix}*): {gate}")
+    return gate
+
 def main():
     OUTPUT.mkdir(exist_ok=True)
     proof = {"status": "started", "scope": "native integration, physics and process relaunch",
              "signing": False, "purchases_tested": False, "full_playtest": False,
-             "revision": os.environ.get("GITHUB_SHA", "local"),
+             # Package M (r4 D9): stamp the PR HEAD sha, not
+             # GITHUB_SHA (the ephemeral pull/N/merge commit), so
+             # provenance is self-certifying. Merge sha + run id
+             # recorded alongside.
+             "revision": os.environ.get("MOLTEN_HEAD_SHA")
+                         or os.environ.get("GITHUB_SHA", "local"),
+             "merge_revision": os.environ.get("GITHUB_SHA"),
+             "run_id": os.environ.get("GITHUB_RUN_ID"),
              "runner_architecture": platform.machine()}
     device_id = None
     try:
@@ -184,17 +207,15 @@ def main():
             # process_relaunch_* checks are order-dependent by design
             # and were never asserted in this loop.
             if screen.startswith("density-gate"):
-                gate = {k: screen_result.get("checks", {}).get(k) for k in
-                        ("density_gate_count_in_derived_band",
-                         "density_gate_fill_at_least_050",
-                         "density_gate_headroom_at_least_40",
-                         "density_gate_drops_under_110",
-                         "density_gate_all_attempts_reported",
-                         "density_gate_settled_stable",
-                         "density_gate_not_game_over",
-                         "density_gate_prism_present")}
-                if not all(gate.values()):
-                    raise RuntimeError(f"Density gate failed for --show-{screen}: {screen_result}")
+                assert_check_prefix(screen_result, "density_gate_",
+                                    f"Density gate --show-{screen}")
+                # HUD text fit is asserted on every launch's suite
+                # (all widths measured in-app); require it present
+                # and true here too, not just in acceptance.json.
+                if screen_result.get("checks", {}).get(
+                        "hud_status_text_fits_all_widths") is not True:
+                    raise RuntimeError(
+                        f"HUD status text fit failed for --show-{screen}")
                 # Package K geometry: jar foot screen margin and
                 # floor clearance above the tools row, from the
                 # report's own layout numbers.
@@ -208,10 +229,16 @@ def main():
                 if report.get("toolsClearance", 0) < 14:
                     raise RuntimeError(f"Tools row covers floor for --show-{screen}: {report}")
             if screen == "near-danger":
-                nd = {k: screen_result.get("checks", {}).get(k) for k in
-                      ("near_danger_top_in_band", "near_danger_not_game_over")}
-                if not all(nd.values()):
-                    raise RuntimeError(f"Near-danger staging failed: {screen_result}")
+                assert_check_prefix(screen_result, "near_danger_",
+                                    "Near-danger staging")
+                # Package M (r4 D2): BEST must read as a record
+                # this run chases (~1.15x score), not inherited
+                # harness state (was 23x).
+                nd_report = screen_result.get("density_gate") or {}
+                nd_score, nd_best = nd_report.get("score", 0), nd_report.get("best", 0)
+                if not (nd_score > 0 and nd_score <= nd_best <= nd_score * 1.3):
+                    raise RuntimeError(
+                        f"Near-danger BEST not sane: score={nd_score} best={nd_best}")
             time.sleep(4)
             run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / f"{screen}.png"))
             # The forge/gameover captures in the first green run were
@@ -227,16 +254,33 @@ def main():
         # failing floor (measure-orb-colors.py exits nonzero on a
         # missing tier or adjacent pair below dE2000 5.0).
         for theme in ("gold", "frost", "classic"):
+            colors_json = OUTPUT / f"orb-colors-{theme}.json"
             out = subprocess.run(
                 ["python3", "scripts/measure-orb-colors.py",
                  str(OUTPUT / f"density-gate-{theme}.png"),
-                 str(OUTPUT / f"density-gate-{theme}-report.json")],
+                 str(OUTPUT / f"density-gate-{theme}-report.json"),
+                 str(colors_json)],
                 capture_output=True, text=True, timeout=300)
             print(out.stdout, flush=True)
             if out.returncode != 0:
                 raise RuntimeError(
                     f"Orb colour separation failed for {theme}: {out.stdout} {out.stderr}")
-            proof[f"orb_colors_{theme}"] = out.stdout.strip().splitlines()[-1]
+            # Package M: full numerics in evidence, not PASS line.
+            proof[f"orb_colors_{theme}"] = json.loads(colors_json.read_text())
+        # Package M (r4 D7): frost rim hue measured on the rendered
+        # capture, failing if it reads teal/green again.
+        rim_json = OUTPUT / "frost-rim.json"
+        out = subprocess.run(
+            ["python3", "scripts/measure-frost-rim.py",
+             str(OUTPUT / "density-gate-frost.png"),
+             str(OUTPUT / "density-gate-frost-report.json"),
+             str(rim_json)],
+            capture_output=True, text=True, timeout=300)
+        print(out.stdout, flush=True)
+        if out.returncode != 0:
+            raise RuntimeError(
+                f"Frost rim hue failed: {out.stdout} {out.stderr}")
+        proof["frost_rim"] = json.loads(rim_json.read_text())
         # Package K device matrix: SE-class and Pro Max captures of
         # the density board with printed layout. Device types are
         # discovered, not assumed; a missing type is recorded in the
@@ -303,17 +347,11 @@ def main():
                 # Package L: the matrix enforces the density gate
                 # (per-device derived band) — SE once passed CI at
                 # 14 orbs against an 18-34 band nobody asserted.
-                mgate = {k: mresult.get("checks", {}).get(k) for k in
-                         ("density_gate_count_in_derived_band",
-                          "density_gate_fill_at_least_050",
-                          "density_gate_headroom_at_least_40",
-                          "density_gate_drops_under_110",
-                          "density_gate_all_attempts_reported",
-                          "density_gate_settled_stable",
-                          "density_gate_not_game_over",
-                          "density_gate_prism_present")}
-                if not all(mgate.values()):
-                    raise RuntimeError(f"Density gate failed on {label}: {mgate} {report}")
+                assert_check_prefix(mresult, "density_gate_",
+                                    f"Density gate {label}")
+                if mresult.get("checks", {}).get(
+                        "hud_status_text_fits_all_widths") is not True:
+                    raise RuntimeError(f"HUD status text fit failed on {label}")
                 time.sleep(4)
                 run("xcrun", "simctl", "io", mid, "screenshot",
                     str(OUTPUT / f"{label}-density.png"))

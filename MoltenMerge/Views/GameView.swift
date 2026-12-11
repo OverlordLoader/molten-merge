@@ -1752,12 +1752,43 @@ struct GameView: View {
 /// the jar shows the current orb. Row 2 holds ONE occupant — never two,
 /// so the row never changes height and no banner ever overlaps the
 /// play area.
+/// Package M: HUD row-1 layout budget, shared by the view and the
+/// acceptance text-fit check so the check measures the same widths
+/// the view actually allocates (r4: SE rendered "TARGET FIRS…" at
+/// the 0.5 scale floor — minimumScaleFactor alone cannot fix a
+/// width budget that starves the status line; the Spacer took the
+/// slack and the text truncated anyway).
+enum HUDLayout {
+    static let outerPadding: CGFloat = 12   // each side
+    static let innerPadding: CGFloat = 10   // each side
+    static let spacing: CGFloat = 6
+    static let scoreColumnWidth: CGFloat = 72
+    static let nextWidth: CGFloat = 82      // "NEXT" + 40pt orb
+    static let buttonWidth: CGFloat = 34    // Forge, Settings
+    /// Width left for the status line at a given screen width:
+    /// total minus paddings, the four fixed columns, and the four
+    /// inter-column gaps. SE (375) -> 85pt; 360 -> 70pt.
+    static func statusWidth(screenWidth: CGFloat) -> CGFloat {
+        screenWidth - 2 * outerPadding - 2 * innerPadding
+            - scoreColumnWidth - nextWidth - 2 * buttonWidth
+            - 4 * spacing
+    }
+    /// Every status-line string the HUD can show, longest first
+    /// word included — the text-fit check measures these.
+    static let statusStrings = [
+        "FIRED ×2", "RESCUE · CLEAR JAR", "DAILY CHALLENGE",
+        "TARGET FIRST PRISM", "TARGET FIRST SUPERNOVA",
+        "TARGET SCORE 10,000", "TARGET SCORE 25,000",
+        "TARGET SCORE 50,000",
+    ]
+}
+
 private struct HUDView: View {
     @ObservedObject var viewModel: GameViewModel
     @EnvironmentObject var store: StoreManager
     var body: some View {
         VStack(spacing: 2) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .center, spacing: HUDLayout.spacing) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("SCORE")
                         .font(.caption2.weight(.semibold))
@@ -1783,7 +1814,7 @@ private struct HUDView: View {
                             .minimumScaleFactor(0.7)
                     }
                 }
-                .layoutPriority(1)
+                .frame(width: HUDLayout.scoreColumnWidth, alignment: .leading)
                 // One status line, highest priority wins: the fired
                 // Forge, the mode, then the next target. Never a stack
                 // of chips. The chain is NOT here — it lives in the
@@ -1795,16 +1826,17 @@ private struct HUDView: View {
                 // mid-screen and the strip at the bottom (CI
                 // 48290179491). The line is a fixed child of the row,
                 // optically centered on the score value.
+                // Package M: the status line owns all remaining
+                // row width (no Spacer competing for it — that is
+                // what starved it into "TARGET FIRS…" on SE) and
+                // wraps to two lines instead of truncating. The
+                // acceptance check hud_status_text_fits_all_widths
+                // measures every status string's longest word
+                // against HUDLayout.statusWidth at 360...430pt.
                 statusLine
-                    .lineLimit(1)
-                    // Package L: scale, never truncate, and never
-                    // squeeze SCORE/BEST (SE capture truncated both
-                    // when this was fixedSize). Score column keeps
-                    // layout priority; status shrinks first.
-                    .minimumScaleFactor(0.5)
-                    .layoutPriority(0)
-                    .padding(.top, 16)
-                Spacer()
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 5) {
                     Text("NEXT")
                         .font(.caption.weight(.bold))
@@ -1814,9 +1846,10 @@ private struct HUDView: View {
                     // Package K: NEXT orb is a real 40pt disc (was
                     // ~17-20pt through proportional scaling).
                     BlobPreviewView(tier: viewModel.nextTier,
-                                    theme: store.selectedTheme, size: 44,
+                                    theme: store.selectedTheme, size: 40,
                                     orbDiameter: 40).equatable()
                 }
+                .frame(width: HUDLayout.nextWidth)
                 Button {
                     SoundManager.shared.play(.click)
                     Haptics.selection()
@@ -1825,12 +1858,11 @@ private struct HUDView: View {
                     Image(systemName: "flame.fill")
                         .font(.title3)
                         .foregroundColor(.white.opacity(0.9))
-                        .padding(8)
+                        .frame(width: HUDLayout.buttonWidth, height: HUDLayout.buttonWidth)
                         .background(.white.opacity(0.12))
                         .clipShape(Circle())
                 }
                 .accessibilityLabel("Forge, rank \(viewModel.forgeRank), \(viewModel.embers) embers")
-                .padding(.top, 2)
                 Button {
                     SoundManager.shared.play(.click)
                     Haptics.selection()
@@ -1839,12 +1871,11 @@ private struct HUDView: View {
                     Image(systemName: "gearshape.fill")
                         .font(.title3)
                         .foregroundColor(.white.opacity(0.9))
-                        .padding(8)
+                        .frame(width: HUDLayout.buttonWidth, height: HUDLayout.buttonWidth)
                         .background(.white.opacity(0.12))
                         .clipShape(Circle())
                 }
                 .accessibilityLabel("Settings")
-                .padding(.top, 2)
             }
             .padding(.horizontal, 10)
             .frame(height: 42)
@@ -2035,8 +2066,6 @@ private struct HUDView: View {
             Text("RESCUE · CLEAR JAR")
                 .font(.caption2.weight(.black))
                 .foregroundColor(statusColor)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
         } else if viewModel.isDailyRun {
             Text("DAILY CHALLENGE")
                 .font(.caption2.weight(.black))
@@ -2045,8 +2074,6 @@ private struct HUDView: View {
             Text("TARGET \(next.title.uppercased())")
                 .font(.caption2.weight(.semibold))
                 .foregroundColor(.white.opacity(0.55))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
         }
     }
 }

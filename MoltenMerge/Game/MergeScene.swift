@@ -1864,7 +1864,12 @@ extension MergeScene {
                 .allSatisfy { $0.zPosition == ZLayer.jarFrame && $0.alpha < 1 })
         scene.dropBlob(atX: -1000)
         let first = scene.world.children.compactMap { $0 as? BlobNode }.first!
-        checks["drop_clamped_to_jar"] = first.position.x >= scene.jarLeft + first.tier.radius
+        // Package M (r4 D3): assert the CLAW clamp (41pt), not the
+        // orb radius (14pt) — the old assertion passed even if the
+        // claw clamp was reverted.
+        checks["drop_clamped_to_jar"] =
+            first.position.x >= scene.jarLeft + MergeScene.clawHalfWidth - 0.5
+            && first.position.x <= scene.jarLeft + MergeScene.clawHalfWidth + 0.5
         scene.dropBlob(atX: 1000)
         checks["drop_cooldown"] = scene.world.children.compactMap { $0 as? BlobNode }.count == 1
         testTime += MergeGame.dropCooldown
@@ -1873,7 +1878,22 @@ extension MergeScene {
         scene.setAimX(120)
         checks["drop_guide_follows_aim"] = scene.guideLine?.position.x == 120
         scene.setAimX(-1000)
-        checks["drop_guide_clamped_to_jar"] = (scene.guideLine?.position.x ?? 0) >= scene.jarLeft + BlobTier.spark.radius
+        checks["drop_guide_clamped_to_jar"] =
+            abs((scene.guideLine?.position.x ?? 0)
+                - (scene.jarLeft + MergeScene.clawHalfWidth)) < 0.5
+            && abs((dropper?.position.x ?? 0)
+                - (scene.jarLeft + MergeScene.clawHalfWidth)) < 0.5
+        scene.setAimX(1000)
+        checks["claw_clamped_right_wall"] =
+            abs((dropper?.position.x ?? 0)
+                - (scene.jarRight - MergeScene.clawHalfWidth)) < 0.5
+        // Prong lookup guard: the release animation searches
+        // "//prongL/R" (grandchildren); if the names/structure
+        // change, this fails instead of the animation silently
+        // doing nothing again (r3/r4).
+        checks["claw_prongs_found_for_release"] =
+            dropper?.childNode(withName: "//prongL") != nil
+            && dropper?.childNode(withName: "//prongR") != nil
         for tier in BlobTier.allCases {
             scene.reset()
             let a = BlobNode(tier: tier, theme: .classic)

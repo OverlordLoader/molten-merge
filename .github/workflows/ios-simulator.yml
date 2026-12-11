@@ -8,6 +8,8 @@ on:
       - "**/*.xcassets/**"
       - "scripts/simulator-smoke.py"
       - "scripts/measure-orb-colors.py"
+      - "scripts/measure-frost-rim.py"
+      - "scripts/generate-evidence-summary.py"
       - ".github/workflows/ios-simulator.yml"
 permissions:
   contents: read
@@ -31,6 +33,8 @@ jobs:
       - name: Install Pillow for rendered-pixel colour measurement
         run: python3 -m pip install --user --break-system-packages pillow
       - name: Compile and launch the actual game without signing
+        env:
+          MOLTEN_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/simulator-smoke.py
       - name: Preserve simulator app, startup screenshot and build log
         if: always()

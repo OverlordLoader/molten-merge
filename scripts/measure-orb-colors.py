@@ -6,7 +6,7 @@ positions in its report JSON, then computes adjacent-tier CIEDE2000
 and greyscale L* separation from per-tier median colours. This is
 measured on the composited screenshot — not palette-table values.
 
-Usage: measure-orb-colors.py <capture.png> <report.json>
+Usage: measure-orb-colors.py <capture.png> <report.json> [out.json]
 """
 import json
 import math
@@ -127,12 +127,14 @@ def main():
               f"L*={labs[tier][0]:.1f}")
     print("  adjacent-tier separation (rendered pixels):")
     # Package L failing floor: every tier must be sampled and every
-    # adjacent pair must clear dE2000 >= 5.0 (regression floor —
-    # current weakest pairs measure 5.9 Classic Spark->Ember and
-    # 6.0 Gold Flame->Ruby; those need re-art, proposed in Package
-    # L notes, and 25 remains the printed quality target, not the
-    # gate). Missing tiers/pairs FAIL instead of being skipped.
+    # adjacent pair must clear dE2000 >= 5.0 (a loose regression
+    # tripwire, not quality — 25 remains the printed quality
+    # target, not the gate; weakest pairs need re-art, Henry's
+    # held decision). Missing tiers/pairs FAIL instead of being
+    # skipped. Package M: numerics are written to out.json so
+    # evidence.json carries them, not just the PASS line (r4).
     failures = []
+    pairs = {}
     for tier in TIERS:
         if tier not in labs:
             failures.append(f"{tier}: no sampled orbs")
@@ -142,8 +144,14 @@ def main():
             dl = abs(labs[a][0] - labs[b][0])
             print(f"    {a}->{b}: dE2000={de:.1f}  greyscale |dL*|={dl:.1f}"
                   f"  {'quality>=25' if de >= 25 else 'below quality 25'}")
+            pairs[f"{a}->{b}"] = {"dE2000": round(de, 2), "abs_dL": round(dl, 2)}
             if de < 5.0:
                 failures.append(f"{a}->{b} dE2000={de:.1f} < floor 5.0")
+    if len(sys.argv) > 3:
+        with open(sys.argv[3], "w") as f:
+            json.dump({"medians_rgb": {t: [round(c, 1) for c in rgb]
+                                       for t, rgb in medians.items()},
+                       "pairs": pairs, "failures": failures}, f, indent=2)
     if failures:
         print("  FAIL: " + "; ".join(failures))
         return 1

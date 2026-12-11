@@ -92,6 +92,26 @@ enum NativeAcceptance {
             milestoneVM.mergeScene(milestoneScene, didChangeScore: 12_000)
             checks["milestone_score_threshold"] = milestoneVM.achievedMilestones.contains(.score10000)
                 && !milestoneVM.achievedMilestones.contains(.score25000)
+            // Package M (r4 D1): HUD status text fit on every
+            // phone width, measured with real font metrics against
+            // the same HUDLayout budget the view allocates. The
+            // status wraps to two lines, so the binding constraint
+            // is the longest WORD (plus the FIRED line with its
+            // icon) at the 0.85 scale floor. SE rendered
+            // "TARGET FIRS…" before this; no check covered it.
+            checks["hud_status_text_fits_all_widths"] = [360, 375, 390, 402, 414, 430].allSatisfy { width in
+                let available = HUDLayout.statusWidth(screenWidth: CGFloat(width))
+                return HUDLayout.statusStrings.allSatisfy { line in
+                    let font = UIFont.systemFont(ofSize: 11, weight: .black)
+                    let words = line.split(separator: " ").map(String.init)
+                    let longest = words.map {
+                        ($0 as NSString).size(withAttributes: [.font: font]).width
+                    }.max() ?? 0
+                    // FIRED carries a flame icon (~14pt + spacing).
+                    let iconAllowance: CGFloat = line.hasPrefix("FIRED") ? 18 : 0
+                    return (longest + iconAllowance) * 0.85 <= available
+                }
+            }
             checks["milestone_next_target"] = milestoneVM.nextMilestone == .firstPrism
             milestoneVM.mergeScene(milestoneScene, didReachMilestone: .firstPrism)
             milestoneVM.mergeScene(milestoneScene, didReachMilestone: .firstSupernova)
@@ -958,17 +978,69 @@ enum NativeAcceptance {
             let quenchCostsNoToolBudget = JarTool.allCases.allSatisfy {
                 quenchVM.toolUsesRemaining($0) == JarTool.maxUsesPerToolPerRun
             }
-            // Package L: cancel restores, keeps the use, and
-            // persists immediately — a reload right after cancel
-            // must not resurrect a spent use (mid-drag save ->
-            // cancel -> reload loophole, r3 review).
+            // Package M (r4): full exclusivity matrix. Earn every
+            // tool, then prove Swap/Shuffle/Bomb are all rejected
+            // unspent DURING Quench (r3 scenario: Bomb starting
+            // during Quench hid its Cancel; Package L fixed the
+            // code but only checked the Bomb-targeting half).
+            quenchVM.mergeScene(quenchScene, didMerge: .tier(.ruby))
+            quenchVM.mergeScene(quenchScene, didMerge: .tier(.star))
+            quenchVM.mergeScene(quenchScene, didMerge: .supernova)
+            checks["tool_modes_exclusive_during_quench"] = quenchVM.quenchActive
+                && quenchVM.useTool(.swap) == false
+                && quenchVM.useTool(.shuffle) == false
+                && quenchVM.useTool(.bomb) == false
+                && !quenchVM.isBombTargeting
+                && quenchVM.usedTools.isEmpty
+            // Package M (r4 P1): reproduce the actual persistence
+            // regression — grab and MOVE the orb, save mid-drag
+            // (the save marks the use spent and keeps the moved
+            // orb), prove a reload at that point IS spent, then
+            // cancel and prove the reload is unspent with the orb
+            // restored. Without cancel's saveRun() this fails:
+            // the mid-drag spent snapshot would survive.
+            let quenchLayout = quenchScene.playLayout
+            let quenchOrbScene = CGPoint(
+                x: (quenchLayout.left + quenchLayout.right) / 2,
+                y: quenchLayout.floor + 0.95 * (quenchLayout.mouth - quenchLayout.floor))
+            let quenchSize = CGSize(width: 393, height: 759)
+            let quenchGrabbed = quenchVM.beginQuenchDrag(
+                at: CGPoint(x: quenchOrbScene.x,
+                            y: quenchSize.height - quenchOrbScene.y),
+                in: quenchSize)
+            quenchVM.moveQuenchDrag(
+                to: CGPoint(x: quenchOrbScene.x - 70,
+                            y: quenchSize.height - quenchOrbScene.y + 90),
+                in: quenchSize)
+            quenchVM.saveRun()  // mid-drag save: spent + moved orb
+            let quenchMidDragReloaded = GameViewModel(defaults: quenchDefaults)
+            _ = quenchMidDragReloaded.scene(for: quenchSize)
+            let quenchMidDragSaveWasSpent = quenchGrabbed
+                && quenchMidDragReloaded.quenchUsed
             quenchVM.cancelQuench()
             let quenchCancelReloaded = GameViewModel(defaults: quenchDefaults)
-            _ = quenchCancelReloaded.scene(for: CGSize(width: 393, height: 759))
-            checks["quench_cancel_persists_unspent"] = !quenchVM.quenchActive
+            let quenchCancelScene = quenchCancelReloaded.scene(for: quenchSize)
+            let quenchRestored = quenchCancelScene.snapshot(
+                continueUsed: false, isNewBest: false).blobs
+            checks["quench_cancel_persists_unspent"] = quenchMidDragSaveWasSpent
+                && !quenchVM.quenchActive
                 && !quenchVM.quenchUsed
                 && quenchScene.physicsWorld.speed == 1
+                && quenchCancelReloaded.quenchEarned
                 && !quenchCancelReloaded.quenchUsed
+                && quenchRestored.count == 1
+                && abs(quenchRestored[0].x - 0.5) < 0.02
+                && abs(quenchRestored[0].y - 0.95) < 0.02
+            // Bomb targeting blocks Quench entry (other half of
+            // the matrix), use unspent, then Quench works again.
+            let quenchBombEntered = quenchVM.useTool(.bomb)
+            checks["quench_blocked_during_bomb"] = quenchBombEntered
+                && quenchVM.isBombTargeting
+                && !quenchVM.quenchAvailable
+                && quenchVM.useQuench() == false
+                && !quenchVM.quenchActive
+                && !quenchVM.quenchUsed
+            quenchVM.cancelBomb()
             // Re-enter and end by drag end — delegate marks used.
             _ = quenchVM.useQuench()
             quenchScene.endQuenchDrag()
@@ -1501,10 +1573,17 @@ enum NativeAcceptance {
                     "attempt": attempts, "seed": seedUsed,
                     "count": settled.count, "fill": Double(settled.fill),
                     "top": Double(settled.top), "acceptedDrops": accepted,
+                    "attemptedDrops": drops,
+                    "maxSpeed": Double(settled.maxSpeed),
                     "countBand": [bandLow, bandHigh],
                     "passed": attemptPassed])
                 if attemptPassed { break }
             }
+            // Package M (r4 D2): stage BEST for BOTH branches —
+            // it used to sit in the density else-branch, so the
+            // near-danger selling shot inherited harness state
+            // (BEST 651,390 vs SCORE 27,780 = 23x).
+            live.best = max(100, Int((Double(live.score) * 1.15 / 100).rounded()) * 100)
             if nearDanger {
                 checks["near_danger_top_in_band"] =
                     settled.top >= layout.danger - 80
@@ -1526,18 +1605,22 @@ enum NativeAcceptance {
                 // (was <= 110 against a loop that breaks at 110:
                 // tautological, r3 review).
                 checks["density_gate_drops_under_110"] = accepted < 110
+                // Package M (r4 D6): the old form compared two
+                // lockstep counters and could not fail. Assert the
+                // actual seed sequence and attempt numbering.
                 checks["density_gate_all_attempts_reported"] =
-                    attemptReports.count == attempts
-                    && attemptReports.allSatisfy { ($0["seed"] as? Int) != nil }
+                    attempts >= 1 && attempts <= 5
+                    && attemptReports.count == attempts
+                    && attemptReports.enumerated().allSatisfy { index, report in
+                        (report["seed"] as? Int) == 20261210 + index
+                            && (report["attempt"] as? Int) == index + 1
+                    }
+                    && seedUsed == 20261210 + attempts - 1
                 checks["density_gate_settled_stable"] =
                     settled.maxSpeed < 12 && settled.count == preSettle.count
                 checks["density_gate_not_game_over"] = !live.isGameOver
                 checks["density_gate_prism_present"] =
                     (settled.tierCounts[BlobTier.prism.name] ?? 0) >= 1
-                // Selling-shot sanity: BEST must read as a record
-                // this run is chasing, not inherited harness state
-                // 35x the score (other-guys r2).
-                live.best = max(100, Int((Double(live.score) * 1.15 / 100).rounded()) * 100)
             }
             densityGateReport = ["count": settled.count, "fill": Double(settled.fill),
                                  "top": Double(settled.top), "drops": drops,
