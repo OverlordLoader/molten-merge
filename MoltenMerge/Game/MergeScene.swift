@@ -215,9 +215,13 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// centred in the actual interior width. The reference interior is
     /// 342 wide (x 24–366) with floor y=719; the y offset is 719 - y.
     static func reviewFixtureOffsets(interiorWidth: CGFloat) -> [(x: CGFloat, y: CGFloat, tier: BlobTier)] {
-        let xShift = max(0, (interiorWidth - 342) / 2)
+        // Package J: the reframed interior (~308pt) is NARROWER than
+        // the fixture's 342pt reference, so offsets scale into the
+        // actual interior instead of centring with a shift (which
+        // would push the outer orbs through the walls).
+        let xScale = interiorWidth / 342
         return reviewFixture.map { item in
-            (x: item.x - 24 + xShift, y: 719 - item.y, tier: item.tier)
+            (x: (item.x - 24) * xScale, y: 719 - item.y, tier: item.tier)
         }
     }
 
@@ -511,7 +515,15 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // playable 623 (71.3%).
         let header: CGFloat = max(80, 0.10 * size.height - safeTop)
         let footer: CGFloat = 78
-        let sideMargin = max(10, size.width * 0.03)
+        // Package J (Dec 11, Henry: "the jars look cut off"): the old
+        // 3% margin put the physics walls at the screen edge and the
+        // jar ART (whose vessel spans image x 0.13...0.87) ran ~31pt
+        // past both edges — the vessel never read as one object. The
+        // interior now takes ~79% of the width so the whole vessel
+        // sits inside the frame with margin, like the approved mock;
+        // the narrower interior also lifts Prism to ~40% of the
+        // interior width on the Package J size curve.
+        let sideMargin = max(36, size.width * 0.105)
         jarLeft = sideMargin
         jarRight = size.width - sideMargin
         let available = size.height - safeTop - safeBottom - header - footer
@@ -1998,10 +2010,11 @@ extension MergeScene {
         scene.world.addChild(gateB)
         let gateMetrics = scene.densityGateMetrics()
         let gateRegion = (scene.jarRight - scene.jarLeft) * (scene.dangerY - scene.floorY)
-        let gateExpected = CGFloat.pi * (37 * 37 + 16 * 16) / gateRegion
+        let gateExpected = CGFloat.pi * (BlobTier.ruby.radius * BlobTier.ruby.radius
+            + BlobTier.spark.radius * BlobTier.spark.radius) / gateRegion
         checks["density_gate_metrics_measure_area"] = gateMetrics.count == 2
             && abs(gateMetrics.fill - gateExpected) < 0.0001
-            && gateMetrics.top == 237
+            && gateMetrics.top == 200 + BlobTier.ruby.radius
         let fixtureArea = MergeScene.reviewFixture.reduce(CGFloat(0)) {
             $0 + .pi * $1.tier.radius * $1.tier.radius
         }

@@ -154,8 +154,8 @@ enum GlassRenderer {
         let frame = UIGraphicsImageRenderer(size: size).image { ctx in
             image.draw(at: .zero)
             ctx.cgContext.setBlendMode(.clear)
-            ctx.cgContext.fill(CGRect(x: size.width * 0.20, y: size.height * 0.20,
-                                      width: size.width * 0.60, height: size.height * 0.61))
+            ctx.cgContext.fill(CGRect(x: size.width * 0.185, y: size.height * 0.20,
+                                      width: size.width * 0.63, height: size.height * 0.61))
         }
         return SKTexture(image: frame)
     }()
@@ -470,24 +470,48 @@ enum GlassRenderer {
             let image = UIGraphicsImageRenderer(size: box).image { ctx in
                 let c = ctx.cgContext
                 let center = CGPoint(x: d / 2, y: d / 2)
+                // Package J (Henry: "too flat... hard to see the
+                // different colors"): the old centred white-core
+                // gradient washed every tier toward the same pale
+                // disc. Light now comes from the upper-left like the
+                // jar art's rim light, the body stays saturated to
+                // ~70% of the radius, and the edge falls to a deep
+                // shade of the tier colour — gloss and identity from
+                // the same gradient.
                 let colors = [
-                    UIColor(white: 1, alpha: 1).cgColor,
-                    base.lightened(0.35).cgColor,
+                    base.lightened(0.42).cgColor,
+                    base.lightened(0.16).cgColor,
                     base.cgColor,
                     base.cgColor,
-                    base.darkened(0.30).cgColor,
+                    base.darkened(0.38).cgColor,
                 ] as CFArray
                 let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
                                           colors: colors,
-                                          locations: [0, 0.12, 0.45, 0.80, 1])!
+                                          locations: [0, 0.22, 0.52, 0.78, 1])!
+                let lightCenter = CGPoint(x: center.x - radius * 0.38,
+                                          y: center.y - radius * 0.42)
+                c.saveGState()
+                c.addArc(center: center, radius: radius, startAngle: 0,
+                         endAngle: CGFloat.pi * 2, clockwise: false)
+                c.clip()
                 c.drawRadialGradient(gradient,
-                                     startCenter: center, startRadius: 0,
-                                     endCenter: center, endRadius: radius,
-                                     options: [])
+                                     startCenter: lightCenter, startRadius: 0,
+                                     endCenter: center, endRadius: radius * 1.25,
+                                     options: [.drawsAfterEndLocation])
+                // Inner shadow along the lower-right edge: the orb
+                // turns away from the light, it does not end flat.
+                c.setStrokeColor(UIColor(white: 0, alpha: 0.28).cgColor)
+                c.setLineWidth(max(2, radius * 0.16))
+                c.setLineCap(.round)
+                c.addArc(center: center, radius: radius * 0.92,
+                         startAngle: CGFloat.pi * 0.05, endAngle: CGFloat.pi * 0.62,
+                         clockwise: false)
+                c.strokePath()
+                c.restoreGState()
                 // Dark outline: the readability edge, baked into the
                 // texture so the glow layers below can never smear it.
                 c.saveGState()
-                c.setStrokeColor(UIColor(white: 0, alpha: 0.55).cgColor)
+                c.setStrokeColor(UIColor(white: 0, alpha: 0.72).cgColor)
                 c.setLineWidth(max(2, radius * 0.055))
                 c.addArc(center: center, radius: radius * 0.97,
                          startAngle: 0, endAngle: CGFloat.pi * 2, clockwise: false)
@@ -556,13 +580,13 @@ enum GlassRenderer {
         let mid = SKSpriteNode(texture: glowTexture)
         mid.setScale(1.3)
         mid.blendMode = .add
-        mid.alpha = 0.22
+        mid.alpha = 0.13
         mid.zPosition = 1
 
         let halo = SKSpriteNode(texture: glowTexture)
         halo.setScale(1.65)
         halo.blendMode = .add
-        halo.alpha = 0.09
+        halo.alpha = 0.05
         halo.zPosition = 0
 
         root.addChild(halo)
@@ -572,10 +596,10 @@ enum GlassRenderer {
         // Specular highlight dot, upper-left — smaller and dimmer than
         // before (it was a second white-hot core at 0.85 alpha).
         let spec = SKSpriteNode(texture: softDotTexture)
-        spec.setScale((radius * 0.34) / 32.0)
+        spec.setScale((radius * 0.26) / 32.0)
         spec.position = CGPoint(x: -radius * 0.30, y: radius * 0.34)
         spec.blendMode = .add
-        spec.alpha = 0.55
+        spec.alpha = 0.75
         spec.zPosition = 3
         root.addChild(spec)
 
@@ -589,7 +613,7 @@ enum GlassRenderer {
             SKAction.scale(to: 1.65, duration: 0.7),
         ])))
         mid.run(.repeatForever(.sequence([
-            SKAction.fadeAlpha(to: 0.28, duration: 0.55),
+            SKAction.fadeAlpha(to: 0.17, duration: 0.55),
             SKAction.fadeAlpha(to: 0.17, duration: 0.55),
         ])))
 
@@ -668,8 +692,11 @@ enum GlassRenderer {
     /// node is positioned so children span the rect. `tint` recolors the
     /// jar for an equipped shop jar (nil = Classic).
     ///
-    /// Anchor math, measured from the PNG: the rim + wall columns span x
-    /// 0.20..0.80 of the image, the rim top sits at y 0.013, and the
+    /// Anchor math, measured from the PNG: the inner wall faces span x
+    /// 0.185..0.815 of the image (Package J — mapping 0.20..0.80 to the
+    /// old edge-to-edge interior pushed the vessel outer, x
+    /// 0.13..0.87, past both screen edges: Henry's "jars look cut
+    /// off"), the rim top sits at y 0.013, and the
     /// vessel's inner bottom at y 0.815. Scale X so the rim spans the
     /// physics mouth (jarLeft..jarRight); scale Y so rim-top ->
     /// inner-bottom spans mouthY -> floorY. The image jar is narrower
@@ -688,7 +715,7 @@ enum GlassRenderer {
         let jarRight = rect.maxX - 12
         let floorY = rect.minY + 12
         let mouthY = rect.maxY - 24
-        let spriteW = (jarRight - jarLeft) / 0.60
+        let spriteW = (jarRight - jarLeft) / 0.63
         let spriteH = (mouthY - floorY) / 0.8016
         return (CGSize(width: spriteW, height: spriteH),
                 CGPoint(x: (jarLeft + jarRight) / 2, y: mouthY - 0.4867 * spriteH))
@@ -760,7 +787,7 @@ enum GlassRenderer {
         case .molten:
             // Three wavy lighter veins across the body.
             c.saveGState()
-            c.setStrokeColor(UIColor(white: 1, alpha: 0.35).cgColor)
+            c.setStrokeColor(UIColor(white: 1, alpha: 0.20).cgColor)
             c.setLineWidth(max(1.5, r * 0.05))
             c.setLineCap(.round)
             for (y0, amp) in [(-0.35, 0.12), (0.05, 0.15), (0.4, 0.10)] {
@@ -815,7 +842,7 @@ enum GlassRenderer {
         case .facets:
             // Straight chords, white at low alpha — cut glass.
             c.saveGState()
-            c.setStrokeColor(UIColor(white: 1, alpha: 0.25).cgColor)
+            c.setStrokeColor(UIColor(white: 1, alpha: 0.16).cgColor)
             c.setLineWidth(max(1.5, r * 0.04))
             let chords: [(CGPoint, CGPoint)] = [
                 (CGPoint(x: -0.6, y: -0.3), CGPoint(x: 0.2, y: -0.7)),
@@ -833,7 +860,7 @@ enum GlassRenderer {
         case .plasma:
             // Two offset arcs, white at low alpha — swirling plasma.
             c.saveGState()
-            c.setStrokeColor(UIColor(white: 1, alpha: 0.3).cgColor)
+            c.setStrokeColor(UIColor(white: 1, alpha: 0.20).cgColor)
             c.setLineWidth(max(2, r * 0.08))
             c.setLineCap(.round)
             c.addArc(center: CGPoint(x: center.x - r * 0.15, y: center.y + r * 0.1),

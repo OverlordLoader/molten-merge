@@ -1251,7 +1251,8 @@ enum NativeAcceptance {
             try? await Task.sleep(for: .seconds(3))
         }
         if ProcessInfo.processInfo.arguments.contains("--show-density-gate-gold")
-            || ProcessInfo.processInfo.arguments.contains("--show-density-gate-frost") {
+            || ProcessInfo.processInfo.arguments.contains("--show-density-gate-frost")
+            || ProcessInfo.processInfo.arguments.contains("--show-density-gate-classic") {
             // Package I (2026-12-10, Henry: "Switch to the density
             // gate"): the crowded board is GENERATED, not staged —
             // real drops from the real drop distribution (seeded, so
@@ -1269,7 +1270,9 @@ enum NativeAcceptance {
             // the same. Runs after the fired-forge theme shots, last
             // in the harness, so the persisted theme leaks nowhere.
             let gateTheme: BlobTheme = ProcessInfo.processInfo.arguments
-                .contains("--show-density-gate-gold") ? .moltenGold : .frostbite
+                .contains("--show-density-gate-gold") ? .moltenGold
+                : (ProcessInfo.processInfo.arguments
+                    .contains("--show-density-gate-classic") ? .classic : .frostbite)
             StoreManager.shared.unlockEmberTheme(gateTheme)
             StoreManager.shared.selectTheme(gateTheme)
             liveScene.applyTheme(gateTheme)

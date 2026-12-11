@@ -51,26 +51,26 @@ enum BlobTier: Int, CaseIterable, Identifiable, Codable {
 
     /// Visual radius in points — and the physics collision radius: the
     /// rendered disc and the physics body use this one number (review
-    /// §1D), so a radius change re-proportions both at once. Package F
-    /// (ChatGPT review §4B, six-tier table — diameters 32/44/58/74/90/
-    /// 110 at the 342pt interior, ratios all below √2 so a merge usually
-    /// releases disk area): Spark 16, Ember 22, Flame 29, Ruby 37,
-    /// Violet 45, Prism 55. These replace the Dec 9 Henry sizing
-    /// correction (18/24/30/36/44/52). The smaller small tiers + the
-    /// taller jar (review §4A, ~71%) are the count fix: the 18-piece
-    /// review fixture packs to ~0.56 of the play height with 147pt of
-    /// headroom below the danger line, and a full jar holds 20–35+
-    /// mixed orbs by area (the old "~18–20" understated the area).
+    /// §1D), so a radius change re-proportions both at once.
+    /// Package J (Dec 11, Henry: "Maybe it needs to start a little
+    /// smaller in size and grow up bigger"): diameters 26/36/50/68/
+    /// 92/124 — smaller start, wider growth (ratios ~1.35–1.39, all
+    /// below √2 so a merge still releases disk area). Against the
+    /// reframed ~308pt interior (Package J jar margin) Prism is ~40%
+    /// of the interior width, in the mock/reference band (Fruit Merge
+    /// 35–40%, Suika 45–50%), up from ~29% when the jar ran edge to
+    /// edge. The density gate is re-proved on this curve in the
+    /// --show-density-gate-* launches, not assumed.
     /// The body is 0.94x the visual radius (BlobNode) as a fixed
     /// contact tolerance — documented, not a cosmetic.
     var radius: CGFloat {
         switch self {
-        case .spark: return 16
-        case .ember: return 22
-        case .flame: return 29
-        case .ruby: return 37
-        case .star: return 45
-        case .prism: return 55
+        case .spark: return 13
+        case .ember: return 18
+        case .flame: return 25
+        case .ruby: return 34
+        case .star: return 46
+        case .prism: return 62
         }
     }
 
@@ -213,12 +213,12 @@ enum BlobTheme: String, CaseIterable, Identifiable {
             // >= 0.10 lightness; lightness spans 0.32 -> 0.91.
             // Pinned by theme_moltenGold_tiers_distinct.
             return [
-                (0.58, 0.30, 0.06), // Spark — dark bronze
-                (0.85, 0.40, 0.08), // Ember — copper
-                (1.00, 0.72, 0.10), // Flame — amber
-                (0.93, 0.48, 0.36), // Ruby — rose gold
-                (1.00, 0.88, 0.45), // Violet — bright gold
-                (1.00, 0.96, 0.82), // Prism — pale champagne
+                (0.45, 0.22, 0.05), // Spark — dark bronze
+                (0.85, 0.38, 0.06), // Ember — copper
+                (1.00, 0.68, 0.05), // Flame — amber
+                (0.95, 0.42, 0.38), // Ruby — rose gold
+                (1.00, 0.85, 0.30), // Violet — bright gold
+                (1.00, 0.97, 0.85), // Prism — pale champagne
             ]
         case .emberflare:
             return [
@@ -239,12 +239,12 @@ enum BlobTheme: String, CaseIterable, Identifiable {
             // spans 0.35 -> 0.965. Pinned by
             // theme_frostbite_tiers_distinct.
             return [
-                (0.08, 0.28, 0.62), // Spark — deep ocean
-                (0.15, 0.50, 0.95), // Ember — ice blue
-                (0.10, 0.72, 0.92), // Flame — cyan
-                (0.45, 0.55, 1.00), // Ruby — glacial violet
-                (0.55, 0.82, 1.00), // Violet — pale ice
-                (0.93, 0.98, 1.00), // Prism — near-white frost
+                (0.04, 0.18, 0.55), // Spark — deep ocean
+                (0.08, 0.42, 0.98), // Ember — ice blue
+                (0.02, 0.78, 0.90), // Flame — cyan
+                (0.48, 0.45, 1.00), // Ruby — glacial violet
+                (0.45, 0.85, 1.00), // Violet — pale ice
+                (0.95, 0.99, 1.00), // Prism — near-white frost
             ]
         }
     }

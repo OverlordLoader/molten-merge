@@ -1578,7 +1578,7 @@ struct GameView: View {
                                     .font(.subheadline.weight(.bold))
                                     .foregroundColor(.white.opacity(earned ? 0.95 : 0.45))
                                     .frame(width: toolWidth, height: 44)
-                                    .background(ready ? Color(red: 0.9, green: 0.65, blue: 0.25).opacity(0.25) : .white.opacity(0.12))
+                                    .background(ready ? Color(red: 0.32, green: 0.22, blue: 0.08) : Color(red: 0.07, green: 0.06, blue: 0.08))
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
                                     .overlay(RoundedRectangle(cornerRadius: 12)
                                         .stroke(Color(red: 0.9, green: 0.65, blue: 0.25).opacity(ready ? 0.9 : 0.5), lineWidth: 1))
@@ -1614,7 +1614,7 @@ struct GameView: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 1)
-                    .background(Color.black.opacity(0.35))
+                    .background(Color(red: 0.07, green: 0.06, blue: 0.08))
                     .clipShape(Capsule())
                     .padding(.bottom, geo.safeAreaInsets.bottom + 4)
                 }
@@ -1777,7 +1777,12 @@ private struct HUDView: View {
                 .accessibilityLabel("Settings")
                 .padding(.top, 2)
             }
+            .padding(.horizontal, 10)
             .frame(height: 42)
+            .background(Color(red: 0.07, green: 0.06, blue: 0.08).opacity(0.94))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12)
+                .stroke(Color(red: 0.66, green: 0.45, blue: 0.23).opacity(0.55), lineWidth: 1))
             // Row 2: the single notification slot (Package H, review
             // A2-2 — moved here from the footer, where the conditional
             // rows grew upward into the jar). One occupant at a time,
@@ -1811,7 +1816,12 @@ private struct HUDView: View {
                     RetentionStripView(viewModel: viewModel)
                 }
             }
+            .padding(.horizontal, 10)
             .frame(height: 36)
+            .background(Color(red: 0.07, green: 0.06, blue: 0.08).opacity(0.94))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12)
+                .stroke(Color(red: 0.66, green: 0.45, blue: 0.23).opacity(0.55), lineWidth: 1))
         }
         .padding(.horizontal, 12)
         .padding(.top, 2)
