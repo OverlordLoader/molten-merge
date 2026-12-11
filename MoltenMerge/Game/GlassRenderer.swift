@@ -154,17 +154,10 @@ enum GlassRenderer {
     /// right — the pile would read wrong and merges would look like
     /// orbs touching before their visuals meet.
     static func orbArtDiscFraction(for tier: BlobTier, theme: BlobTheme = .classic) -> CGFloat {
-        // Gold/Frostbite sets: every disc is 942px of the 1024 canvas,
-        // centred (measured alpha bbox 41...983 on all twelve).
-        if theme == .moltenGold || theme == .frostbite { return 942 / 1024 }
-        switch tier {
-        case .spark: return 134 / 256
-        case .ember: return 165 / 256
-        case .flame: return 185 / 256
-        case .ruby: return 205 / 256
-        case .star: return 225 / 256
-        case .prism: return 240 / 256
-        }
+        // All three glossy sets (Classic mock-ladder, Gold,
+        // Frostbite): every disc is 942px of the 1024 canvas,
+        // centred (measured alpha bbox 41...983 on all eighteen).
+        return 942 / 1024
     }
 
     /// The drop-guide art texture, or nil when the asset is missing.
@@ -562,35 +555,10 @@ enum GlassRenderer {
             let artSprite = SKSpriteNode(texture: art)
             artSprite.size = CGSize(width: spriteSize, height: spriteSize)
             artSprite.zPosition = 2
-            if theme == .classic {
-                // Mock hue ladder (other-guys review): Classic art
-                // tiers 1-3 are three oranges. Tint toward the
-                // approved ladder — amber / orange / BLUE / red /
-                // purple / pale prism — and add tier pips so identity
-                // never rides on hue alone.
-                let ladder: [UIColor] = [
-                    UIColor(red: 1.0, green: 0.72, blue: 0.10, alpha: 1),
-                    UIColor(red: 1.0, green: 0.42, blue: 0.05, alpha: 1),
-                    UIColor(red: 0.15, green: 0.45, blue: 1.0, alpha: 1),
-                    UIColor(red: 0.92, green: 0.12, blue: 0.22, alpha: 1),
-                    UIColor(red: 0.55, green: 0.25, blue: 1.0, alpha: 1),
-                    UIColor(red: 0.85, green: 0.75, blue: 1.0, alpha: 1),
-                ]
-                artSprite.color = ladder[tier.rawValue]
-                artSprite.colorBlendFactor = tier == .prism ? 0.25 : 0.55
-                let pips = tier.rawValue + 1
-                for i in 0..<pips {
-                    let pip = SKShapeNode(circleOfRadius: max(1.6, radius * 0.07))
-                    pip.fillColor = SKColor(white: 1, alpha: 0.92)
-                    pip.strokeColor = SKColor(white: 0, alpha: 0.35)
-                    pip.lineWidth = 0.7
-                    let spread = CGFloat(pips - 1) * radius * 0.24
-                    pip.position = CGPoint(x: -spread / 2 + CGFloat(i) * radius * 0.24,
-                                           y: -radius * 0.62)
-                    pip.zPosition = 3
-                    root.addChild(pip)
-                }
-            }
+            // Package K: Classic art has the mock hue ladder baked
+            // in (tier 3 true cobalt blue) — no tint, no pips. The
+            // old tint could not reach blue from orange art and the
+            // pips made identity a counting task.
             root.addChild(artSprite)
             if tier == .prism {
                 let sparks = emberEmitter()

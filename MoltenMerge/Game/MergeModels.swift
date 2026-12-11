@@ -175,25 +175,18 @@ enum BlobTheme: String, CaseIterable, Identifiable {
     private var rgbTable: [(CGFloat, CGFloat, CGFloat)] {
         switch self {
         case .classic:
-            // Re-sampled from the shipped Classic art PNGs (Package H,
-            // review A1-1): the old table was the pre-art palette —
-            // Droplet ocean-blue, Bloom forest-green — while the art is
-            // orange / orange / orange-red / magenta-ruby / violet /
-            // rainbow, so a Ruby merge spawned a magenta orb inside a
-            // green burst. Brightened medians of the art's saturated
-            // centre pixels; hues within ~10° of the measured art hues
-            // (19/12/10/344/272/264).
+            // Package K: sampled from the new Classic art set
+            // (mock ladder baked in; bright-pixel medians measured
+            // hues 22/6/228/352/281/279, brightened here for burst
+            // use). Tier 3 is true cobalt blue — bursts match the
+            // orb that spawned them.
             return [
-                (1.00, 0.45, 0.12), // Spark — ember orange
-                (1.00, 0.30, 0.05), // Ember — orange-red
-                (1.00, 0.18, 0.05), // Flame — deep orange-red
-                (0.90, 0.08, 0.18), // Ruby — magenta ruby
-                (0.55, 0.25, 1.00), // Violet — violet
-                // Prism — pale rainbow, NOT near-white: the old
-                // (0.96, 0.97, 1.00) body plus a white core plus additive
-                // glow read as one blown-out white mass (Job Zero). Still
-                // the lightest tier, now with a hue and a darkened edge.
-                (0.80, 0.60, 1.00),
+                (1.00, 0.37, 0.02), // Spark — amber orange
+                (1.00, 0.11, 0.02), // Ember — orange-red
+                (0.05, 0.20, 1.00), // Flame — cobalt blue
+                (0.95, 0.02, 0.14), // Ruby — ruby red
+                (0.60, 0.13, 0.85), // Violet — violet
+                (0.78, 0.66, 0.88), // Prism — pale lavender
             ]
         case .sakura:
             return [

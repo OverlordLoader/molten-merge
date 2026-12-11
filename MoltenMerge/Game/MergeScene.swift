@@ -2192,8 +2192,8 @@ extension MergeScene {
         // the shipped art — the old table was the pre-art palette
         // (blue/green), so a Ruby merge burst green. The table hues
         // must sit within 25° of the art's measured hues
-        // (19/12/10/344/272/264).
-        let artHues: [BlobTier: CGFloat] = [.spark: 19, .ember: 12, .flame: 10, .ruby: 344, .star: 272, .prism: 264]
+        // (22/6/228/352/281/279, Package K Classic set).
+        let artHues: [BlobTier: CGFloat] = [.spark: 22, .ember: 6, .flame: 228, .ruby: 352, .star: 281, .prism: 279]
         checks["classic_burst_colors_match_art"] = BlobTier.allCases.allSatisfy { tier in
             let hue = BlobTheme.classic.hueDegrees(for: tier)
             let art = artHues[tier] ?? 0
