@@ -1122,8 +1122,16 @@ enum NativeAcceptance {
                 blobs: [.init(tier: .spark, x: 0.48, y: 0.4, vx: 0, vy: 0),
                         .init(tier: .spark, x: 0.52, y: 0.4, vx: 0, vy: 0)]))
             live.setAppActive(true)
-            try? await Task.sleep(for: .seconds(3))
-            let physics = liveScene.snapshot(continueUsed: false, isNewBest: false)
+            // Package M: poll for the merge instead of a fixed 3s
+            // sleep — on a loaded CI runner the physics loop may
+            // not get 3s of wall-clock frames, and this check
+            // failed twice with every other check green. Same end
+            // state asserted; only the wait is patient.
+            var physics = liveScene.snapshot(continueUsed: false, isNewBest: false)
+            for _ in 0..<48 where !(physics.score == 30 && physics.blobs.count == 1) {
+                try? await Task.sleep(for: .milliseconds(250))
+                physics = liveScene.snapshot(continueUsed: false, isNewBest: false)
+            }
             checks["live_physics_contact_merges_sparks"] = physics.score == 30 && physics.blobs.count == 1 && physics.blobs.first?.tier == .ember
 
             // EXCEED 2: the merge pop is real physics, not just a visual.
