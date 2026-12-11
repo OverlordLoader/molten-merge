@@ -120,7 +120,7 @@ enum GlassRenderer {
     /// neck/foot (r3 review). 150° puts orange at 180° (cyan),
     /// gold at 210° (blue) and yellow-green at 210-240° (blue-
     /// violet) — no green band remains.
-    static let frostHueAngle: CGFloat = 2.618  // 150 degrees
+    static let frostHueAngle: CGFloat = 2.967  // 150 degrees
 
     /// Jar glass texture for a theme: frostbite gets the hue-rotated
     /// cold jar; every other theme the original warm glass.
