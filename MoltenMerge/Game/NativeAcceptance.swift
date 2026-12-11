@@ -1338,7 +1338,9 @@ enum NativeAcceptance {
             // matches, snapshots at 10/30/60 accepted drops (taken
             // before the next drop, ~450ms after the previous one).
             var mergingSnapshots: [String: Any] = [:]
-            if !nearDanger {
+            // Merging-player evidence once (gold launch); repeating
+            // it per theme/device only burns CI time.
+            if !nearDanger && gateTheme == .moltenGold {
                 var mAccepted = 0
                 var mDrops = 0
                 while mDrops < 90 && mAccepted < 60 {

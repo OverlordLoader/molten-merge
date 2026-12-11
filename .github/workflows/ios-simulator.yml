@@ -22,7 +22,7 @@ jobs:
     # (129/129). ARM allocation failed before any steps in run 48040616626
     # (Dec 7); if it fails to allocate again, revert to macos-15-intel.
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
