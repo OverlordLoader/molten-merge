@@ -236,11 +236,10 @@ struct SettingsView: View {
         // renders the same sprite the game uses), not flat palette
         // circles — the circles drifted from the art (gold tier 5
         // yellow swatch, purple orb; r3 review).
-        HStack(spacing: -8) {
+        HStack(spacing: -6) {
             ForEach(BlobTier.allCases) { tier in
-                BlobPreviewView(tier: tier, theme: theme, size: 24,
-                                proportionalAnchor: .prism).equatable()
-                    .overlay(Circle().stroke(.white.opacity(0.5), lineWidth: 1))
+                BlobPreviewView(tier: tier, theme: theme, size: 28)
+                    .equatable()
             }
         }
         .fixedSize()
