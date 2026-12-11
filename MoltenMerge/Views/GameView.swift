@@ -1992,7 +1992,7 @@ private struct HUDView: View {
         if viewModel.forgeFiredThisRun {
             HStack(spacing: 4) {
                 Image(systemName: "flame.fill")
-                Text("FORGE FIRED · ×2")
+                Text("FIRED ×2")
             }
             .font(.caption.weight(.black))
             .foregroundColor(Palette.best.swiftUIColor)
