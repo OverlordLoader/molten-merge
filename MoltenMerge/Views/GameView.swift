@@ -1764,7 +1764,7 @@ private struct HUDView: View {
                         .foregroundColor(store.selectedTheme == .frostbite
                             ? Color(red: 0.45, green: 0.75, blue: 1.0)
                             : Palette.score.swiftUIColor)
-                    Text("\(viewModel.score)")
+                    Text(viewModel.score.formatted())
                         .font(.system(.title3, design: .rounded, weight: .bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
@@ -1774,7 +1774,7 @@ private struct HUDView: View {
                         Text("BEST")
                             .font(.caption2.weight(.semibold))
                             .foregroundColor(.white.opacity(0.55))
-                        Text("\(viewModel.best)")
+                        Text(viewModel.best.formatted())
                             .font(.caption2.weight(.bold))
                             .foregroundColor(store.selectedTheme == .frostbite
                                 ? Color(red: 0.55, green: 0.80, blue: 1.0)
@@ -1783,6 +1783,7 @@ private struct HUDView: View {
                             .minimumScaleFactor(0.7)
                     }
                 }
+                .layoutPriority(1)
                 // One status line, highest priority wins: the fired
                 // Forge, the mode, then the next target. Never a stack
                 // of chips. The chain is NOT here — it lives in the
@@ -1796,8 +1797,12 @@ private struct HUDView: View {
                 // optically centered on the score value.
                 statusLine
                     .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                    .fixedSize(horizontal: true, vertical: false)
+                    // Package L: scale, never truncate, and never
+                    // squeeze SCORE/BEST (SE capture truncated both
+                    // when this was fixedSize). Score column keeps
+                    // layout priority; status shrinks first.
+                    .minimumScaleFactor(0.5)
+                    .layoutPriority(0)
                     .padding(.top, 16)
                 Spacer()
                 HStack(spacing: 5) {
