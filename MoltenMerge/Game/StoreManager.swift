@@ -11,6 +11,10 @@ import StoreKit
 /// - app.moltenmerge.game.theme.sakura .. non-consumable $1.99 — Sakura Theme
 /// - app.moltenmerge.game.theme.nebula .. non-consumable $1.99 — Nebula Theme
 final class StoreManager: ObservableObject {
+    /// Standing constraint (Henry): purchases disabled. Global guard —
+    /// no product loading, no purchase, no restore anywhere until
+    /// Henry explicitly enables it. Entitlement reads still work.
+    static let purchasesEnabled = false
     static let shared = StoreManager()
 
     // Product IDs — these MUST match the products created in App Store Connect.
@@ -111,7 +115,7 @@ final class StoreManager: ObservableObject {
 
     @MainActor
     func requestProducts() async {
-        guard !AcceptanceMode.enabled else { return }
+        guard Self.purchasesEnabled, !AcceptanceMode.enabled else { return }
         do {
             products = try await Product.products(for: Self.allProductIDs)
             lastError = products.isEmpty ? "The store is unavailable right now. You can keep playing and try again later." : nil
@@ -135,7 +139,7 @@ final class StoreManager: ObservableObject {
 
     @MainActor
     func purchase(_ product: Product) async {
-        guard !purchaseInProgress else { return }
+        guard Self.purchasesEnabled, !purchaseInProgress else { return }
         purchaseInProgress = true
         defer { purchaseInProgress = false }
         do {
@@ -156,7 +160,7 @@ final class StoreManager: ObservableObject {
 
     @MainActor
     func restorePurchases() async {
-        guard !purchaseInProgress else { return }
+        guard Self.purchasesEnabled, !purchaseInProgress else { return }
         purchaseInProgress = true
         defer { purchaseInProgress = false }
         lastError = nil

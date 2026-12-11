@@ -424,13 +424,8 @@ struct ForgeView: View {
             Text("MORE")
                 .font(.caption2.weight(.semibold))
                 .foregroundColor(.white.opacity(0.55))
-            NavigationLink {
-                ShopView(viewModel: viewModel)
-            } label: {
-                moreRow(icon: "bag.fill", title: "Cosmetic Shop",
-                        detail: "\(viewModel.embers) Embers · jars, backgrounds, orb skins",
-                        tint: Palette.score.swiftUIColor)
-            }
+            // No Shop UI (standing constraint): cosmetics are earned
+            // through Forge unlocks/events, never a shop surface.
             NavigationLink {
                 DailyChallengeView(viewModel: viewModel)
             } label: {

@@ -13,6 +13,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                if StoreManager.purchasesEnabled {
                 Section {
                     removeAdsRow
                     ForEach(BlobTheme.appStoreThemes) { theme in
@@ -24,6 +25,7 @@ struct SettingsView: View {
                     Text("One-time purchases restore through your Apple ID. Refunded purchases are removed. Ember-earned themes (Molten Gold, Emberflare, Frostbite) live in the Forge shop, not here.")
                 }
 
+                }
                 Section("Preferences") {
                     Toggle("Sound Effects", isOn: Binding(
                         get: { SoundManager.shared.enabled },
@@ -46,6 +48,7 @@ struct SettingsView: View {
                     }
                 }
 
+                if StoreManager.purchasesEnabled {
                 Section {
                     Button("Restore Purchases") {
                         Task { await store.restorePurchases() }
@@ -55,6 +58,7 @@ struct SettingsView: View {
                     Text("Already bought Remove Ads or a theme on another device? Restore them here.")
                 }
 
+                }
                 Section("About") {
                     HStack {
                         Text("Version")

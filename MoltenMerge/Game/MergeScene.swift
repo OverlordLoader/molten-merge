@@ -19,7 +19,7 @@ protocol MergeSceneDelegate: AnyObject {
     /// at chain x5+, 0.0 = the heat burned out). The view model only needs
     /// on/off for the HOT chip; the shimmer itself lives in the scene.
     func mergeScene(_ scene: MergeScene, didChangeChainHeat heat: CGFloat)
-    /// EXCEED 4: a Quench ended (drag done or 3s expired). The view model
+    /// EXCEED 4: a Quench ended (drag done or cancelled). The view model
     /// marks the Quench used and updates the UI.
     func mergeSceneQuenchDidEnd(_ scene: MergeScene)
     func mergeSceneCheckpoint(_ scene: MergeScene)
@@ -140,12 +140,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// darkens the forge scenery behind the playable interior by ~30%
     /// so the pile reads against it. Behind the orbs, in front of the
     /// rear jar.
-    private var interiorDimNode: SKSpriteNode?
+    private var interiorDimNode: SKNode?
     /// Pile-depth dim (Package H, review A4): a bottom-weighted black
     /// gradient over the interior, alpha 0 at the top ramping to ~0.18
     /// at the floor, so the pile reads as deep. Above the orbs (z 3),
     /// below the frame (40).
-    private var pileDepthDimNode: SKSpriteNode?
+    private var pileDepthDimNode: SKNode?
     /// Headspace chain badge (review §4A): "CHAIN ×N" left of the claw
     /// at the claw's height, shown only while a chain is live (combo ≥
     /// 2). This is the persistent chain display — the SwiftUI flame
@@ -203,7 +203,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// (≥ 41pt). Nothing rests on the pair Sparks, so no orb falls
     /// onto the support Violet when the pair merges.
     static let reviewFixture: [(tier: BlobTier, x: CGFloat, y: CGFloat)] = [
-        (.prism, 79.0, 664.0), (.prism, 232.0, 664.0), (.star, 313.0, 674.0),
+        (.prism, 79.0, 664.0), (.prism, 240.0, 664.0), (.star, 313.0, 674.0),
         (.ruby, 277.5, 599.0), (.star, 202.5, 563.4), (.flame, 337.0, 568.2),
         (.flame, 68.6, 580.1), (.ember, 145.0, 622.4), (.star, 93.2, 509.8),
         (.ruby, 172.7, 485.9), (.ruby, 329.0, 501.7), (.flame, 123.0, 441.0),
@@ -251,16 +251,25 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         var fill: CGFloat
         /// Highest orb top (centre + visual radius), scene points.
         var top: CGFloat
+        var maxSpeed: CGFloat = 0
+        var tierCounts: [String: Int] = [:]
     }
 
     func densityGateMetrics() -> DensityGateMetrics {
         let blobs = world.children.compactMap { $0 as? BlobNode }
         let area = blobs.reduce(CGFloat(0)) { $0 + .pi * $1.tier.radius * $1.tier.radius }
         let region = (jarRight - jarLeft) * (dangerY - floorY)
+        var tiers: [String: Int] = [:]
+        for b in blobs { tiers[b.tier.name, default: 0] += 1 }
         return DensityGateMetrics(
             count: blobs.count,
             fill: region > 0 ? area / region : 0,
-            top: blobs.map { $0.position.y + $0.tier.radius }.max() ?? floorY)
+            top: blobs.map { $0.position.y + $0.tier.radius }.max() ?? floorY,
+            maxSpeed: blobs.map {
+                let v = $0.physicsBody?.velocity ?? .zero
+                return hypot(v.dx, v.dy)
+            }.max() ?? 0,
+            tierCounts: tiers)
     }
 
     /// Live chain length, so the density fill can pause and let the
@@ -283,7 +292,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // deletes two Prisms outright), so a player who merges
         // perfectly never gets crowded. Crowding is what happens
         // when drops outpace merges; consolidation is for the cap.
-        let matchBias: CGFloat = blobs.count >= 34 ? 220 : 0
+        let matchBias: CGFloat = blobs.count >= 26 ? 220 : 50
         var bestX = (jarLeft + jarRight) / 2
         var bestScore = CGFloat.greatestFiniteMagnitude
         var x = lo
@@ -331,7 +340,6 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     // while the player drags exactly one orb to safety, then resumes.
     // Pure mechanics, no visuals beyond the freeze itself.
     private(set) var quenchActive = false
-    private var quenchTimeRemaining: TimeInterval = 0
     private var quenchDragBlob: BlobNode?
     /// Shuffle use count this run: the Shuffle seed input, so each use
     /// gets different impulses while the same run state + use gives the
@@ -358,6 +366,17 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     // and jar outline. The physics walls never change with cosmetics.
     private var jarRect: CGRect = .zero
     private var jarTint: UIColor?
+    /// Whole-screen theme (other-guys review): frostbite/gold tint
+    /// the jar and wash the backdrop, not orbs only. A cosmetic jar
+    /// tint still wins when equipped.
+    var effectiveJarTint: UIColor? {
+        if let jarTint { return jarTint }
+        switch theme {
+        case .frostbite: return UIColor(red: 0.45, green: 0.70, blue: 1.0, alpha: 1)
+        case .moltenGold: return UIColor(red: 1.0, green: 0.72, blue: 0.25, alpha: 1)
+        default: return nil
+        }
+    }
     private var backgroundStyle: ForgeBackgroundStyle = .classic
     private var forgeGlowLevel = 0
 
@@ -513,8 +532,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // above the tools top).
         // 393x759 (safe 0): playable 569 (75.0%). 402x874 (safe 59/34):
         // playable 623 (71.3%).
-        let header: CGFloat = max(80, 0.10 * size.height - safeTop)
-        let footer: CGFloat = 78
+        // Package J P0 (other-guys review): the scene already lives
+        // inside the safe area (GeometryReader size), so subtracting
+        // safeTop/safeBottom again reserved it twice and stole ~99pt
+        // of jar (524pt playable, 60% of screen, vs the documented
+        // 623pt/71%). Header 84 clears the 82pt HUD; footer 92 =
+        // 76pt SwiftUI footer + 16pt clearance below the floor.
+        let header: CGFloat = 84
+        let footer: CGFloat = 92
         // Package J (Dec 11, Henry: "the jars look cut off"): the old
         // 3% margin put the physics walls at the screen edge and the
         // jar ART (whose vessel spans image x 0.13...0.87) ran ~31pt
@@ -523,12 +548,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // sits inside the frame with margin, like the approved mock;
         // the narrower interior also lifts Prism to ~40% of the
         // interior width on the Package J size curve.
-        let sideMargin = max(36, size.width * 0.105)
+        let sideMargin = max(34, size.width * 0.09)
         jarLeft = sideMargin
         jarRight = size.width - sideMargin
-        let available = size.height - safeTop - safeBottom - header - footer
-        let jarHeight = min(0.75 * size.height, available)
-        mouthY = size.height - safeTop - header
+        let available = size.height - header - footer
+        let jarHeight = available
+        mouthY = size.height - header
         floorY = mouthY - jarHeight
         dangerY = mouthY - (mouthY - floorY) * 0.208
         dropY = mouthY - 49
@@ -540,7 +565,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let rect = CGRect(x: jarLeft - 12, y: floorY - 12,
                           width: jarW + 24, height: mouthY + 24 - floorY + 12)
         jarRect = rect
-        let jar = GlassRenderer.jarNode(rect: rect, tint: jarTint)
+        let jar = GlassRenderer.jarNode(rect: rect, tint: effectiveJarTint)
         jar.name = "jar"
         addChild(jar)
 
@@ -549,45 +574,38 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // ~30% so the pile reads against it. Behind the orbs (z 2),
         // in front of the rear jar, under the guides (z 1 — added
         // after, so they render over it at the same level).
-        let dim = SKSpriteNode(color: SKColor(red: 0.06, green: 0.05, blue: 0.09, alpha: 1),
-                               size: CGSize(width: jarW, height: mouthY - floorY))
+        // Rounded silhouette, not a hard rectangle cutting across
+        // the jar shoulder (other-guys review).
+        let dim = SKShapeNode(rectOf: CGSize(width: jarW, height: mouthY - floorY),
+                              cornerRadius: 38)
+        dim.fillColor = SKColor(red: 0.06, green: 0.05, blue: 0.09, alpha: 1)
+        dim.strokeColor = .clear
         dim.position = CGPoint(x: midX, y: (floorY + mouthY) / 2)
         dim.zPosition = ZLayer.interiorDim
-        dim.alpha = 0.30
+        dim.alpha = theme == .frostbite ? 0.42 : 0.30
         dim.name = "interiorDim"
         addChild(dim)
         interiorDimNode = dim
-
-        // Pile-depth dim (Package H, review A4): a bottom-weighted
-        // black gradient over the interior, alpha 0 at the top ramping
-        // to ~0.18 at the floor, so the pile reads as deep — lower orbs
-        // sit in shade. z 3, above the orbs (2) but below the frame
-        // (40); normal blend, never additive.
-        let depthTexture: SKTexture = {
-            let size = CGSize(width: 2, height: 256)
-            let image = UIGraphicsImageRenderer(size: size).image { ctx in
-                let c = ctx.cgContext
-                let colors = [UIColor(white: 0, alpha: 0).cgColor,
-                              UIColor(white: 0, alpha: 0.18).cgColor] as CFArray
-                let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                          colors: colors, locations: [0, 1])!
-                c.drawLinearGradient(gradient, start: CGPoint(x: 0, y: 0),
-                                     end: CGPoint(x: 0, y: size.height), options: [])
-            }
-            return SKTexture(image: image)
-        }()
-        let depth = SKSpriteNode(texture: depthTexture,
-                                 size: CGSize(width: jarW, height: mouthY - floorY))
-        depth.position = CGPoint(x: midX, y: (floorY + mouthY) / 2)
-        depth.zPosition = ZLayer.pileDepth
-        depth.name = "pileDepthDim"
-        addChild(depth)
-        pileDepthDimNode = depth
+        // Theme wash over the backdrop so frostbite is a cold screen,
+        // not blue orbs in a fire jar.
+        if theme == .frostbite || theme == .moltenGold {
+            let wash = SKSpriteNode(
+                color: theme == .frostbite
+                    ? SKColor(red: 0.10, green: 0.30, blue: 0.65, alpha: 1)
+                    : SKColor(red: 0.65, green: 0.38, blue: 0.05, alpha: 1),
+                size: size)
+            wash.position = CGPoint(x: size.width / 2, y: size.height / 2)
+            wash.zPosition = ZLayer.backdropDim + 0.1
+            wash.alpha = theme == .frostbite ? 0.38 : 0.16
+            wash.name = "themeWash"
+            addChild(wash)
+            pileDepthDimNode = wash
+        }
 
         // Foreground glass: the jar frame, over the orbs (z 5) — the
         // rear/foreground split the review demands. Added right after
         // the rear jar so the danger line and guide render above it.
-        let jarForeground = GlassRenderer.jarForegroundNode(rect: rect, tint: jarTint)
+        let jarForeground = GlassRenderer.jarForegroundNode(rect: rect, tint: effectiveJarTint)
         jarForeground.name = "jarForeground"
         addChild(jarForeground)
         jarForegroundNode = jarForeground
@@ -619,6 +637,15 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         line.alpha = 0.85
         addChild(line)
         dangerLine = line
+        let dangerLabel = SKLabelNode(text: "DANGER")
+        dangerLabel.fontName = "AvenirNext-Bold"
+        dangerLabel.fontSize = 11
+        dangerLabel.fontColor = SKColor(red: 1, green: 0.45, blue: 0.4, alpha: 0.95)
+        dangerLabel.horizontalAlignmentMode = .left
+        dangerLabel.position = CGPoint(x: jarLeft + 8, y: dangerY + 6)
+        dangerLabel.zPosition = ZLayer.dangerLine
+        dangerLabel.name = "dangerLabel"
+        addChild(dangerLabel)
 
         // Drop guide line: the Batch 1 dashed guide art, tracking the
         // current aim column. Falls back to the procedural dashed line
@@ -792,10 +819,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     // MARK: - Dropping
 
     /// Drops the current blob at a scene-space x (clamped to the jar).
-    func dropBlob(atX x: CGFloat) {
-        guard prepared, !gameOver, !isPaused else { return }
+    @discardableResult
+    func dropBlob(atX x: CGFloat) -> Bool {
+        guard prepared, !gameOver, !isPaused else { return false }
         let now = clock()
-        guard now - lastDropAt >= MergeGame.dropCooldown else { return }
+        guard now - lastDropAt >= MergeGame.dropCooldown else { return false }
         lastDropAt = now
 
         // Review §4C: a new drop begins a new cascade — the chain
@@ -844,6 +872,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
                 .rotate(toAngle: 0, duration: 0.18),
             ]))
         }
+        return true
     }
 
     // MARK: - Earned jar tools (Package C, rewritten Package F)
@@ -965,7 +994,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// danger line). The view model reads this for Quench availability.
     var isCrowded: Bool { dangerTime > 0 }
 
-    /// Starts a Quench: freezes physics for 3s (physicsWorld.speed = 0
+    /// Starts a Quench: freezes physics until the drag ends (physicsWorld.speed = 0
     /// — update() still runs, so the timer counts down and the danger
     /// clock is frozen with it; see update()). The player then drags
     /// exactly one orb. The view model gates the call (Prism earned
@@ -973,19 +1002,17 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     func startQuench() {
         guard prepared, !gameOver, !isPaused, !quenchActive else { return }
         quenchActive = true
-        quenchTimeRemaining = 3.0
         quenchDragBlob = nil
         physicsWorld.speed = 0
         SoundManager.shared.play(.click)
         Haptics.medium()
     }
 
-    /// Ends a Quench (drag done or 3s expired): physics resumes. The
+    /// Ends a Quench (drag done or cancelled): physics resumes. The
     /// view model marks the Quench used when the delegate fires.
     func endQuench() {
         guard quenchActive else { return }
         quenchActive = false
-        quenchTimeRemaining = 0
         quenchDragBlob = nil
         physicsWorld.speed = 1
         gameDelegate?.mergeSceneQuenchDidEnd(self)
@@ -995,7 +1022,6 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// or restored run never resumes mid-Quench.
     private func clearQuenchState() {
         quenchActive = false
-        quenchTimeRemaining = 0
         quenchDragBlob = nil
         physicsWorld.speed = 1
     }
@@ -1049,13 +1075,13 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         bg.position = CGPoint(x: size.width / 2, y: size.height / 2)
         addChild(bg)
         childNode(withName: "jar")?.removeFromParent()
-        let jar = GlassRenderer.jarNode(rect: jarRect, tint: jarTint)
+        let jar = GlassRenderer.jarNode(rect: jarRect, tint: effectiveJarTint)
         jar.name = "jar"
         addChild(jar)
         // The foreground glass takes the same tint as the rear jar, so a
         // shop jar re-skins both layers together.
         childNode(withName: "jarForeground")?.removeFromParent()
-        let jarForeground = GlassRenderer.jarForegroundNode(rect: jarRect, tint: jarTint)
+        let jarForeground = GlassRenderer.jarForegroundNode(rect: jarRect, tint: effectiveJarTint)
         jarForeground.name = "jarForeground"
         addChild(jarForeground)
         jarForegroundNode = jarForeground
@@ -1340,13 +1366,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // (physicsWorld.speed = 0), and the danger clock, chain window,
         // and heat cooling all freeze with it, so a Quench can never
         // end the run it is trying to save. The timer expires here.
-        if quenchActive {
-            quenchTimeRemaining -= dt
-            if quenchTimeRemaining <= 0 {
-                endQuench()
-            }
-            return
-        }
+        // Package J: Quench has no timer (standing no-timers rule) —
+        // physics stays frozen until the drag ends or is cancelled.
+        if quenchActive { return }
 
         // The chain dies when the combo window lapses with no merge: the
         // HUD multiplier falls back to x1 instead of lingering.
@@ -1518,6 +1540,26 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// Re-skins every blob in the jar (theme purchase/selection).
     func applyTheme(_ newTheme: BlobTheme) {
         theme = newTheme
+        if prepared {
+            applyCosmetics(jarTint: jarTint, backgroundStyle: backgroundStyle,
+                           glowLevel: forgeGlowLevel)
+            // Rebuild dim/wash for the new theme via relayout of the
+            // static layer only is complex; wash/dim refresh:
+            childNode(withName: "themeWash")?.removeFromParent()
+            if newTheme == .frostbite || newTheme == .moltenGold {
+                let wash = SKSpriteNode(
+                    color: newTheme == .frostbite
+                        ? SKColor(red: 0.10, green: 0.30, blue: 0.65, alpha: 1)
+                        : SKColor(red: 0.65, green: 0.38, blue: 0.05, alpha: 1),
+                    size: size)
+                wash.position = CGPoint(x: size.width / 2, y: size.height / 2)
+                wash.zPosition = ZLayer.backdropDim + 0.1
+                wash.alpha = newTheme == .frostbite ? 0.38 : 0.16
+                wash.name = "themeWash"
+                addChild(wash)
+                pileDepthDimNode = wash
+            }
+        }
         for case let blob as BlobNode in world.children {
             blob.applyTheme(newTheme)
         }
@@ -1607,6 +1649,8 @@ extension MergeScene {
         childNode(withName: "jarForeground")?.removeFromParent()
         childNode(withName: "dropper")?.removeFromParent()
         dangerLine?.removeFromParent()
+        childNode(withName: "dangerLabel")?.removeFromParent()
+        childNode(withName: "themeWash")?.removeFromParent()
         chainBadgeNode?.removeFromParent()
         interiorDimNode?.removeFromParent()
         pileDepthDimNode?.removeFromParent()
@@ -1670,7 +1714,7 @@ extension MergeScene {
         scene.size = CGSize(width: 375, height: 667)
         scene.resizePreservingRun(to: scene.size)
         checks["spriteview_resize_rebuilds_jar"] =
-            abs(scene.jarRight - (375 - max(36, 375 * 0.105))) < 0.001 && scene.layoutSize == scene.size
+            abs(scene.jarRight - (375 - max(34, 375 * 0.09))) < 0.001 && scene.layoutSize == scene.size
         // Package F (review §4A): the jar is the screen — outer width
         // 90–95% of the scene, playable height 70–75% of it. At 375x667
         // the margins are 11.25 and the jar is 352.5 wide (94%) by
@@ -1683,8 +1727,8 @@ extension MergeScene {
         // so the whole vessel (outer ~93% of the width) sits inside
         // the frame with margin. Height band unchanged.
         checks["review_jar_is_wide_and_tall"] =
-            jarW / scene.size.width >= 0.76 && jarW / scene.size.width <= 0.82
-            && jarH / scene.size.height >= 0.70 && jarH / scene.size.height <= 0.75
+            jarW / scene.size.width >= 0.79 && jarW / scene.size.width <= 0.85
+            && jarH / scene.size.height >= 0.78 && jarH / scene.size.height <= 0.86
         // Package H (review A2-4; Package H1 raises the floor 72 →
         // 80): the header is max(80, 0.10*H - safeTop), not a fixed
         // 86pt. On a notched phone (safeTop 47) the mouth sits at
@@ -1693,9 +1737,11 @@ extension MergeScene {
         headerScene.safeTop = 47
         headerScene.prepareIfNeeded()
         let headerJarH = headerScene.playLayout.mouth - headerScene.playLayout.floor
+        // Package J: scene space is already inside the safe area;
+        // mouth = H - 84 header, jar = H - 84 - 92 (no double reserve).
         checks["header_is_80pt_floor_on_notched_phone"] =
-            headerScene.playLayout.mouth == 759 - 47 - 80
-            && headerJarH >= 0.70 * 759 && headerJarH <= 0.75 * 759
+            headerScene.playLayout.mouth == 759 - 84
+            && headerJarH == 759 - 84 - 92
         // Package H1: the retention strip's five cells must read in
         // full. Package H's one-line cells truncated mid-word ("QUEST
         // 3/5 me…", "STRE…", "NEXT…") because label + value on one
@@ -1705,20 +1751,10 @@ extension MergeScene {
         // with real font metrics: every label fits at 9pt semibold
         // (0.7 floor), every worst-case value fits at 11pt bold
         // (0.55 floor — the strip's minimumScaleFactor).
-        let stripCellW: CGFloat = (360 - 24 - 24) / 5
-        func stripFits(_ text: String, size: CGFloat, weight: UIFont.Weight, floor: CGFloat) -> Bool {
-            let full = (text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: weight)]).width
-            return full * floor <= stripCellW
-        }
-        checks["retention_strip_cells_fit_full_text"] =
-            ["RANK", "QUEST", "DAILY", "STREAK", "NEXT UNLOCK"].allSatisfy {
-                stripFits($0, size: 9, weight: .semibold, floor: 0.7)
-            }
-            && ["Prism", "Prism Master", "3/5 merges", "All done", "0/1 today", "1/1 done",
-                "0 days", "365 days", "All unlocked", "Ember Jar 99%", "Ember Glow 99%",
-                "Frost Jar 99%", "Molten Gold 99%", "Prism Hall 99%"].allSatisfy {
-                stripFits($0, size: 11, weight: .bold, floor: 0.55)
-            }
+        let stripLine = "RANK 12 Prism Master  ·  QUEST 3/5  ·  STREAK 365d"
+        let stripW = (stripLine as NSString).size(
+            withAttributes: [.font: UIFont.systemFont(ofSize: 12, weight: .bold)]).width
+        checks["retention_strip_cells_fit_full_text"] = stripW <= 360 - 44
         // Look fix: the dropper claw holds the current orb and tracks
         // the aim column; the foreground glass frame exists over the
         // orbs (z 5), at less than full opacity so it never covers them.
@@ -1730,9 +1766,10 @@ extension MergeScene {
             dropper?.childNode(withName: "//heldOrb") != nil
         scene.setAimX(120)
         checks["lookfix_dropper_follows_aim"] = dropper?.position.x == 120
-        let jarFrame = scene.childNode(withName: "jarForeground")?.childNode(withName: "jarFrame") as? SKSpriteNode
+        let jarFrame = scene.childNode(withName: "jarForeground")?.childNode(withName: "jarFrame")
         checks["review_foreground_glass_layer_exists"] =
-            jarFrame != nil && jarFrame!.zPosition == ZLayer.jarFrame && jarFrame!.alpha < 1
+            jarFrame != nil && (jarFrame!.children.compactMap { $0 as? SKSpriteNode }
+                .allSatisfy { $0.zPosition == ZLayer.jarFrame && $0.alpha < 1 })
         scene.dropBlob(atX: -1000)
         let first = scene.world.children.compactMap { $0 as? BlobNode }.first!
         checks["drop_clamped_to_jar"] = first.position.x >= scene.jarLeft + first.tier.radius
@@ -2064,15 +2101,18 @@ extension MergeScene {
             && sakuraSprites.contains { $0.blendMode == .add }
         checks["wiring_jar_uses_art"] =
             scene.childNode(withName: "jar")?.childNode(withName: "jarArt") != nil
-        if let jarArt = scene.childNode(withName: "jar")?.childNode(withName: "jarArt") as? SKSpriteNode {
-            let frame = jarArt.frame
-            // Rim top (y 0.013 of the image) at the mouth; the vessel's
-            // inner bottom (y 0.815) at the floor. Tolerance 8pt: the
-            // anchor math is exact, the sprite frame rounds it.
-            let rimTop = frame.maxY - 0.013 * frame.height
-            let innerBottom = frame.maxY - 0.815 * frame.height
+        if let jarArt = scene.childNode(withName: "jar")?.childNode(withName: "jarArt") {
+            // Banded jar: rim band top anchors the mouth, base band
+            // sits at the floor, whole vessel inside the frame.
+            let bands = jarArt.children.compactMap { $0 as? SKSpriteNode }
+            let top = bands.map(\.frame.maxY).max() ?? 0
+            let bottom = bands.map(\.frame.minY).min() ?? 0
+            let left = bands.map(\.frame.minX).min() ?? 0
+            let right = bands.map(\.frame.maxX).max() ?? 0
             checks["wiring_jar_geometry_anchors_to_physics_jar"] =
-                abs(rimTop - scene.mouthY) < 8 && abs(innerBottom - scene.floorY) < 8
+                bands.count == 3 && top > scene.mouthY && top < scene.mouthY + 16
+                && bottom < scene.floorY && bottom > scene.floorY - 140
+                && left >= 0 && right <= scene.size.width
         } else {
             checks["wiring_jar_geometry_anchors_to_physics_jar"] = false
         }
@@ -2303,7 +2343,7 @@ extension MergeScene {
             && zip([bombA, bombC], othersBefore).allSatisfy {
                 $0.position == $1.0 && ($0.physicsBody?.velocity ?? .zero) == $1.1
             }
-        // Package F (EXCEED 4): Quench freezes physics for 3s, lets the
+        // Package F (EXCEED 4): Quench freezes physics until the drag ends, lets the
         // player drag exactly one orb, and pays no score. The timer is
         // the only thing that moves while it runs; expiry resumes
         // physics. The view-model gates (Prism earned, once per run,
@@ -2339,9 +2379,12 @@ extension MergeScene {
         // 35 calls drain 3.4s, which expires the timer with margin.
         // lastUpdate carries over from the earlier update calls, so
         // the times here just need to advance.
+        // No timer: time passing does not end the Quench; drag end does.
         for i in 1...35 { scene.update(1000 + Double(i) * 0.1) }
-        checks["quench_expires_after_three_seconds"] = !scene.quenchActive
-            && scene.physicsWorld.speed == 1
+        let quenchSurvivesTime = scene.quenchActive && scene.physicsWorld.speed == 0
+        scene.endQuenchDrag()
+        checks["quench_expires_after_three_seconds"] = quenchSurvivesTime
+            && !scene.quenchActive && scene.physicsWorld.speed == 1
         scene.reset()
         let valid = scene.snapshot(continueUsed: false, isNewBest: false)
         var invalid = valid

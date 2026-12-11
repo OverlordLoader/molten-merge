@@ -167,8 +167,8 @@ enum GlassRenderer {
         let frame = UIGraphicsImageRenderer(size: size).image { ctx in
             image.draw(at: .zero)
             ctx.cgContext.setBlendMode(.clear)
-            ctx.cgContext.fill(CGRect(x: size.width * 0.185, y: size.height * 0.20,
-                                      width: size.width * 0.63, height: size.height * 0.61))
+            ctx.cgContext.fill(CGRect(x: size.width * 0.185, y: size.height * 0.16,
+                                      width: size.width * 0.63, height: size.height * 0.65))
         }
         return SKTexture(image: frame)
     }()
@@ -176,26 +176,54 @@ enum GlassRenderer {
     /// The foreground glass node. Uses jarSpriteGeometry, so the frame
     /// aligns exactly with the rear jar. Returns an empty node when the
     /// art is missing; the rear jar's procedural fallback covers it.
-    static func jarForegroundNode(rect: CGRect, tint: UIColor? = nil) -> SKNode {
+    /// Package J: the jar art is drawn in three horizontal bands —
+    /// rim, wall columns, base — so a tall jar stretches only the
+    /// straight columns. Whole-sprite scaling distorted the vessel
+    /// ~20% on short/wide phones and would squash the rim/base now
+    /// that the jar is its intended height. Band heights use the
+    /// native 1024x1280 aspect exactly (rim/base within 2% native);
+    /// the mid band absorbs the height difference. The foreground
+    /// cutout starts at image y 0.16 so no 0.45-alpha sheet sits
+    /// over the danger zone (other-guys review).
+    static func bandedJar(texture: SKTexture, rect: CGRect, z: CGFloat,
+                          alpha: CGFloat, tint: UIColor?, name: String) -> SKNode {
         let root = SKNode()
-        guard let frame = jarFrameTexture else { return root }
-        let geometry = jarSpriteGeometry(rect: rect)
-        let sprite = SKSpriteNode(texture: frame)
-        sprite.size = geometry.size
-        sprite.position = geometry.position
-        // Review §4E layer table: front glass/rim 40 (above the orbs at
-        // 2, below the claw at 45). Alpha 0.45 (Package H: the cutout
-        // now matches the physics interior, so the rim no longer sits
-        // on wall-adjacent orbs; Package F used 0.30 for that reason).
-        sprite.zPosition = ZLayer.jarFrame
-        sprite.alpha = 0.45
-        sprite.name = "jarFrame"
-        if let tint {
-            sprite.color = tint
-            sprite.colorBlendFactor = 0.35
+        root.name = name
+        let jarLeft = rect.minX + 12, jarRight = rect.maxX - 12
+        let floorY = rect.minY + 12, mouthY = rect.maxY - 24
+        let spriteW = (jarRight - jarLeft) / 0.63
+        let scale = spriteW / 1024
+        let topH = 0.20 * 1280 * scale
+        let botH = 0.19 * 1280 * scale
+        let topBandTop = mouthY + 0.013 * 1280 * scale
+        let botBandTop = floorY + 0.005 * 1280 * scale
+        // Texture rects are y-up: top band image y 0...0.20 is
+        // texture y 0.80...1.0, and so on.
+        let bands: [(CGRect, CGFloat, CGFloat)] = [
+            (CGRect(x: 0, y: 0.80, width: 1, height: 0.20), topH, topBandTop - topH / 2),
+            (CGRect(x: 0, y: 0.19, width: 1, height: 0.61),
+             (topBandTop - topH) - botBandTop, (topBandTop - topH + botBandTop) / 2),
+            (CGRect(x: 0, y: 0, width: 1, height: 0.19), botH, botBandTop - botH / 2),
+        ]
+        for (texRect, height, centerY) in bands {
+            let sprite = SKSpriteNode(texture: SKTexture(rect: texRect, in: texture))
+            sprite.size = CGSize(width: spriteW, height: height)
+            sprite.position = CGPoint(x: (jarLeft + jarRight) / 2, y: centerY)
+            sprite.zPosition = z
+            sprite.alpha = alpha
+            if let tint {
+                sprite.color = tint
+                sprite.colorBlendFactor = 0.35
+            }
+            root.addChild(sprite)
         }
-        root.addChild(sprite)
         return root
+    }
+
+    static func jarForegroundNode(rect: CGRect, tint: UIColor? = nil) -> SKNode {
+        guard let frame = jarFrameTexture else { return SKNode() }
+        return bandedJar(texture: frame, rect: rect, z: ZLayer.jarFrame,
+                         alpha: 0.45, tint: tint, name: "jarFrame")
     }
 
     // MARK: - Dropper claw (look fix)
@@ -215,8 +243,12 @@ enum GlassRenderer {
     /// physics radius; the held orb shows at 0.72 scale.
     static func dropperContents(radius: CGFloat, tier: BlobTier, theme: BlobTheme) -> SKNode {
         let root = SKNode()
-        let brass = UIColor(red: 0.72, green: 0.55, blue: 0.25, alpha: 1)
-        let brassDark = UIColor(red: 0.45, green: 0.33, blue: 0.13, alpha: 1)
+        let brass = theme == .frostbite
+            ? UIColor(red: 0.62, green: 0.74, blue: 0.88, alpha: 1)
+            : UIColor(red: 0.72, green: 0.55, blue: 0.25, alpha: 1)
+        let brassDark = theme == .frostbite
+            ? UIColor(red: 0.30, green: 0.42, blue: 0.60, alpha: 1)
+            : UIColor(red: 0.45, green: 0.33, blue: 0.13, alpha: 1)
         let obsidian = UIColor(white: 0.13, alpha: 1)
         let displayRadius = radius * 0.72
         let hubY = displayRadius + 10
@@ -465,6 +497,35 @@ enum GlassRenderer {
             let artSprite = SKSpriteNode(texture: art)
             artSprite.size = CGSize(width: spriteSize, height: spriteSize)
             artSprite.zPosition = 2
+            if theme == .classic {
+                // Mock hue ladder (other-guys review): Classic art
+                // tiers 1-3 are three oranges. Tint toward the
+                // approved ladder — amber / orange / BLUE / red /
+                // purple / pale prism — and add tier pips so identity
+                // never rides on hue alone.
+                let ladder: [UIColor] = [
+                    UIColor(red: 1.0, green: 0.72, blue: 0.10, alpha: 1),
+                    UIColor(red: 1.0, green: 0.42, blue: 0.05, alpha: 1),
+                    UIColor(red: 0.15, green: 0.45, blue: 1.0, alpha: 1),
+                    UIColor(red: 0.92, green: 0.12, blue: 0.22, alpha: 1),
+                    UIColor(red: 0.55, green: 0.25, blue: 1.0, alpha: 1),
+                    UIColor(red: 0.85, green: 0.75, blue: 1.0, alpha: 1),
+                ]
+                artSprite.color = ladder[tier.rawValue]
+                artSprite.colorBlendFactor = tier == .prism ? 0.25 : 0.55
+                let pips = tier.rawValue + 1
+                for i in 0..<pips {
+                    let pip = SKShapeNode(circleOfRadius: max(1.6, radius * 0.07))
+                    pip.fillColor = SKColor(white: 1, alpha: 0.92)
+                    pip.strokeColor = SKColor(white: 0, alpha: 0.35)
+                    pip.lineWidth = 0.7
+                    let spread = CGFloat(pips - 1) * radius * 0.24
+                    pip.position = CGPoint(x: -spread / 2 + CGFloat(i) * radius * 0.24,
+                                           y: -radius * 0.62)
+                    pip.zPosition = 3
+                    root.addChild(pip)
+                }
+            }
             root.addChild(artSprite)
             if tier == .prism {
                 let sparks = emberEmitter()
@@ -737,17 +798,8 @@ enum GlassRenderer {
     static func jarNode(rect: CGRect, tint: UIColor? = nil) -> SKNode {
         let root = SKNode()
         if let jarArt = artTexture(named: "jar-glass") {
-            let geometry = jarSpriteGeometry(rect: rect)
-            let sprite = SKSpriteNode(texture: jarArt)
-            sprite.size = geometry.size
-            sprite.position = geometry.position
-            sprite.zPosition = ZLayer.rearJar
-            sprite.name = "jarArt"
-            if let tint {
-                sprite.color = tint
-                sprite.colorBlendFactor = 0.35
-            }
-            root.addChild(sprite)
+            root.addChild(bandedJar(texture: jarArt, rect: rect, z: ZLayer.rearJar,
+                                    alpha: 1, tint: tint, name: "jarArt"))
             return root
         }
         // Fallback when the asset is missing: the old procedural outline.

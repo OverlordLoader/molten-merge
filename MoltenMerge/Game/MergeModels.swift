@@ -49,28 +49,24 @@ enum BlobTier: Int, CaseIterable, Identifiable, Codable {
         }
     }
 
-    /// Visual radius in points — and the physics collision radius: the
-    /// rendered disc and the physics body use this one number (review
-    /// §1D), so a radius change re-proportions both at once.
-    /// Package J (Dec 11, Henry: "Maybe it needs to start a little
-    /// smaller in size and grow up bigger"): diameters 26/36/50/68/
-    /// 92/124 — smaller start, wider growth (ratios ~1.35–1.39, all
-    /// below √2 so a merge still releases disk area). Against the
-    /// reframed ~308pt interior (Package J jar margin) Prism is ~40%
-    /// of the interior width, in the mock/reference band (Fruit Merge
-    /// 35–40%, Suika 45–50%), up from ~29% when the jar ran edge to
-    /// edge. The density gate is re-proved on this curve in the
-    /// --show-density-gate-* launches, not assumed.
-    /// The body is 0.94x the visual radius (BlobNode) as a fixed
-    /// contact tolerance — documented, not a cosmetic.
+    /// Visual radius in points — and the physics collision radius.
+    /// Package J (Henry Dec 11 + other-guys review): diameters
+    /// 28/38/52/72/96/132. Start smaller than the old 32, top grown
+    /// to 132 = ~40% of the ~330pt interior (Fruit Merge band), and
+    /// the Ruby->Violet step crosses sqrt(2) so a top-tier merge
+    /// adds area instead of draining it — the old all-below-sqrt(2)
+    /// ladder is why crowding took 136-238 drops. Drop mix shifts up
+    /// (28/28/24/20) for the same pacing reason: crowded state
+    /// target 40-70 drops, asserted in the density launches.
+    /// Body is 0.94x visual radius (BlobNode), documented tolerance.
     var radius: CGFloat {
         switch self {
-        case .spark: return 13
-        case .ember: return 18
-        case .flame: return 25
-        case .ruby: return 34
-        case .star: return 46
-        case .prism: return 62
+        case .spark: return 14
+        case .ember: return 19
+        case .flame: return 26
+        case .ruby: return 36
+        case .star: return 48
+        case .prism: return 66
         }
     }
 
@@ -92,9 +88,9 @@ enum BlobTier: Int, CaseIterable, Identifiable, Codable {
     static func randomDropTier() -> BlobTier {
         let roll = Double.random(in: 0..<1)
         switch roll {
-        case ..<0.36: return .spark
-        case ..<0.64: return .ember
-        case ..<0.84: return .flame
+        case ..<0.28: return .spark
+        case ..<0.56: return .ember
+        case ..<0.80: return .flame
         default: return .ruby
         }
     }

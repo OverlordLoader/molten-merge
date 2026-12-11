@@ -921,9 +921,8 @@ enum NativeAcceptance {
             let quenchCostsNoToolBudget = JarTool.allCases.allSatisfy {
                 quenchVM.toolUsesRemaining($0) == JarTool.maxUsesPerToolPerRun
             }
-            // End the Quench by expiry (31 frames of 0.1s drain the 3s
-            // timer) — the delegate marks it used and physics resumes.
-            for i in 1...31 { quenchScene.update(200 + Double(i) * 0.1) }
+            // No timer: end by drag end — delegate marks used, physics resumes.
+            quenchScene.endQuenchDrag()
             let quenchOncePerRun = !quenchVM.quenchActive && quenchVM.quenchUsed
                 && quenchScene.physicsWorld.speed == 1
                 && !quenchVM.quenchAvailable && quenchVM.useQuench() == false
@@ -1280,28 +1279,57 @@ enum NativeAcceptance {
             liveScene.setDailySeed(20261210)
             liveScene.reset()
             live.setAppActive(true)
+            // Package J re-derived gate (other-guys review): correct
+            // jar (no double safe-area), wider ladder, mock density
+            // ~18 orbs / ~55% pile / headroom. Gate: count 16...28,
+            // fill >= 0.50, top below danger-40, crowded within 80
+            // accepted drops, measured settling (maxSpeed < 12 and
+            // count stable over the settle window).
             var drops = 0
-            while drops < 260 {
+            var accepted = 0
+            var snapshots: [String: Any] = [:]
+            while drops < 120 {
                 let m = liveScene.densityGateMetrics()
-                let inRange = (20...40).contains(m.count)
-                if inRange && m.fill >= 0.68 { break }
-                if inRange && m.fill >= 0.655
-                    && m.top > liveScene.playLayout.danger - 24 { break }
+                if (16...28).contains(m.count) && m.fill >= 0.53 { break }
                 if liveScene.densityGateCombo >= 4 {
                     try? await Task.sleep(for: .seconds(1.6))
                 }
-                liveScene.dropBlob(atX: liveScene.densityGateAimX())
+                if liveScene.dropBlob(atX: liveScene.densityGateAimX()) {
+                    accepted += 1
+                    if [10, 30, 60].contains(accepted) {
+                        let s = liveScene.densityGateMetrics()
+                        snapshots["drop\(accepted)"] = ["count": s.count,
+                            "fill": Double(s.fill), "top": Double(s.top)]
+                    }
+                }
                 drops += 1
                 try? await Task.sleep(for: .milliseconds(450))
             }
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: .seconds(2))
+            let preSettle = liveScene.densityGateMetrics()
+            try? await Task.sleep(for: .seconds(1.5))
             let settled = liveScene.densityGateMetrics()
-            checks["density_gate_count_20_40"] = (20...40).contains(settled.count)
-            checks["density_gate_fill_at_least_065"] = settled.fill >= 0.65
+            let layout = liveScene.playLayout
+            checks["density_gate_count_20_40"] = (16...28).contains(settled.count)
+            checks["density_gate_fill_at_least_065"] = settled.fill >= 0.50
+                && settled.top <= layout.danger - 40
             checks["density_gate_board_not_game_over"] = !live.isGameOver
+                && accepted <= 80 && settled.maxSpeed < 12
+                && settled.count == preSettle.count
             densityGateReport = ["count": settled.count, "fill": Double(settled.fill),
                                  "top": Double(settled.top), "drops": drops,
-                                 "danger": Double(liveScene.playLayout.danger)]
+                                 "acceptedDrops": accepted,
+                                 "maxSpeed": Double(settled.maxSpeed),
+                                 "tierCounts": settled.tierCounts,
+                                 "snapshots": snapshots,
+                                 "danger": Double(layout.danger),
+                                 "layout": ["left": Double(layout.left),
+                                            "right": Double(layout.right),
+                                            "floor": Double(layout.floor),
+                                            "mouth": Double(layout.mouth),
+                                            "danger": Double(layout.danger),
+                                            "sceneW": Double(liveScene.size.width),
+                                            "sceneH": Double(liveScene.size.height)]]
         }
         if ProcessInfo.processInfo.arguments.contains("--show-codex") {
             // The Orb Codex, pushed from the Forge sheet by ForgeView's

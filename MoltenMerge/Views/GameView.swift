@@ -948,7 +948,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             && (scene?.isCrowded ?? false) && !quenchActive
     }
 
-    /// Starts a Quench (EXCEED 4): freezes physics for 3s while the
+    /// Starts a Quench (EXCEED 4): freezes physics while the
     /// player drags one orb. Returns false when unavailable.
     func useQuench() -> Bool {
         guard quenchAvailable, let scene else { return false }
@@ -957,7 +957,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         return true
     }
 
-    /// The Quench ended (drag done or 3s expired): the use is spent,
+    /// The Quench ended (drag done or cancelled): the use is spent,
     /// physics has resumed. Called by the scene delegate.
     func mergeSceneQuenchDidEnd(_ scene: MergeScene) {
         quenchActive = false
@@ -1571,23 +1571,33 @@ struct GameView: View {
                                     // every tool — state rides on the
                                     // icon + background tint. The full
                                     // sentence stays in accessibilityLabel.
-                                    HStack(spacing: 4) {
-                                        Image(systemName: used ? "checkmark.circle.fill" : (earned ? tool.systemImage : "lock.fill"))
-                                        Text(tool.name)
+                                    VStack(spacing: 1) {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: used ? "checkmark.circle.fill" : (earned ? tool.systemImage : "lock.fill"))
+                                            Text(tool.name)
+                                        }
+                                        .font(.subheadline.weight(.bold))
+                                        Text(used ? "USED" : (earned ? "READY" : "LOCKED"))
+                                            .font(.system(size: 9, weight: .black))
+                                            .foregroundColor(.white.opacity(0.65))
                                     }
-                                    .font(.subheadline.weight(.bold))
                                     .foregroundColor(.white.opacity(earned ? 0.95 : 0.45))
                                     .frame(width: toolWidth, height: 44)
-                                    .background(ready ? Color(red: 0.32, green: 0.22, blue: 0.08) : Color(red: 0.07, green: 0.06, blue: 0.08))
+                                    .background(ready ? (store.selectedTheme == .frostbite
+                                        ? Color(red: 0.10, green: 0.28, blue: 0.48)
+                                        : Color(red: 0.32, green: 0.22, blue: 0.08))
+                                        : Color(red: 0.07, green: 0.06, blue: 0.08))
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
                                     .overlay(RoundedRectangle(cornerRadius: 12)
-                                        .stroke(Color(red: 0.9, green: 0.65, blue: 0.25).opacity(ready ? 0.9 : 0.5), lineWidth: 1))
+                                        .stroke((store.selectedTheme == .frostbite
+                                            ? Color(red: 0.45, green: 0.75, blue: 1.0)
+                                            : Color(red: 0.9, green: 0.65, blue: 0.25)).opacity(ready ? 0.9 : 0.5), lineWidth: 1))
                                 }
                                 .disabled(used)
                                 .accessibilityLabel(tool.name + " tool: " + tool.detail + " " + stateText)
                             }
                         }
-                        .padding(.bottom, 4)
+                        .padding(.bottom, 2)
                     }
                     // Tier strip: the miniature progression ladder — our
                     // actual six tiers up to Prism, Batch 1 art, each
@@ -1604,7 +1614,7 @@ struct GameView: View {
                             .foregroundColor(.white.opacity(0.55))
                         ForEach(BlobTier.allCases) { tier in
                             BlobPreviewView(tier: tier, theme: store.selectedTheme,
-                                            size: 20, proportionalAnchor: .prism).equatable()
+                                            size: 24, proportionalAnchor: .prism).equatable()
                             if tier != .prism {
                                 Image(systemName: "chevron.right")
                                     .font(.caption2.weight(.bold))
@@ -1740,13 +1750,13 @@ private struct HUDView: View {
                 statusLine
                     .padding(.top, 16)
                 Spacer()
-                VStack(spacing: 2) {
+                HStack(spacing: 5) {
                     Text("NEXT")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundColor(.white.opacity(0.55))
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(.white.opacity(0.75))
                     BlobPreviewView(tier: viewModel.nextTier,
-                                    theme: store.selectedTheme, size: 30,
-                                    proportionalAnchor: .ruby).equatable()
+                                    theme: store.selectedTheme, size: 38,
+                                    proportionalAnchor: .flame).equatable()
                 }
                 Button {
                     SoundManager.shared.play(.click)
@@ -1813,7 +1823,13 @@ private struct HUDView: View {
                         .overlay(Capsule().stroke(Color(red: 0.9, green: 0.65, blue: 0.25), lineWidth: 1))
                         .transition(.scale.combined(with: .opacity))
                 } else {
-                    RetentionStripView(viewModel: viewModel)
+                    // One readable line (other-guys review): the five-cell
+                    // strip shrank to ~6pt. Rank/quest/streak at 12pt.
+                    Text(retentionLine)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.white.opacity(0.92))
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .padding(.horizontal, 10)
@@ -1831,6 +1847,15 @@ private struct HUDView: View {
     /// Bomb target selection bar (review §4D), compact 28pt: appears
     /// only while picking. REMOVE is disabled until an orb is picked;
     /// CANCEL costs nothing. Moved here from the footer (Package H).
+    private var retentionLine: String {
+        var parts = ["RANK \(viewModel.forgeRank) \(ForgeRank.title(for: viewModel.forgeRank))"]
+        if let instance = viewModel.firstIncompleteQuest, let def = instance.definition {
+            parts.append("QUEST \(min(viewModel.progress(for: def), def.target))/\(def.target)")
+        }
+        parts.append("STREAK \(viewModel.dailyStreak)d")
+        return parts.joined(separator: "  ·  ")
+    }
+
     @ViewBuilder
     private var bombBar: some View {
         HStack(spacing: 10) {
@@ -1872,7 +1897,7 @@ private struct HUDView: View {
 
     /// Quench button (EXCEED 4), compact 28pt: appears only while the
     /// Quench is available (Prism earned, pile crowded). One button,
-    /// one use — it starts the 3s freeze. Moved here from the footer
+    /// one use — it starts the freeze. Moved here from the footer
     /// (Package H). The full sentence stays in accessibilityLabel.
     @ViewBuilder
     private var quenchButton: some View {
@@ -1892,7 +1917,7 @@ private struct HUDView: View {
             .background(Color(red: 0.25, green: 0.5, blue: 0.75).opacity(0.9))
             .clipShape(Capsule())
         }
-        .accessibilityLabel("Quench: freeze the jar for 3 seconds and drag one orb")
+        .accessibilityLabel("Quench: freeze the jar and drag one orb")
     }
 
     /// Quench active hint, compact 28pt: the freeze is running.
@@ -2073,7 +2098,7 @@ struct BlobPreviewView: View, Equatable {
         scene.backgroundColor = .clear
         let radius: CGFloat
         if let anchor = proportionalAnchor {
-            radius = max(size * 0.22, tier.radius * (size * 0.30 / anchor.radius))
+            radius = max(size * 0.22, size * 0.30 * sqrt(tier.radius / anchor.radius))
         } else {
             radius = size * 0.30
         }
