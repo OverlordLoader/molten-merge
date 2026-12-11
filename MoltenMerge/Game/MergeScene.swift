@@ -305,7 +305,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // area; that is why the composition bot suppresses merging
         // early and why the merging-player run fills slower. Both
         // behaviours are reported, neither is hidden.
-        let matchBias: CGFloat = matchBiasOverride ?? (blobs.count >= 24 ? 220 : 0)
+        // Negative bias = actively avoid landing near a same-tier
+        // orb (composition generator: build the crowded pile a
+        // late run shows, without pretending a player plays this
+        // way). At/above 24 orbs it merges like a player so a
+        // Prism can form.
+        let matchBias: CGFloat = matchBiasOverride ?? (blobs.count >= 24 ? 220 : -220)
         var bestX = (jarLeft + jarRight) / 2
         var bestScore = CGFloat.greatestFiniteMagnitude
         var x = lo

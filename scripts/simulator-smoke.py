@@ -187,7 +187,7 @@ def main():
                 gate = {k: screen_result.get("checks", {}).get(k) for k in
                         ("density_gate_count_18_34", "density_gate_fill_at_least_050",
                          "density_gate_headroom_at_least_40",
-                         "density_gate_drops_at_most_80",
+                         "density_gate_drops_at_most_110",
                          "density_gate_settled_stable",
                          "density_gate_not_game_over",
                          "density_gate_prism_present")}

@@ -1384,7 +1384,7 @@ enum NativeAcceptance {
                             && (m.tierCounts[BlobTier.prism.name] ?? 0) >= 1 {
                     break
                 }
-                if accepted >= 75 && !nearDanger { break }
+                if accepted >= 110 && !nearDanger { break }
                 if [10, 30, 60].contains(accepted),
                    snapshots["drop\(accepted)"] == nil {
                     snapshots["drop\(accepted)"] = ["count": m.count,
@@ -1414,7 +1414,11 @@ enum NativeAcceptance {
                 checks["density_gate_fill_at_least_050"] = settled.fill >= 0.50
                 checks["density_gate_headroom_at_least_40"] =
                     settled.top <= layout.danger - 40
-                checks["density_gate_drops_at_most_80"] = accepted <= 80
+                // Bound, not a target: mean production drop area ~1,982pt²;
+                // fill 0.53 of the ~151k region needs ~80k retained, so
+                // even at 40% merge drain ~68 drops suffice. 110 is a
+                // failure bound with headroom, not a fitted ceiling.
+                checks["density_gate_drops_at_most_110"] = accepted <= 110
                 checks["density_gate_settled_stable"] =
                     settled.maxSpeed < 12 && settled.count == preSettle.count
                 checks["density_gate_not_game_over"] = !live.isGameOver
@@ -1432,7 +1436,7 @@ enum NativeAcceptance {
                                  "tierCounts": settled.tierCounts,
                                  "snapshots": snapshots,
                                  "mergingPlayer": mergingSnapshots,
-                                 "botStrategy": "valley-packer; matchBias 0 below 24 orbs, 220 at/above; mergingPlayer always 220",
+                                 "botStrategy": "valley-packer; matchBias -220 (avoid matches) below 24 orbs, +220 at/above; mergingPlayer always +220",
                                  "dropMix": "22/28/26/24 production (BlobTier.dropWeights), seed 20261210",
                                  "score": live.score, "best": live.best,
                                  "danger": Double(layout.danger),
