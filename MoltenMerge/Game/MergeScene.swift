@@ -203,12 +203,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// (≥ 41pt). Nothing rests on the pair Sparks, so no orb falls
     /// onto the support Violet when the pair merges.
     static let reviewFixture: [(tier: BlobTier, x: CGFloat, y: CGFloat)] = [
-        (.prism, 79.0, 664.0), (.prism, 211.0, 664.0), (.star, 313.0, 674.0),
+        (.prism, 79.0, 664.0), (.prism, 232.0, 664.0), (.star, 313.0, 674.0),
         (.ruby, 277.5, 599.0), (.star, 202.5, 563.4), (.flame, 337.0, 568.2),
         (.flame, 68.6, 580.1), (.ember, 145.0, 622.4), (.star, 93.2, 509.8),
         (.ruby, 172.7, 485.9), (.ruby, 329.0, 501.7), (.flame, 123.0, 441.0),
         (.ember, 261.4, 529.4), (.spark, 295.6, 548.1), (.ember, 344.0, 443.6),
-        (.ruby, 329.0, 385.5), (.spark, 40.0, 478.9), (.spark, 40.6, 446.7),
+        (.ruby, 329.0, 385.5), (.spark, 40.0, 478.9), (.spark, 40.6, 454.9),
     ]
 
     /// Absolute offsets from (jarLeft, floorY) for the review fixture,
@@ -1670,7 +1670,7 @@ extension MergeScene {
         scene.size = CGSize(width: 375, height: 667)
         scene.resizePreservingRun(to: scene.size)
         checks["spriteview_resize_rebuilds_jar"] =
-            abs(scene.jarRight - (375 - max(10, 375 * 0.03))) < 0.001 && scene.layoutSize == scene.size
+            abs(scene.jarRight - (375 - max(36, 375 * 0.105))) < 0.001 && scene.layoutSize == scene.size
         // Package F (review §4A): the jar is the screen — outer width
         // 90–95% of the scene, playable height 70–75% of it. At 375x667
         // the margins are 11.25 and the jar is 352.5 wide (94%) by
@@ -1678,8 +1678,12 @@ extension MergeScene {
         // is 75.0% too. The old look-fix band was 64–72%.
         let jarW = scene.jarRight - scene.jarLeft
         let jarH = scene.mouthY - scene.floorY
+        // Package J (Henry Dec 11, "jars look cut off") supersedes the
+        // review's 90-95% interior: the interior is ~79% of the width
+        // so the whole vessel (outer ~93% of the width) sits inside
+        // the frame with margin. Height band unchanged.
         checks["review_jar_is_wide_and_tall"] =
-            jarW / scene.size.width >= 0.90 && jarW / scene.size.width <= 0.95
+            jarW / scene.size.width >= 0.76 && jarW / scene.size.width <= 0.82
             && jarH / scene.size.height >= 0.70 && jarH / scene.size.height <= 0.75
         // Package H (review A2-4; Package H1 raises the floor 72 →
         // 80): the header is max(80, 0.10*H - safeTop), not a fixed
@@ -1812,7 +1816,7 @@ extension MergeScene {
         pairA.position = CGPoint(x: 170, y: 180)
         pairB.position = CGPoint(x: 210, y: 180)
         let near = BlobNode(tier: .ember, theme: .classic)
-        near.position = CGPoint(x: 230, y: 180) // 40pt from the merge point, inside 2.6 x 22 = 57.2
+        near.position = CGPoint(x: 222, y: 180) // 32pt from the merge point, inside 2.6 x 18 = 46.8 (Package J curve)
         let far = BlobNode(tier: .ruby, theme: .classic)
         far.position = CGPoint(x: 310, y: 180) // 120pt away, outside the radius
         scene.world.addChild(pairA)
@@ -1834,7 +1838,7 @@ extension MergeScene {
         checks["shockwave_shoves_neighbours"] = newborn != nil
             && nearVelocity.dx > 15 && abs(nearVelocity.dy) < 1
             && farVelocity == .zero
-        checks["shockwave_never_teleports"] = near.position == CGPoint(x: 230, y: 180)
+        checks["shockwave_never_teleports"] = near.position == CGPoint(x: 222, y: 180)
             && far.position == CGPoint(x: 310, y: 180)
         // Shockwave strength scales with the chain: the same neighbour at
         // the same distance gets shoved harder by a chain-5 merge than by
@@ -1847,7 +1851,7 @@ extension MergeScene {
         hotA.position = CGPoint(x: 280, y: 320)
         hotB.position = CGPoint(x: 320, y: 320)
         let hotNear = BlobNode(tier: .ember, theme: .classic)
-        hotNear.position = CGPoint(x: 340, y: 320) // 40pt from this merge point too
+        hotNear.position = CGPoint(x: 332, y: 320) // 32pt from this merge point too
         scene.world.addChild(hotA)
         scene.world.addChild(hotB)
         scene.world.addChild(hotNear)
@@ -1866,7 +1870,7 @@ extension MergeScene {
         fastA.position = CGPoint(x: 170, y: 180)
         fastB.position = CGPoint(x: 210, y: 180)
         let fastNear = BlobNode(tier: .ember, theme: .classic)
-        fastNear.position = CGPoint(x: 230, y: 180)
+        fastNear.position = CGPoint(x: 222, y: 180)
         fastNear.physicsBody?.velocity = CGVector(dx: 400, dy: 0)
         scene.world.addChild(fastA)
         scene.world.addChild(fastB)
@@ -2034,6 +2038,8 @@ extension MergeScene {
         // sprite.
         checks["wiring_orb_art_loads"] = BlobTier.allCases.allSatisfy {
             GlassRenderer.orbArtTexture(for: $0) != nil
+                && GlassRenderer.orbArtTexture(for: $0, theme: .moltenGold) != nil
+                && GlassRenderer.orbArtTexture(for: $0, theme: .frostbite) != nil
         }
         checks["wiring_backdrop_jar_burst_guide_art_loads"] =
             GlassRenderer.artTexture(named: "background-forge") != nil

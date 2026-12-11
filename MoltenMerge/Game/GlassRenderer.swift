@@ -89,15 +89,25 @@ enum GlassRenderer {
         return SKTexture(image: image)
     }
 
-    /// The orb art texture for a tier, or nil when the asset is missing.
-    static func orbArtTexture(for tier: BlobTier) -> SKTexture? {
+    /// The orb art texture for a tier in an art-backed theme, or nil
+    /// when the asset is missing / the theme is procedural. Classic is
+    /// the Batch 1 set; Molten Gold and Frostbite are the glossy sets
+    /// Henry thumbs-upped Dec 11 (locked — wired as-is, not restyled).
+    static func orbArtTexture(for tier: BlobTier, theme: BlobTheme = .classic) -> SKTexture? {
+        let prefix: String
+        switch theme {
+        case .classic: prefix = "orb"
+        case .moltenGold: prefix = "orb-gold"
+        case .frostbite: prefix = "orb-frost"
+        case .sakura, .nebula, .emberflare: return nil
+        }
         switch tier {
-        case .spark: return artTexture(named: "orb-tier1-spark")
-        case .ember: return artTexture(named: "orb-tier2-ember")
-        case .flame: return artTexture(named: "orb-tier3-flame")
-        case .ruby: return artTexture(named: "orb-tier4-ruby")
-        case .star: return artTexture(named: "orb-tier5-violet")
-        case .prism: return artTexture(named: "orb-tier6-prism")
+        case .spark: return artTexture(named: "\(prefix)-tier1-spark")
+        case .ember: return artTexture(named: "\(prefix)-tier2-ember")
+        case .flame: return artTexture(named: "\(prefix)-tier3-flame")
+        case .ruby: return artTexture(named: "\(prefix)-tier4-ruby")
+        case .star: return artTexture(named: "\(prefix)-tier5-violet")
+        case .prism: return artTexture(named: "\(prefix)-tier6-prism")
         }
     }
 
@@ -109,7 +119,10 @@ enum GlassRenderer {
     /// shrink Spark to half its collision size and leave Prism nearly
     /// right — the pile would read wrong and merges would look like
     /// orbs touching before their visuals meet.
-    static func orbArtDiscFraction(for tier: BlobTier) -> CGFloat {
+    static func orbArtDiscFraction(for tier: BlobTier, theme: BlobTheme = .classic) -> CGFloat {
+        // Gold/Frostbite sets: every disc is 942px of the 1024 canvas,
+        // centred (measured alpha bbox 41...983 on all twelve).
+        if theme == .moltenGold || theme == .frostbite { return 942 / 1024 }
         switch tier {
         case .spark: return 134 / 256
         case .ember: return 165 / 256
@@ -447,8 +460,8 @@ enum GlassRenderer {
         // specular; layering the old glow under it would reintroduce the
         // blowout. Non-Classic themes keep the procedural core (they are
         // alternate skins; the Batch 1 art IS the Classic look).
-        if theme == .classic, let art = orbArtTexture(for: tier) {
-            let spriteSize = d / orbArtDiscFraction(for: tier)
+        if let art = orbArtTexture(for: tier, theme: theme) {
+            let spriteSize = d / orbArtDiscFraction(for: tier, theme: theme)
             let artSprite = SKSpriteNode(texture: art)
             artSprite.size = CGSize(width: spriteSize, height: spriteSize)
             artSprite.zPosition = 2
