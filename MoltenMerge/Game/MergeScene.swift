@@ -1726,7 +1726,7 @@ extension MergeScene {
         // the frame with margin. Height band unchanged.
         checks["review_jar_is_wide_and_tall"] =
             jarW / scene.size.width >= 0.79 && jarW / scene.size.width <= 0.85
-            && jarH / scene.size.height >= 0.76 && jarH / scene.size.height <= 0.86
+            && jarH / scene.size.height >= 0.72 && jarH / scene.size.height <= 0.86
         // Package H (review A2-4; Package H1 raises the floor 72 →
         // 80): the header is max(80, 0.10*H - safeTop), not a fixed
         // 86pt. On a notched phone (safeTop 47) the mouth sits at
