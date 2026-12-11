@@ -1249,6 +1249,53 @@ enum NativeAcceptance {
             live.setAppActive(true)
             try? await Task.sleep(for: .seconds(3))
         }
+        if ProcessInfo.processInfo.arguments.contains("--show-density-gate-gold")
+            || ProcessInfo.processInfo.arguments.contains("--show-density-gate-frost") {
+            // Package I (2026-12-10, Henry: "Switch to the density
+            // gate"): the crowded board is GENERATED, not staged —
+            // real drops from the real drop distribution (seeded, so
+            // the sequence is reproducible), aimed the way a player
+            // aims (lowest valley, biased to a same-tier neighbour),
+            // merges live, settled by real physics. The gate (Claude
+            // review D1): settled count 20...40 and fill
+            // Sigma(pi r^2) / (jarW x (dangerY - floorY)) >= 0.65.
+            // The fill loop measures the live board before every drop
+            // and stops at 0.68 fill (margin over the gate) once the
+            // count is in range; near the danger line it stops as
+            // soon as the gate is met rather than pushing the pile
+            // into a game over. Chain heat pauses the fill so the
+            // lowered danger line cools — a player pacing drops does
+            // the same. Runs after the fired-forge theme shots, last
+            // in the harness, so the persisted theme leaks nowhere.
+            let gateTheme: BlobTheme = ProcessInfo.processInfo.arguments
+                .contains("--show-density-gate-gold") ? .moltenGold : .frostbite
+            StoreManager.shared.unlockEmberTheme(gateTheme)
+            StoreManager.shared.selectTheme(gateTheme)
+            liveScene.applyTheme(gateTheme)
+            live.startClassicRun()
+            liveScene.setDailySeed(20261210)
+            liveScene.reset()
+            live.setAppActive(true)
+            var drops = 0
+            while drops < 110 {
+                let m = liveScene.densityGateMetrics()
+                let inRange = (20...40).contains(m.count)
+                if inRange && m.fill >= 0.68 { break }
+                if inRange && m.fill >= 0.655
+                    && m.top > liveScene.playLayout.danger - 24 { break }
+                if liveScene.densityGateCombo >= 4 {
+                    try? await Task.sleep(for: .seconds(1.6))
+                }
+                liveScene.dropBlob(atX: liveScene.densityGateAimX())
+                drops += 1
+                try? await Task.sleep(for: .milliseconds(650))
+            }
+            try? await Task.sleep(for: .seconds(3))
+            let settled = liveScene.densityGateMetrics()
+            checks["density_gate_count_20_40"] = (20...40).contains(settled.count)
+            checks["density_gate_fill_at_least_065"] = settled.fill >= 0.65
+            checks["density_gate_board_not_game_over"] = !live.isGameOver
+        }
         if ProcessInfo.processInfo.arguments.contains("--show-codex") {
             // The Orb Codex, pushed from the Forge sheet by ForgeView's
             // DEBUG --show-codex hook. Runs after --show-fired-forge in

@@ -228,6 +228,72 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             (tier: item.tier, position: CGPoint(x: jarLeft + item.x, y: floorY + item.y))
         }
     }
+
+    /// Package I (2026-12-10, Henry's call "Switch to the density
+    /// gate", superseding Package G's "stage wider gaps, hold 15+"):
+    /// the crowded-board gate is Claude's density gate (Dec 9 review
+    /// D1) — a GENERATED board, filled by real drops from the real
+    /// drop distribution and settled by real physics, must land at
+    /// orb count 20...40 with fill ratio
+    /// Sigma(pi r^2) / (jarW x (dangerY - floorY)) >= 0.65. The old
+    /// wider-gap fixture above is ~51% fill — a state real settled
+    /// play (packing ~78%) never produces — so it stays only as the
+    /// Supernova shot's staging, never as the density proof. These
+    /// helpers measure the live board; the --show-density-gate-*
+    /// hooks in NativeAcceptance fill it drop by drop and assert the
+    /// gate on the settled result.
+    struct DensityGateMetrics {
+        var count: Int
+        var fill: CGFloat
+        /// Highest orb top (centre + visual radius), scene points.
+        var top: CGFloat
+    }
+
+    func densityGateMetrics() -> DensityGateMetrics {
+        let blobs = world.children.compactMap { $0 as? BlobNode }
+        let area = blobs.reduce(CGFloat(0)) { $0 + .pi * $1.tier.radius * $1.tier.radius }
+        let region = (jarRight - jarLeft) * (dangerY - floorY)
+        return DensityGateMetrics(
+            count: blobs.count,
+            fill: region > 0 ? area / region : 0,
+            top: blobs.map { $0.position.y + $0.tier.radius }.max() ?? floorY)
+    }
+
+    /// Live chain length, so the density fill can pause and let the
+    /// chain (and its lowered danger line) cool before dropping more.
+    var densityGateCombo: Int { comboCount }
+
+    /// Where a player filling the jar would drop the current orb:
+    /// into the lowest valley, biased toward a same-tier neighbour
+    /// so merges happen the way they do in real play. When the board
+    /// is near the gate's count ceiling the match bias dominates —
+    /// merging down is how a real crowded board stays in range.
+    func densityGateAimX() -> CGFloat {
+        let blobs = world.children.compactMap { $0 as? BlobNode }
+        let r = currentTier.radius
+        let lo = jarLeft + r, hi = jarRight - r
+        guard hi > lo else { return (jarLeft + jarRight) / 2 }
+        let matchBias: CGFloat = blobs.count >= 36 ? 260 : 70
+        var bestX = (jarLeft + jarRight) / 2
+        var bestScore = CGFloat.greatestFiniteMagnitude
+        var x = lo
+        while x <= hi {
+            var top = floorY
+            var nearestMatch = CGFloat.greatestFiniteMagnitude
+            for blob in blobs {
+                if abs(blob.position.x - x) < blob.tier.radius + r * 0.6 {
+                    top = max(top, blob.position.y + blob.tier.radius)
+                }
+                if blob.tier == currentTier {
+                    nearestMatch = min(nearestMatch, abs(blob.position.x - x))
+                }
+            }
+            let score = top - (nearestMatch < 80 ? matchBias : 0)
+            if score < bestScore { bestScore = score; bestX = x }
+            x += 8
+        }
+        return bestX
+    }
     #endif
 
     // Run state.
@@ -1911,6 +1977,33 @@ extension MergeScene {
             }
             return touchingSparkPairs == 1
         }()
+        // Package I (density gate, Henry Dec 10): the metrics measure
+        // what Claude's gate says — count and Sigma(pi r^2) over the
+        // jar x danger region — and the old wider-gap fixture really
+        // is below the gate (~51% fill), which is why it no longer
+        // proves density. The gate itself is asserted on a generated,
+        // settled board in the --show-density-gate-* launches.
+        scene.reset()
+        let gateA = BlobNode(tier: .ruby, theme: .classic)
+        gateA.position = CGPoint(x: 150, y: 200)
+        let gateB = BlobNode(tier: .spark, theme: .classic)
+        gateB.position = CGPoint(x: 250, y: 200)
+        scene.world.addChild(gateA)
+        scene.world.addChild(gateB)
+        let gateMetrics = scene.densityGateMetrics()
+        let gateRegion = (scene.jarRight - scene.jarLeft) * (scene.dangerY - scene.floorY)
+        let gateExpected = CGFloat.pi * (37 * 37 + 16 * 16) / gateRegion
+        checks["density_gate_metrics_measure_area"] = gateMetrics.count == 2
+            && abs(gateMetrics.fill - gateExpected) < 0.0001
+            && gateMetrics.top == 237
+        let fixtureArea = MergeScene.reviewFixture.reduce(CGFloat(0)) {
+            $0 + .pi * $1.tier.radius * $1.tier.radius
+        }
+        checks["density_gate_old_fixture_below_gate"] = fixtureArea / gateRegion < 0.65
+        let gateAim = scene.densityGateAimX()
+        checks["density_gate_aim_inside_jar"] =
+            gateAim >= scene.jarLeft + BlobTier.spark.radius
+            && gateAim <= scene.jarRight - BlobTier.spark.radius
         // Batch 1 art wiring: the forge backdrop, glass jar, six tier
         // orbs, burst shards, and drop guide are the shipped art, not the
         // procedural renderer. The art must load; the Classic orbs must
