@@ -1406,7 +1406,9 @@ enum NativeAcceptance {
                     let m = liveScene.densityGateMetrics()
                     let layoutNow = liveScene.playLayout
                     if nearDanger {
-                        if m.top >= layoutNow.danger - 60 { break }
+                        // maxSpeed guard: a just-dropped orb is still
+                        // falling through the band at 320ms cadence.
+                        if m.top >= layoutNow.danger - 60 && m.maxSpeed < 80 { break }
                     } else if m.fill >= 0.53
                                 && (m.tierCounts[BlobTier.prism.name] ?? 0) >= 1 {
                         break
