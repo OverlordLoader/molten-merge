@@ -1406,7 +1406,7 @@ enum NativeAcceptance {
                     let m = liveScene.densityGateMetrics()
                     let layoutNow = liveScene.playLayout
                     if nearDanger {
-                        if m.top >= layoutNow.danger - 25 { break }
+                        if m.top >= layoutNow.danger - 60 { break }
                     } else if m.fill >= 0.53
                                 && (m.tierCounts[BlobTier.prism.name] ?? 0) >= 1 {
                         break
@@ -1432,7 +1432,7 @@ enum NativeAcceptance {
                 settled = liveScene.densityGateMetrics()
                 layout = liveScene.playLayout
                 if nearDanger {
-                    if settled.top >= layout.danger - 45
+                    if settled.top >= layout.danger - 80
                         && settled.top <= layout.danger + 15
                         && !live.isGameOver { break }
                 } else if (18...34).contains(settled.count)
@@ -1445,7 +1445,7 @@ enum NativeAcceptance {
             }
             if nearDanger {
                 checks["near_danger_top_in_band"] =
-                    settled.top >= layout.danger - 45
+                    settled.top >= layout.danger - 80
                     && settled.top <= layout.danger + 15
                 checks["near_danger_not_game_over"] = !live.isGameOver
             } else {
