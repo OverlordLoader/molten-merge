@@ -183,8 +183,11 @@ def main():
             # previous screen (continue flag, mode), so their
             # process_relaunch_* checks are order-dependent by design
             # and were never asserted in this loop.
-            if screen.startswith("density-gate") and not screen_result.get("passed"):
-                raise RuntimeError(f"Acceptance failed for --show-{screen}: {screen_result}")
+            if screen.startswith("density-gate"):
+                gate = {k: v for k, v in screen_result.get("checks", {}).items()
+                        if k.startswith("density_gate_")}
+                if len(gate) != 3 or not all(gate.values()):
+                    raise RuntimeError(f"Density gate failed for --show-{screen}: {screen_result}")
             time.sleep(4)
             run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / f"{screen}.png"))
             # The forge/gameover captures in the first green run were
