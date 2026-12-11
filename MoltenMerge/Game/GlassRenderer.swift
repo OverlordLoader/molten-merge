@@ -98,14 +98,26 @@ enum GlassRenderer {
     /// detail, and alpha. Returns nil when the asset/filter fails,
     /// so callers fall back to the original texture.
     private static var hueRotatedCache: [String: SKTexture] = [:]
-    static func hueRotatedTexture(named name: String, angle: CGFloat) -> SKTexture? {
-        let key = "\(name)-\(angle)"
+    static func hueRotatedTexture(named name: String, angle: CGFloat,
+                                  saturation: CGFloat = 1) -> SKTexture? {
+        let key = "\(name)-\(angle)-\(saturation)"
         if let cached = hueRotatedCache[key] { return cached }
         guard let image = UIImage(named: name), let cg = image.cgImage,
               let filter = CIFilter(name: "CIHueAdjust") else { return nil }
         filter.setValue(CIImage(cgImage: cg), forKey: kCIInputImageKey)
         filter.setValue(angle, forKey: kCIInputAngleKey)
-        guard let output = filter.outputImage,
+        // Package L: hue rotation alone left a teal-green rim in
+        // capture (source glass reflections sit green of amber).
+        // Desaturating the rotated copy mutes that fringe toward
+        // pale ice instead of saturated green.
+        var output = filter.outputImage
+        if saturation < 1, let hueOut = output,
+           let controls = CIFilter(name: "CIColorControls") {
+            controls.setValue(hueOut, forKey: kCIInputImageKey)
+            controls.setValue(saturation, forKey: kCIInputSaturationKey)
+            output = controls.outputImage
+        }
+        guard let output,
               let rendered = CIContext().createCGImage(output, from: output.extent)
         else { return nil }
         let texture = SKTexture(cgImage: rendered)
@@ -120,13 +132,15 @@ enum GlassRenderer {
     /// neck/foot (r3 review). 150° puts orange at 180° (cyan),
     /// gold at 210° (blue) and yellow-green at 210-240° (blue-
     /// violet) — no green band remains.
-    static let frostHueAngle: CGFloat = 2.967  // 150 degrees
+    static let frostHueAngle: CGFloat = 2.967  // 170 degrees
+    static let frostSaturation: CGFloat = 0.55
 
     /// Jar glass texture for a theme: frostbite gets the hue-rotated
     /// cold jar; every other theme the original warm glass.
     static func jarTexture(theme: BlobTheme) -> SKTexture? {
         if theme == .frostbite,
-           let cold = hueRotatedTexture(named: "jar-glass", angle: Self.frostHueAngle) {
+           let cold = hueRotatedTexture(named: "jar-glass", angle: Self.frostHueAngle,
+                                     saturation: Self.frostSaturation) {
             return cold
         }
         return artTexture(named: "jar-glass")
@@ -202,7 +216,8 @@ enum GlassRenderer {
         // walls, and base match the rear glass.
         let source: UIImage?
         if theme == .frostbite,
-           let cold = hueRotatedTexture(named: "jar-glass", angle: Self.frostHueAngle) {
+           let cold = hueRotatedTexture(named: "jar-glass", angle: Self.frostHueAngle,
+                                     saturation: Self.frostSaturation) {
             source = UIImage(cgImage: cold.cgImage())
         } else {
             source = UIImage(named: "jar-glass")
@@ -408,7 +423,8 @@ enum GlassRenderer {
         // jar) is theme-driven. Frostbite hue-rotates the forge cold;
         // an equipped background cosmetic no longer overrides it.
         let forgeTexture = theme == .frostbite
-            ? (hueRotatedTexture(named: "background-forge", angle: Self.frostHueAngle)
+            ? (hueRotatedTexture(named: "background-forge", angle: Self.frostHueAngle,
+                                     saturation: Self.frostSaturation)
                ?? artTexture(named: "background-forge"))
             : artTexture(named: "background-forge")
         if let forge = forgeTexture {

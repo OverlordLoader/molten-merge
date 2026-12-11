@@ -2046,6 +2046,7 @@ private struct HUDView: View {
                 .font(.caption2.weight(.semibold))
                 .foregroundColor(.white.opacity(0.55))
                 .lineLimit(1)
+                .minimumScaleFactor(0.5)
         }
     }
 }
