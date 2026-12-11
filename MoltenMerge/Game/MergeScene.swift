@@ -209,8 +209,13 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// support Violet, and the newborn Ember clear of every Ember
     /// (≥ 41pt). Nothing rests on the pair Sparks, so no orb falls
     /// onto the support Violet when the pair merges.
+    /// Package N: Prism diameter 132 -> 148 made the floor Prism
+    /// pair touch (gap -8 at the check scene's x-scale); the
+    /// right Prism shifts 240 -> 262, restoring a +10pt same-tier
+    /// gap at 375pt width. Every other position is the proven
+    /// Package G staging, unchanged.
     static let reviewFixture: [(tier: BlobTier, x: CGFloat, y: CGFloat)] = [
-        (.prism, 79.0, 664.0), (.prism, 240.0, 664.0), (.star, 313.0, 674.0),
+        (.prism, 79.0, 664.0), (.prism, 262.0, 664.0), (.star, 313.0, 674.0),
         (.ruby, 277.5, 599.0), (.star, 202.5, 563.4), (.flame, 337.0, 568.2),
         (.flame, 68.6, 580.1), (.ember, 145.0, 622.4), (.star, 93.2, 509.8),
         (.ruby, 172.7, 485.9), (.ruby, 329.0, 501.7), (.flame, 123.0, 441.0),

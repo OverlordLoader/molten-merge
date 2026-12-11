@@ -17,27 +17,13 @@ enum NativeAcceptance {
     /// Every integer width 360...430 (iOS 17 devices start at
     /// 360pt mini / 375pt SE). The HUD caps Dynamic Type at
     /// .large, so these default-size metrics are what renders.
-    /// Also proves score/BEST fit their 72pt column at their
-    /// scale floors. Run in the main suite AND every
-    /// density/device launch, so CI asserts it on SE and Max too.
+    /// Run in the main suite AND every density/device launch, so
+    /// CI asserts it on SE and Max too. Score/BEST column fit is
+    /// the separate hudScoreColumnFits check.
     static func hudStatusTextFitsAllWidths() -> Bool {
         func textWidth(_ text: String, _ font: UIFont) -> CGFloat {
             (text as NSString).size(withAttributes: [.font: font]).width
         }
-        // Score column: title3 (20pt) rounded bold at 0.6 floor,
-        // BEST caption2 (11pt) at 0.7 floor for the value.
-        let scoreFont = UIFont.systemFont(ofSize: 20, weight: .bold)
-        let bestLabelFont = UIFont.systemFont(ofSize: 11, weight: .semibold)
-        let bestValueFont = UIFont.systemFont(ofSize: 11, weight: .bold)
-        let scoreFits = ["169,750", "1,000,000", "9,999,999"].allSatisfy {
-            textWidth($0, scoreFont) * 0.6 <= HUDLayout.scoreColumnWidth
-        }
-        let bestFits = ["195,200", "9,999,999"].allSatisfy {
-            textWidth("BEST", bestLabelFont) + 4
-                + textWidth($0, bestValueFont) * 0.7
-                <= HUDLayout.scoreColumnWidth
-        }
-        guard scoreFits, bestFits else { return false }
         return (360...430).allSatisfy { width in
             let available = HUDLayout.statusWidth(screenWidth: CGFloat(width))
             // At the 0.85 minimumScaleFactor the nominal-size
@@ -46,6 +32,12 @@ enum NativeAcceptance {
             return HUDLayout.statusVariants.allSatisfy { variant in
                 let font = UIFont.systemFont(ofSize: variant.fontSize,
                                              weight: variant.weight)
+                // FIRED renders as an HStack (icon + text): it
+                // cannot wrap, only scale — prove single-line fit.
+                if variant.iconAllowance > 0 {
+                    return (variant.iconAllowance
+                        + textWidth(variant.text, font)) * 0.85 <= available
+                }
                 let space = textWidth(" ", font)
                 var lines = 1
                 var lineWidth = variant.iconAllowance
@@ -66,6 +58,30 @@ enum NativeAcceptance {
                 return lines <= 2 && font.lineHeight * 2 <= 42
             }
         }
+    }
+
+    /// Score/BEST fit their 72pt column at their scale floors
+    /// (Package N: score title3 rounded bold at 0.5, BEST value
+    /// caption2 bold at 0.6; 7-digit values included).
+    static func hudScoreColumnFits() -> Bool {
+        func textWidth(_ text: String, _ font: UIFont) -> CGFloat {
+            (text as NSString).size(withAttributes: [.font: font]).width
+        }
+        let rounded = UIFont.systemFont(ofSize: 20, weight: .bold)
+            .fontDescriptor.withDesign(.rounded)
+        let scoreFont = rounded.map { UIFont(descriptor: $0, size: 20) }
+            ?? UIFont.systemFont(ofSize: 20, weight: .bold)
+        let bestLabelFont = UIFont.systemFont(ofSize: 11, weight: .semibold)
+        let bestValueFont = UIFont.systemFont(ofSize: 11, weight: .bold)
+        let scoreFits = ["169,750", "1,000,000", "9,999,999"].allSatisfy {
+            textWidth($0, scoreFont) * 0.5 <= HUDLayout.scoreColumnWidth
+        }
+        let bestFits = ["195,200", "9,999,999"].allSatisfy {
+            textWidth("BEST", bestLabelFont) + 4
+                + textWidth($0, bestValueFont) * 0.6
+                <= HUDLayout.scoreColumnWidth
+        }
+        return scoreFits && bestFits
     }
     private static var ran = false
 
@@ -154,6 +170,7 @@ enum NativeAcceptance {
             checks["milestone_score_threshold"] = milestoneVM.achievedMilestones.contains(.score10000)
                 && !milestoneVM.achievedMilestones.contains(.score25000)
             checks["hud_status_text_fits_all_widths"] = hudStatusTextFitsAllWidths()
+            checks["hud_score_column_fits"] = hudScoreColumnFits()
             // Package N team decision: top tiers 104/148, both
             // steps area-positive (ratio > sqrt(2)).
             checks["ladder_top_tiers_104_148_area_positive"] =

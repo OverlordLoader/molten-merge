@@ -1793,8 +1793,10 @@ enum HUDLayout {
     /// enters the fit check automatically (r5 drift finding).
     static var statusVariants: [StatusVariant] {
         var variants = [
-            // .caption (12pt) black + flame icon, GameView statusLine.
-            StatusVariant(text: "FIRED ×2", fontSize: 12, weight: .black,
+            // .caption2 (11pt) black + flame icon, GameView
+            // statusLine. (Caption 12pt could not fit the HStack
+            // on one line at 360pt even at the 0.85 floor.)
+            StatusVariant(text: "FIRED ×2", fontSize: 11, weight: .black,
                           iconAllowance: 18),
             // .caption2 (11pt) black.
             StatusVariant(text: "RESCUE · CLEAR JAR", fontSize: 11,
@@ -1827,7 +1829,9 @@ private struct HUDView: View {
                     Text(viewModel.score.formatted())
                         .font(.system(.title3, design: .rounded, weight: .bold))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.6)
+                        // Package N: 0.5 floor so a 7-digit score
+                        // fits the 72pt column (fit check proves it).
+                        .minimumScaleFactor(0.5)
                         .foregroundColor(.white)
                         .contentTransition(.numericText())
                     HStack(spacing: 4) {
@@ -1840,7 +1844,7 @@ private struct HUDView: View {
                                 ? Color(red: 0.55, green: 0.80, blue: 1.0)
                                 : Palette.best.swiftUIColor)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+                            .minimumScaleFactor(0.6)
                     }
                 }
                 .frame(width: HUDLayout.scoreColumnWidth, alignment: .leading)
@@ -2105,7 +2109,7 @@ private struct HUDView: View {
                 Image(systemName: "flame.fill")
                 Text("FIRED ×2")
             }
-            .font(.caption.weight(.black))
+            .font(.caption2.weight(.black))
             .foregroundColor(statusColor)
         } else if viewModel.mode == .rescue {
             // Count-gate fix: the old "RESCUE · CLEAR THE JAR" truncated
