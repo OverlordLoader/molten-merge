@@ -293,7 +293,7 @@ def main():
         # Package L: rendered-pixel colour separation in CI with a
         # failing floor (measure-orb-colors.py exits nonzero on a
         # missing tier or adjacent pair below its per-pair floor:
-        # quality 25 default, documented locked-art exceptions).
+        # quality 25 default, documented exceptions).
         for theme in ("gold", "frost", "classic"):
             colors_json = OUTPUT / f"orb-colors-{theme}.json"
             out = subprocess.run(

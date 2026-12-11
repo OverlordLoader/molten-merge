@@ -10,15 +10,19 @@ Usage: measure-orb-colors.py <capture.png> <report.json> [out.json] [theme]
 
 Package N floors (r5: the old flat 5.0 floor was a loose tripwire
 far below the 25 quality target): the DEFAULT floor is now the
-quality target itself, 25. The only exceptions are pairs in the
-LOCKED Gold/Frost orb sets (Henry thumbs-up Dec 11 — wired as-is,
-not restyled), where 25 is unreachable without violating the
-lock. Each exception floor is the pair's Package M measured
-baseline minus run-to-run sampling variance (~2.2 max observed),
-documented per pair below — a regression tripwire for locked
-art, explicitly NOT a quality claim. Classic has no exceptions:
-Classic Spark was recoloured brighter yellow-amber in Package N
-(scripts/recolor-classic-spark.py) to clear 25 vs Ember.
+quality target itself, 25. Exceptions are documented per pair
+below, each floor = Package M measured baseline minus run-to-run
+sampling variance (~2.2 max observed) — a regression tripwire,
+explicitly NOT a quality claim:
+- Gold/Frost pairs: LOCKED orb sets (Henry thumbs-up Dec 11 —
+  wired as-is, not restyled); 25 unreachable without violating
+  the lock.
+- Classic Spark->Ember: HOLD (Dec 11 update). Original-match
+  audit + Codex/Claude confirm Classic orbs are compromised vs
+  the original; an in-house Spark recolour was prepared in
+  Package N and then HELD — not shipped — pending a ChatGPT
+  classic-orb art commission. The original Spark asset ships
+  unchanged until commissioned art lands and clears 25.
 """
 import json
 import math
@@ -93,9 +97,14 @@ def delta_e_2000(lab1, lab2):
 TIERS = ["Spark", "Ember", "Flame", "Ruby", "Violet", "Prism"]
 
 QUALITY_FLOOR = 25.0
-# (theme, pair) -> (floor, Package M baseline). Locked-art debt,
-# named honestly; every other pair must clear QUALITY_FLOOR.
+# (theme, pair) -> (floor, Package M baseline). Locked/held-art
+# debt, named honestly; every other pair must clear QUALITY_FLOOR.
 FLOOR_EXCEPTIONS = {
+    # Classic Spark->Ember measured 11.6 (9.4 prior run) — HOLD:
+    # in-house recolour held Dec 11, commissioned art pending.
+    # Floor 8.0 = prior-run low minus variance; remove this
+    # exception when commissioned Classic art lands.
+    ("classic", "Spark->Ember"): (8.0, 11.6),
     # Gold Ember->Flame measured 24.5 (Package M final run).
     ("gold", "Ember->Flame"): (20.0, 24.5),
     # Gold Flame->Ruby measured 10.1 — worst locked pair; size,
@@ -160,7 +169,7 @@ def main():
               f"L*={labs[tier][0]:.1f}")
     theme = sys.argv[4] if len(sys.argv) > 4 else "classic"
     print(f"  adjacent-tier separation (rendered pixels, theme={theme}):")
-    # Package N floors: quality 25 default, documented locked-art
+    # Package N floors: quality 25 default, documented
     # exceptions (see FLOOR_EXCEPTIONS). Missing tiers/pairs FAIL
     # instead of being skipped. Numerics written to out.json so
     # evidence.json carries them, not just the PASS line.
@@ -176,7 +185,7 @@ def main():
             pair = f"{a}->{b}"
             floor = pair_floor(theme, pair)
             exception = FLOOR_EXCEPTIONS.get((theme, pair))
-            note = (f"locked-art exception floor {floor:.0f} "
+            note = (f"documented exception floor {floor:.0f} "
                     f"(baseline {exception[1]})" if exception
                     else f"floor {floor:.0f}")
             print(f"    {pair}: dE2000={de:.1f}  greyscale |dL*|={dl:.1f}"

@@ -100,8 +100,8 @@ def main():
                      f"| best {gate.get('best')} | | | |")
     lines.append("")
     lines.append("Adjacent-tier ΔE2000 (rendered pixels; quality target 25, "
-                 "per-pair floors in measure-orb-colors.py — locked-art "
-                 "exceptions documented there):")
+                 per-pair floors in measure-orb-colors.py — documented "
+                 "exceptions there):")
     lines.append("")
     lines.append("| Pair | Gold | Frost | Classic |")
     lines.append("|---|---|---|---|")
