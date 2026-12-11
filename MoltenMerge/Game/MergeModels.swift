@@ -141,6 +141,77 @@ enum BlobTheme: String, CaseIterable, Identifiable {
         case .classic: return "Classic"
         case .sakura: return "Sakura"
         case .nebula: return "Nebula"
+        case .moltenGold: return "Molten Gold"
+        case .emberflare: return "Emberflare"
+        case .frostbite: return "Frostbite"
+        }
+    }
+
+    var tagline: String {
+        switch self {
+        case .classic: return "The original molten glow"
+        case .sakura: return "Cherry-blossom glass with drifting petals"
+        case .nebula: return "Cosmic glass with a starfield core"
+        case .moltenGold: return "Every orb poured in gold glass"
+        case .emberflare: return "Ember Week's limited flare glass"
+        case .frostbite: return "Frost Week's limited ice glass"
+        }
+    }
+
+    /// App Store Connect product ID, or nil for the always-available Classic.
+    /// MUST match the products created in App Store Connect exactly.
+    var productID: String? {
+        switch self {
+        case .classic, .moltenGold, .emberflare, .frostbite: return nil
+        case .sakura: return StoreManager.sakuraThemeID
+        case .nebula: return StoreManager.nebulaThemeID
+        }
+    }
+
+    /// Shown while the App Store product hasn't loaded yet.
+    var fallbackPrice: String { "$1.99" }
+
+    // Base colors as 0...1 RGB triples, indexed by tier raw value.
+    private var rgbTable: [(CGFloat, CGFloat, CGFloat)] {
+        switch self {
+        case .classic:
+            // Package K: sampled from the new Classic art set
+            // (mock ladder baked in; bright-pixel medians measured
+            // hues 22/6/228/352/281/279, brightened here for burst
+            // use). Tier 3 is true cobalt blue — bursts match the
+            // orb that spawned them.
+            // Package L: Spark/Ember rendered-pixel separation is
+            // ΔE2000 5.9 (worst pair, half of all drops) — that is
+            // in the ART and needs a re-art decision (proposed in
+            // Package L notes, art not restyled). Burst colours
+            // widen what code can: Spark bursts yellower, Ember
+            // deeper red, so merge feedback at least separates.
+            return [
+                (1.00, 0.62, 0.05), // Spark — amber yellow (burst)
+                (0.92, 0.05, 0.02), // Ember — deep red-orange (burst)
+                (0.05, 0.20, 1.00), // Flame — cobalt blue
+                (0.95, 0.02, 0.14), // Ruby — ruby red
+                (0.60, 0.13, 0.85), // Violet — violet
+                (0.78, 0.66, 0.88), // Prism — pale lavender
+            ]
+        case .sakura:
+            return [
+                (1.00, 0.55, 0.62),
+                (1.00, 0.65, 0.72),
+                (0.98, 0.48, 0.66),
+                (1.00, 0.75, 0.82),
+                (0.96, 0.38, 0.58),
+                (0.98, 0.80, 0.88),
+            ]
+        case .nebula:
+            return [
+                (0.35, 0.45, 1.00),
+                (0.45, 0.32, 0.98),
+                (0.58, 0.28, 0.95),
+                (0.30, 0.62, 1.00),
+                (0.72, 0.38, 1.00),
+                (0.72, 0.80, 1.00),
+            ]
         case .moltenGold:
             // Package L: sampled from the shipped gold art set
             // (bright-pixel medians, hues 21/31/11/354/293/18).
@@ -156,7 +227,15 @@ enum BlobTheme: String, CaseIterable, Identifiable {
                 (0.63, 0.17, 0.69), // Violet — purple (as painted)
                 (0.89, 0.66, 0.56), // Prism — pale champagne
             ]
-        case .emberflare: return "Emberflare"
+        case .emberflare:
+            return [
+                (1.00, 0.30, 0.10),
+                (1.00, 0.45, 0.15),
+                (0.95, 0.25, 0.30),
+                (1.00, 0.55, 0.20),
+                (0.90, 0.20, 0.40),
+                (1.00, 0.78, 0.55),
+            ]
         case .frostbite:
             // Package L: sampled from the shipped frost art set
             // (bright-pixel medians, hues 214/215/185/236/269/219).
