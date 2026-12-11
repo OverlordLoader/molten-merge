@@ -1,11 +1,20 @@
 """Generate the numbers section of a package notes file from a CI
-artifact directory (Package M, r4 D4).
+artifact directory (Package M, r4 D4; Package N, r5).
 
 Package L's notes hand-transcribed gate/DeltaE numbers from an
 earlier run and omitted Max's failing attempt 1 — the summary
 contradicted the evidence it cited. This script reads the artifact
 JSON directly and emits markdown; notes embed its output verbatim
 between markers, so every number is reproducible from the artifact.
+CI runs it during smoke and preserves evidence-summary.md with the
+artifact; scripts/check-evidence-summary.py verifies a notes block
+against an artifact and fails on drift.
+
+Package N: gate screens are DISCOVERED by globbing *-report.json
+for reports carrying density_gate.attemptReports (r5: the old
+hardcoded SCREENS list silently dropped a 7th gate screen);
+acceptance failures and orb-colour failures are enumerated, not
+just counted; all reads/writes are explicit UTF-8.
 
 Usage: generate-evidence-summary.py <artifact-dir>
 """
@@ -13,17 +22,45 @@ import json
 import sys
 from pathlib import Path
 
-SCREENS = [
-    ("density-gate-gold", "Gold"),
-    ("density-gate-frost", "Frost"),
-    ("density-gate-classic", "Classic"),
-    ("se-density", "SE"),
-    ("max-density", "Max"),
-    ("near-danger", "Near-danger"),
-]
+# Display labels/order for the known gate screens; any additional
+# gate report discovered in the artifact is appended in slug order
+# with a derived label instead of being silently omitted.
+LABELS = {
+    "density-gate-gold": "Gold",
+    "density-gate-frost": "Frost",
+    "density-gate-classic": "Classic",
+    "se-density": "SE",
+    "max-density": "Max",
+    "near-danger": "Near-danger",
+}
+
+
+def load_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def gate_screens(root):
+    found = {}
+    for path in sorted(root.glob("*-report.json")):
+        slug = path.name[: -len("-report.json")]
+        try:
+            report = load_json(path)
+        except (ValueError, OSError):
+            continue
+        gate = report.get("density_gate") or {}
+        if gate.get("attemptReports"):
+            found[slug] = (LABELS.get(slug, slug), report)
+    ordered = [(slug, *found.pop(slug)) for slug in LABELS if slug in found]
+    ordered += [(slug, label, report)
+                for slug, (label, report) in sorted(found.items())]
+    if not ordered:
+        raise SystemExit(f"no gate reports with attemptReports under {root}")
+    return ordered
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     root = Path(sys.argv[1])
     # Accept either the artifact dir or its parent (gh download nests
     # one level: moltenmerge-simulator-<sha>/).
@@ -33,8 +70,8 @@ def main():
         if len(nested) != 1:
             raise SystemExit(f"no unique evidence.json under {root}")
         root = nested[0]
-    evidence = json.loads((root / "evidence.json").read_text())
-    acceptance = json.loads((root / "acceptance.json").read_text())
+    evidence = load_json(root / "evidence.json")
+    acceptance = load_json(root / "acceptance.json")
     lines = []
     lines.append(f"- Provenance: head `{evidence.get('revision')}`, "
                  f"merge `{evidence.get('merge_revision')}`, "
@@ -42,11 +79,15 @@ def main():
                  f"status `{evidence.get('status')}`")
     lines.append(f"- Acceptance: {acceptance.get('count')} checks, "
                  f"passed={acceptance.get('passed')}")
+    failed_checks = sorted(
+        name for name, ok in (acceptance.get("checks") or {}).items()
+        if ok is not True)
+    if failed_checks:
+        lines.append(f"- Acceptance failures: {', '.join(failed_checks)}")
     lines.append("")
     lines.append("| Screen | Attempt | Seed | Count | Fill | Accepted | Band | Passed |")
     lines.append("|---|---|---|---|---|---|---|---|")
-    for slug, label in SCREENS:
-        report = json.loads((root / f"{slug}-report.json").read_text())
+    for _slug, label, report in gate_screens(root):
         gate = report.get("density_gate") or {}
         for attempt in gate.get("attemptReports", []):
             band = attempt.get("countBand", [])
@@ -58,8 +99,9 @@ def main():
         lines.append(f"| {label} score/best | | | {gate.get('score')} "
                      f"| best {gate.get('best')} | | | |")
     lines.append("")
-    lines.append("Adjacent-tier ΔE2000 (rendered pixels; floor 5.0, "
-                 "quality target 25):")
+    lines.append("Adjacent-tier ΔE2000 (rendered pixels; quality target 25, "
+                 "per-pair floors in measure-orb-colors.py — locked-art "
+                 "exceptions documented there):")
     lines.append("")
     lines.append("| Pair | Gold | Frost | Classic |")
     lines.append("|---|---|---|---|")
@@ -68,6 +110,10 @@ def main():
         data = evidence.get(f"orb_colors_{theme}")
         if isinstance(data, dict):
             themes[theme] = data.get("pairs", {})
+            failures = data.get("failures") or []
+            if failures:
+                lines.append(f"- Orb colour failures ({theme}): "
+                             f"{'; '.join(failures)}")
     pairs = []
     for theme in themes.values():
         for pair in theme:

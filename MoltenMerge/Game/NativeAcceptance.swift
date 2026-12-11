@@ -9,23 +9,61 @@ enum NativeAcceptance {
     /// HUD status text fit on every phone width, measured with
     /// real font metrics against the same HUDLayout budget the
     /// view allocates (r4 D1: SE rendered "TARGET FIRS…" at the
-    /// 0.5 scale floor; no check covered it). The status wraps to
-    /// two lines, so the binding constraint is the longest WORD
-    /// (plus the FIRED line with its icon) at the 0.85 scale
-    /// floor. Run in the main suite AND every density/device
-    /// launch, so CI asserts it on SE and Max too.
+    /// 0.5 scale floor; no check covered it).
+    /// Package N (r5): proves the FULL multiword string wraps
+    /// into at most 2 lines at the 0.85 scale floor — greedy
+    /// word wrap at each variant's real font size/weight, FIRED
+    /// icon allowance on line 1 — not just longest-word width.
+    /// Every integer width 360...430 (iOS 17 devices start at
+    /// 360pt mini / 375pt SE). The HUD caps Dynamic Type at
+    /// .large, so these default-size metrics are what renders.
+    /// Also proves score/BEST fit their 72pt column at their
+    /// scale floors. Run in the main suite AND every
+    /// density/device launch, so CI asserts it on SE and Max too.
     static func hudStatusTextFitsAllWidths() -> Bool {
-        [360, 375, 390, 402, 414, 430].allSatisfy { width in
+        func textWidth(_ text: String, _ font: UIFont) -> CGFloat {
+            (text as NSString).size(withAttributes: [.font: font]).width
+        }
+        // Score column: title3 (20pt) rounded bold at 0.6 floor,
+        // BEST caption2 (11pt) at 0.7 floor for the value.
+        let scoreFont = UIFont.systemFont(ofSize: 20, weight: .bold)
+        let bestLabelFont = UIFont.systemFont(ofSize: 11, weight: .semibold)
+        let bestValueFont = UIFont.systemFont(ofSize: 11, weight: .bold)
+        let scoreFits = ["169,750", "1,000,000", "9,999,999"].allSatisfy {
+            textWidth($0, scoreFont) * 0.6 <= HUDLayout.scoreColumnWidth
+        }
+        let bestFits = ["195,200", "9,999,999"].allSatisfy {
+            textWidth("BEST", bestLabelFont) + 4
+                + textWidth($0, bestValueFont) * 0.7
+                <= HUDLayout.scoreColumnWidth
+        }
+        guard scoreFits, bestFits else { return false }
+        return (360...430).allSatisfy { width in
             let available = HUDLayout.statusWidth(screenWidth: CGFloat(width))
-            return HUDLayout.statusStrings.allSatisfy { line in
-                let font = UIFont.systemFont(ofSize: 11, weight: .black)
-                let words = line.split(separator: " ").map(String.init)
-                let longest = words.map {
-                    ($0 as NSString).size(withAttributes: [.font: font]).width
-                }.max() ?? 0
-                // FIRED carries a flame icon (~14pt + spacing).
-                let iconAllowance: CGFloat = line.hasPrefix("FIRED") ? 18 : 0
-                return (longest + iconAllowance) * 0.85 <= available
+            // At the 0.85 minimumScaleFactor the nominal-size
+            // text may use available / 0.85 points before scaling.
+            let lineLimit = available / 0.85
+            return HUDLayout.statusVariants.allSatisfy { variant in
+                let font = UIFont.systemFont(ofSize: variant.fontSize,
+                                             weight: variant.weight)
+                let space = textWidth(" ", font)
+                var lines = 1
+                var lineWidth = variant.iconAllowance
+                for word in variant.text.split(separator: " ").map(String.init) {
+                    let wordWidth = textWidth(word, font)
+                    if wordWidth > lineLimit { return false }
+                    let joined = lineWidth == variant.iconAllowance
+                        ? lineWidth + wordWidth
+                        : lineWidth + space + wordWidth
+                    if joined <= lineLimit {
+                        lineWidth = joined
+                    } else {
+                        lines += 1
+                        lineWidth = wordWidth
+                    }
+                }
+                // Two lines must also fit the 42pt row height.
+                return lines <= 2 && font.lineHeight * 2 <= 42
             }
         }
     }
@@ -116,6 +154,13 @@ enum NativeAcceptance {
             checks["milestone_score_threshold"] = milestoneVM.achievedMilestones.contains(.score10000)
                 && !milestoneVM.achievedMilestones.contains(.score25000)
             checks["hud_status_text_fits_all_widths"] = hudStatusTextFitsAllWidths()
+            // Package N team decision: top tiers 104/148, both
+            // steps area-positive (ratio > sqrt(2)).
+            checks["ladder_top_tiers_104_148_area_positive"] =
+                BlobTier.star.radius * 2 == 104
+                && BlobTier.prism.radius * 2 == 148
+                && BlobTier.star.radius / BlobTier.ruby.radius > 1.41421356
+                && BlobTier.prism.radius / BlobTier.star.radius > 1.41421356
             checks["milestone_next_target"] = milestoneVM.nextMilestone == .firstPrism
             milestoneVM.mergeScene(milestoneScene, didReachMilestone: .firstPrism)
             milestoneVM.mergeScene(milestoneScene, didReachMilestone: .firstSupernova)
@@ -1405,9 +1450,10 @@ enum NativeAcceptance {
             // Count derivation: at fill 0.50-0.58 the region
             // (~318 x ~477 = ~152k pt2 on 402pt phones) holds
             // 76-88k pt2 of disks. Settled mean disk area for this
-            // ladder/mix is ~2,600-3,400 pt2 (tier areas 616 /
-            // 1,134 / 2,124 / 4,072 / 7,238 / 13,685), giving
-            // 22-34 orbs; the band is 18...34 to allow Prism-heavy
+            // ladder/mix is ~2,800-3,800 pt2 (Package N tier areas
+            // 616 / 1,134 / 2,124 / 4,072 / 8,495 / 17,203 — top
+            // tiers 104/148), giving ~20-31 orbs; the band stays
+            // 18...34 to allow Prism-heavy
             // (fewer, bigger) and Spark-heavy (more, smaller)
             // boards. Package L: the band SCALES with region area
             // per device (band = 18...34 x region/151,420, derived
@@ -1438,7 +1484,8 @@ enum NativeAcceptance {
             // player. The merging-player run below (always
             // merge-seeking) is the pacing evidence, reported
             // separately and NOT gated — a merging player fills
-            // slower because every merge drains area.
+            // slower because lower-tier merges drain area (top
+            // tiers are area-positive since Package N).
             let nearDanger = ProcessInfo.processInfo.arguments
                 .contains("--show-near-danger")
             let gateTheme: BlobTheme = ProcessInfo.processInfo.arguments
@@ -1517,6 +1564,10 @@ enum NativeAcceptance {
             var attempts = 0
             var attemptReports: [[String: Any]] = []
             var seedUsed = 20261210
+            // Package N (r5): read the seed back from the scene
+            // each attempt — the reported sequence alone cannot
+            // catch setDailySeed drifting to a constant.
+            var seedsVerified = true
             var settled = liveScene.densityGateMetrics()
             var preSettle = settled
             var layout = liveScene.playLayout
@@ -1530,6 +1581,8 @@ enum NativeAcceptance {
                     live.setAppActive(true)
                     snapshots = [:]
                 }
+                seedsVerified = seedsVerified
+                    && liveScene.dailySeed == UInt64(seedUsed)
                 drops = 0
                 accepted = 0
                 while drops < 160 {
@@ -1597,11 +1650,28 @@ enum NativeAcceptance {
             // near-danger selling shot inherited harness state
             // (BEST 651,390 vs SCORE 27,780 = 23x).
             live.best = max(100, Int((Double(live.score) * 1.15 / 100).rounded()) * 100)
+            // Shared attempt-report integrity (Package N): seed
+            // sequence + numbering + scene seed read-back.
+            let attemptsReported =
+                attempts >= 1 && attempts <= 5
+                && attemptReports.count == attempts
+                && attemptReports.enumerated().allSatisfy { index, report in
+                    (report["seed"] as? Int) == 20261210 + index
+                        && (report["attempt"] as? Int) == index + 1
+                }
+                && seedUsed == 20261210 + attempts - 1
+                && seedsVerified
             if nearDanger {
                 checks["near_danger_top_in_band"] =
                     settled.top >= layout.danger - 80
                     && settled.top <= layout.danger + 15
                 checks["near_danger_not_game_over"] = !live.isGameOver
+                // Package N: near-danger was the least-gated
+                // screen (2 checks vs density's 8, r5). Same
+                // stability + attempt integrity as density.
+                checks["near_danger_settled_stable"] =
+                    settled.maxSpeed < 12 && settled.count == preSettle.count
+                checks["near_danger_all_attempts_reported"] = attemptsReported
             } else {
                 let regionArea = Double(layout.right - layout.left)
                     * Double(layout.danger - layout.floor)
@@ -1618,17 +1688,9 @@ enum NativeAcceptance {
                 // (was <= 110 against a loop that breaks at 110:
                 // tautological, r3 review).
                 checks["density_gate_drops_under_110"] = accepted < 110
-                // Package M (r4 D6): the old form compared two
-                // lockstep counters and could not fail. Assert the
-                // actual seed sequence and attempt numbering.
-                checks["density_gate_all_attempts_reported"] =
-                    attempts >= 1 && attempts <= 5
-                    && attemptReports.count == attempts
-                    && attemptReports.enumerated().allSatisfy { index, report in
-                        (report["seed"] as? Int) == 20261210 + index
-                            && (report["attempt"] as? Int) == index + 1
-                    }
-                    && seedUsed == 20261210 + attempts - 1
+                // Package M (r4 D6) + N (r5): seed sequence,
+                // attempt numbering, AND scene seed read-back.
+                checks["density_gate_all_attempts_reported"] = attemptsReported
                 checks["density_gate_settled_stable"] =
                     settled.maxSpeed < 12 && settled.count == preSettle.count
                 checks["density_gate_not_game_over"] = !live.isGameOver

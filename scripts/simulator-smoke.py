@@ -73,19 +73,49 @@ def terminate_app(device_id, bundle, pid):
 
 
 
-def assert_check_prefix(result, prefix, label):
-    """Assert every check whose name starts with prefix is true.
+# Package N (r5 P2): the authoritative required-check contract.
+# Package M's prefix scan alone let a required check disappear
+# silently ({"density_gate_anything": true} passed). Now: every
+# required member must be PRESENT and true, AND every other
+# prefix-matching check present must also be true (new checks
+# gate automatically), AND an empty match fails.
+REQUIRED_CHECKS = {
+    "density_gate_": {
+        "density_gate_count_in_derived_band",
+        "density_gate_fill_at_least_050",
+        "density_gate_headroom_at_least_40",
+        "density_gate_drops_under_110",
+        "density_gate_all_attempts_reported",
+        "density_gate_settled_stable",
+        "density_gate_not_game_over",
+        "density_gate_prism_present",
+    },
+    "near_danger_": {
+        "near_danger_top_in_band",
+        "near_danger_not_game_over",
+        "near_danger_settled_stable",
+        "near_danger_all_attempts_reported",
+    },
+}
 
-    Package M (r4 D8): replaces two hand-maintained 8-key
-    allowlists — a new density_gate_*/near_danger_* check is
-    gating the moment it exists, instead of silently non-gating
-    until someone edits both lists. Empty prefix match fails:
-    a renamed/removed gate must not pass by vacuity.
+
+def assert_check_prefix(result, prefix, label):
+    """Assert the required contract for prefix, plus all extras.
+
+    Missing required member, false required member, false extra
+    prefix check, or empty match all fail.
     """
-    gate = {k: v for k, v in result.get("checks", {}).items()
-            if k.startswith(prefix)}
-    if not gate or not all(gate.values()):
-        raise RuntimeError(f"{label} failed ({prefix}*): {gate}")
+    checks = result.get("checks", {})
+    gate = {k: v for k, v in checks.items() if k.startswith(prefix)}
+    required = REQUIRED_CHECKS.get(prefix, set())
+    missing = sorted(required - gate.keys())
+    false_required = sorted(k for k in required if gate.get(k) is not True)
+    false_extra = sorted(k for k, v in gate.items() if v is not True)
+    if not gate or missing or false_required or false_extra:
+        raise RuntimeError(
+            f"{label} failed ({prefix}*): missing={missing} "
+            f"false_required={false_required} false={false_extra} "
+            f"gate={gate}")
     return gate
 
 def main():
@@ -228,9 +258,19 @@ def main():
                     raise RuntimeError(f"Jar foot under footer for --show-{screen}: {report}")
                 if report.get("toolsClearance", 0) < 14:
                     raise RuntimeError(f"Tools row covers floor for --show-{screen}: {report}")
+                # Package N (r5): BEST ratio asserted on every
+                # gate screen, not just near-danger.
+                score, best = report.get("score", 0), report.get("best", 0)
+                if not (score > 0 and score <= best <= score * 1.3):
+                    raise RuntimeError(
+                        f"BEST not sane for --show-{screen}: score={score} best={best}")
             if screen == "near-danger":
                 assert_check_prefix(screen_result, "near_danger_",
                                     "Near-danger staging")
+                if screen_result.get("checks", {}).get(
+                        "hud_status_text_fits_all_widths") is not True:
+                    raise RuntimeError(
+                        "HUD status text fit failed for --show-near-danger")
                 # Package M (r4 D2): BEST must read as a record
                 # this run chases (~1.15x score), not inherited
                 # harness state (was 23x).
@@ -252,14 +292,15 @@ def main():
                 raise RuntimeError(f"Application died before --show-{screen} screenshot")
         # Package L: rendered-pixel colour separation in CI with a
         # failing floor (measure-orb-colors.py exits nonzero on a
-        # missing tier or adjacent pair below dE2000 5.0).
+        # missing tier or adjacent pair below its per-pair floor:
+        # quality 25 default, documented locked-art exceptions).
         for theme in ("gold", "frost", "classic"):
             colors_json = OUTPUT / f"orb-colors-{theme}.json"
             out = subprocess.run(
                 ["python3", "scripts/measure-orb-colors.py",
                  str(OUTPUT / f"density-gate-{theme}.png"),
                  str(OUTPUT / f"density-gate-{theme}-report.json"),
-                 str(colors_json)],
+                 str(colors_json), theme],
                 capture_output=True, text=True, timeout=300)
             print(out.stdout, flush=True)
             if out.returncode != 0:
@@ -369,6 +410,24 @@ def main():
                                    check=False, capture_output=True)
         proof.update(status="native_regressions_passed", bundle_id=bundle,
                      simulator=device["name"], process_alive_after_relaunch=True)
+        # Package N (r5 P2): the evidence summary is generated
+        # IN CI from this run's artifact and preserved with it —
+        # generator drift or a broken generator fails the job
+        # here, not in a reviewer's hands. Notes embed this
+        # output verbatim; scripts/check-evidence-summary.py
+        # verifies a notes block against an artifact (CI runs
+        # its self-test in the workflow).
+        (OUTPUT / "evidence.json").write_text(
+            json.dumps(proof, indent=2), encoding="utf-8")
+        summary = subprocess.run(
+            ["python3", "scripts/generate-evidence-summary.py", str(OUTPUT)],
+            capture_output=True, text=True, timeout=120)
+        if summary.returncode != 0:
+            raise RuntimeError(
+                f"Evidence summary generation failed: {summary.stdout} {summary.stderr}")
+        (OUTPUT / "evidence-summary.md").write_text(
+            summary.stdout, encoding="utf-8")
+        print("[smoke] evidence-summary.md generated in CI", flush=True)
         (OUTPUT / "INSTALL.txt").write_text(
             "Requires a Mac with Xcode and a compatible iOS Simulator. Unzip MoltenMerge-Simulator.zip.\n"
             "Boot an iPhone simulator, then run: xcrun simctl install booted /absolute/path/MoltenMerge.app\n"

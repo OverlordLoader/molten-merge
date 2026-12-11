@@ -10,6 +10,8 @@ on:
       - "scripts/measure-orb-colors.py"
       - "scripts/measure-frost-rim.py"
       - "scripts/generate-evidence-summary.py"
+      - "scripts/check-evidence-summary.py"
+      - "scripts/recolor-classic-spark.py"
       - ".github/workflows/ios-simulator.yml"
 permissions:
   contents: read
@@ -36,6 +38,15 @@ jobs:
         env:
           MOLTEN_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/simulator-smoke.py
+      # Package N (r5 P2): evidence-summary.md preserved with the
+      # artifact must regenerate byte-identically from that same
+      # artifact, and the notes checker must prove falsifiable
+      # (clean accepted, mutated rejected) on every run.
+      - name: Verify evidence summary regenerates and checker is falsifiable
+        run: |
+          python3 scripts/generate-evidence-summary.py simulator-output > /tmp/regen-summary.md
+          diff -u simulator-output/evidence-summary.md /tmp/regen-summary.md
+          python3 scripts/check-evidence-summary.py --self-test simulator-output
       - name: Preserve simulator app, startup screenshot and build log
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -6,7 +6,19 @@ positions in its report JSON, then computes adjacent-tier CIEDE2000
 and greyscale L* separation from per-tier median colours. This is
 measured on the composited screenshot — not palette-table values.
 
-Usage: measure-orb-colors.py <capture.png> <report.json> [out.json]
+Usage: measure-orb-colors.py <capture.png> <report.json> [out.json] [theme]
+
+Package N floors (r5: the old flat 5.0 floor was a loose tripwire
+far below the 25 quality target): the DEFAULT floor is now the
+quality target itself, 25. The only exceptions are pairs in the
+LOCKED Gold/Frost orb sets (Henry thumbs-up Dec 11 — wired as-is,
+not restyled), where 25 is unreachable without violating the
+lock. Each exception floor is the pair's Package M measured
+baseline minus run-to-run sampling variance (~2.2 max observed),
+documented per pair below — a regression tripwire for locked
+art, explicitly NOT a quality claim. Classic has no exceptions:
+Classic Spark was recoloured brighter yellow-amber in Package N
+(scripts/recolor-classic-spark.py) to clear 25 vs Ember.
 """
 import json
 import math
@@ -80,6 +92,27 @@ def delta_e_2000(lab1, lab2):
 
 TIERS = ["Spark", "Ember", "Flame", "Ruby", "Violet", "Prism"]
 
+QUALITY_FLOOR = 25.0
+# (theme, pair) -> (floor, Package M baseline). Locked-art debt,
+# named honestly; every other pair must clear QUALITY_FLOOR.
+FLOOR_EXCEPTIONS = {
+    # Gold Ember->Flame measured 24.5 (Package M final run).
+    ("gold", "Ember->Flame"): (20.0, 24.5),
+    # Gold Flame->Ruby measured 10.1 — worst locked pair; size,
+    # not colour, is the discriminator until Henry unlocks Gold.
+    ("gold", "Flame->Ruby"): (8.0, 10.1),
+    # Frost Spark->Ember measured 25.5 — clears quality in the
+    # final run but within sampling variance of it.
+    ("frost", "Spark->Ember"): (22.0, 25.5),
+    # Frost Ruby->Violet measured 15.8.
+    ("frost", "Ruby->Violet"): (13.0, 15.8),
+}
+
+
+def pair_floor(theme, pair):
+    exception = FLOOR_EXCEPTIONS.get((theme, pair))
+    return exception[0] if exception else QUALITY_FLOOR
+
 
 def main():
     capture_path, report_path = sys.argv[1], sys.argv[2]
@@ -125,14 +158,12 @@ def main():
         labs[tier] = srgb_to_lab(*rgb)
         print(f"  {tier:7s} median RGB {tuple(round(c) for c in rgb)} "
               f"L*={labs[tier][0]:.1f}")
-    print("  adjacent-tier separation (rendered pixels):")
-    # Package L failing floor: every tier must be sampled and every
-    # adjacent pair must clear dE2000 >= 5.0 (a loose regression
-    # tripwire, not quality — 25 remains the printed quality
-    # target, not the gate; weakest pairs need re-art, Henry's
-    # held decision). Missing tiers/pairs FAIL instead of being
-    # skipped. Package M: numerics are written to out.json so
-    # evidence.json carries them, not just the PASS line (r4).
+    theme = sys.argv[4] if len(sys.argv) > 4 else "classic"
+    print(f"  adjacent-tier separation (rendered pixels, theme={theme}):")
+    # Package N floors: quality 25 default, documented locked-art
+    # exceptions (see FLOOR_EXCEPTIONS). Missing tiers/pairs FAIL
+    # instead of being skipped. Numerics written to out.json so
+    # evidence.json carries them, not just the PASS line.
     failures = []
     pairs = {}
     for tier in TIERS:
@@ -142,20 +173,29 @@ def main():
         if a in labs and b in labs:
             de = delta_e_2000(labs[a], labs[b])
             dl = abs(labs[a][0] - labs[b][0])
-            print(f"    {a}->{b}: dE2000={de:.1f}  greyscale |dL*|={dl:.1f}"
-                  f"  {'quality>=25' if de >= 25 else 'below quality 25'}")
-            pairs[f"{a}->{b}"] = {"dE2000": round(de, 2), "abs_dL": round(dl, 2)}
-            if de < 5.0:
-                failures.append(f"{a}->{b} dE2000={de:.1f} < floor 5.0")
+            pair = f"{a}->{b}"
+            floor = pair_floor(theme, pair)
+            exception = FLOOR_EXCEPTIONS.get((theme, pair))
+            note = (f"locked-art exception floor {floor:.0f} "
+                    f"(baseline {exception[1]})" if exception
+                    else f"floor {floor:.0f}")
+            print(f"    {pair}: dE2000={de:.1f}  greyscale |dL*|={dl:.1f}"
+                  f"  {'quality>=25' if de >= 25 else 'below quality 25'}"
+                  f"  [{note}]")
+            pairs[pair] = {"dE2000": round(de, 2), "abs_dL": round(dl, 2),
+                           "floor": floor}
+            if de < floor:
+                failures.append(f"{pair} dE2000={de:.1f} < floor {floor:.1f}")
     if len(sys.argv) > 3:
-        with open(sys.argv[3], "w") as f:
-            json.dump({"medians_rgb": {t: [round(c, 1) for c in rgb]
+        with open(sys.argv[3], "w", encoding="utf-8") as f:
+            json.dump({"theme": theme,
+                       "medians_rgb": {t: [round(c, 1) for c in rgb]
                                        for t, rgb in medians.items()},
                        "pairs": pairs, "failures": failures}, f, indent=2)
     if failures:
         print("  FAIL: " + "; ".join(failures))
         return 1
-    print("  PASS: all tiers sampled, all adjacent pairs >= floor 5.0")
+    print("  PASS: all tiers sampled, all adjacent pairs >= per-pair floors")
     return 0
 
 

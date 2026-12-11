@@ -1,5 +1,6 @@
 import SwiftUI
 import SpriteKit
+import UIKit
 
 /// Bridges the SpriteKit scene and SwiftUI. Owns score/best/run state and
 /// forwards taps into the scene. All scene callbacks arrive on the main thread.
@@ -1773,14 +1774,42 @@ enum HUDLayout {
             - scoreColumnWidth - nextWidth - 2 * buttonWidth
             - 4 * spacing
     }
-    /// Every status-line string the HUD can show, longest first
-    /// word included — the text-fit check measures these.
-    static let statusStrings = [
-        "FIRED ×2", "RESCUE · CLEAR JAR", "DAILY CHALLENGE",
-        "TARGET FIRST PRISM", "TARGET FIRST SUPERNOVA",
-        "TARGET SCORE 10,000", "TARGET SCORE 25,000",
-        "TARGET SCORE 50,000",
-    ]
+    /// One status-line variant with the exact font the view
+    /// renders it in, so the text-fit check measures the real
+    /// string at the real size/weight (Package N, r5: the old
+    /// check measured the longest WORD at a fixed 11pt black for
+    /// every variant — necessary, not sufficient for a 2-line
+    /// wrap, and the wrong font for FIRED/TARGET).
+    struct StatusVariant {
+        let text: String
+        let fontSize: CGFloat
+        let weight: UIFont.Weight
+        /// Extra first-line width for the FIRED flame icon +
+        /// HStack spacing (the icon is not text).
+        let iconAllowance: CGFloat
+    }
+    /// Every status-line variant the HUD can show. TARGET lines
+    /// are DERIVED from ScoreMilestone so a new/renamed milestone
+    /// enters the fit check automatically (r5 drift finding).
+    static var statusVariants: [StatusVariant] {
+        var variants = [
+            // .caption (12pt) black + flame icon, GameView statusLine.
+            StatusVariant(text: "FIRED ×2", fontSize: 12, weight: .black,
+                          iconAllowance: 18),
+            // .caption2 (11pt) black.
+            StatusVariant(text: "RESCUE · CLEAR JAR", fontSize: 11,
+                          weight: .black, iconAllowance: 0),
+            StatusVariant(text: "DAILY CHALLENGE", fontSize: 11,
+                          weight: .black, iconAllowance: 0),
+        ]
+        // .caption2 (11pt) semibold.
+        variants += ScoreMilestone.allCases.map {
+            StatusVariant(text: "TARGET \($0.title.uppercased())",
+                          fontSize: 11, weight: .semibold,
+                          iconAllowance: 0)
+        }
+        return variants
+    }
 }
 
 private struct HUDView: View {
@@ -1831,7 +1860,7 @@ private struct HUDView: View {
                 // what starved it into "TARGET FIRS…" on SE) and
                 // wraps to two lines instead of truncating. The
                 // acceptance check hud_status_text_fits_all_widths
-                // measures every status string's longest word
+                // measures every status variant's full 2-line wrap
                 // against HUDLayout.statusWidth at 360...430pt.
                 // ZStack+Color.clear: when no status applies the
                 // line is EmptyView, whose frame collapses and
@@ -1885,7 +1914,9 @@ private struct HUDView: View {
                 }
                 .accessibilityLabel("Settings")
             }
-            .padding(.horizontal, 10)
+            // Package N: padding from HUDLayout, not literals — the
+            // fit check's budget and the view cannot drift (r5).
+            .padding(.horizontal, HUDLayout.innerPadding)
             .frame(maxWidth: .infinity)
             .frame(height: 42)
             .background(Color(red: 0.07, green: 0.06, blue: 0.08).opacity(0.94))
@@ -1933,14 +1964,23 @@ private struct HUDView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, HUDLayout.innerPadding)
             .frame(height: 36)
             .background(Color(red: 0.07, green: 0.06, blue: 0.08).opacity(0.94))
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12)
-                .stroke(Color(red: 0.66, green: 0.45, blue: 0.23).opacity(0.55), lineWidth: 1))
+                // Package N: row-2 border follows the theme like
+                // row 1 (r5 residual: amber border on frost board).
+                .stroke((store.selectedTheme == .frostbite
+                    ? Color(red: 0.35, green: 0.60, blue: 0.95)
+                    : Color(red: 0.66, green: 0.45, blue: 0.23)).opacity(0.55), lineWidth: 1))
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, HUDLayout.outerPadding)
+        // Fixed-height HUD (42+36pt rows): cap Dynamic Type at the
+        // default size the fit check measures, instead of letting
+        // accessibility sizes silently truncate inside a fixed
+        // frame. VoiceOver labels carry the same information.
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .padding(.top, 2)
         .animation(.easeInOut(duration: 0.15), value: viewModel.combo)
     }

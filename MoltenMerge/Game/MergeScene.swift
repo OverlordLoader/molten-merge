@@ -316,9 +316,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let r = currentTier.radius
         let lo = jarLeft + r, hi = jarRight - r
         guard hi > lo else { return (jarLeft + jarRight) / 2 }
-        // Every ladder step is below sqrt(2), so merging drains
-        // area; that is why the composition bot suppresses merging
-        // early and why the merging-player run fills slower. Both
+        // Lower ladder steps are below sqrt(2), so early merging
+        // drains area (top steps cross sqrt(2) since Package N);
+        // that is why the composition bot suppresses merging
+        // late and why the merging-player run fills slower. Both
         // behaviours are reported, neither is hidden.
         // Composition generator, stated plainly: merge like a
         // player while the pile is small (forms the Prism), then
@@ -546,6 +547,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         dailySeedValue = seed
         seededRNG = seed.map { SeededRNG(seed: $0) }
     }
+
+    /// Read-back for acceptance (Package N, r5): the density
+    /// gate asserts the seed actually fed to the scene, not just
+    /// the loop index that reported it.
+    var dailySeed: UInt64? { dailySeedValue }
 
     private func drawDropTier() -> BlobTier {
         seededRNG?.nextTier() ?? BlobTier.randomDropTier()

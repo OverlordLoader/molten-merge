@@ -50,14 +50,15 @@ enum BlobTier: Int, CaseIterable, Identifiable, Codable {
     }
 
     /// Visual radius in points — and the physics collision radius.
-    /// Package J (Henry Dec 11 + other-guys review): diameters
-    /// 28/38/52/72/96/132. Start smaller than the old 32, top grown
-    /// to 132 = ~40% of the ~330pt interior (Fruit Merge band).
-    /// Honest arithmetic (Package K, other-guys r2): every step is
-    /// still BELOW sqrt(2) (ratios 1.33-1.39), so every merge still
-    /// drains disk area (4-11% per merge, worst Ruby->Violet) and a
-    /// perfectly-merging board never fills. Crossing sqrt(2) at the
-    /// top is proposed to Henry, not implemented. Drop mix is
+    /// Package N (team decision Dec 11, Henry delegated design):
+    /// diameters 28/38/52/72/104/148. The top two steps now cross
+    /// sqrt(2) (Ruby->Violet 104/72 = 1.444, Violet->Prism
+    /// 148/104 = 1.423), so top-tier merges are area-POSITIVE
+    /// (+4% / +1% disk area) instead of draining — a board that
+    /// reaches the top tiers gains crowding pressure instead of
+    /// relieving it, which is the Suika tension curve. Lower steps
+    /// stay below sqrt(2) (1.36-1.38) so early merges still open
+    /// space. Prism 148 = ~45% of the ~330pt interior. Drop mix is
     /// 22/28/26/24 (see dropWeights).
     /// Body is 0.94x visual radius (BlobNode), documented tolerance.
     var radius: CGFloat {
@@ -66,8 +67,8 @@ enum BlobTier: Int, CaseIterable, Identifiable, Codable {
         case .ember: return 19
         case .flame: return 26
         case .ruby: return 36
-        case .star: return 48
-        case .prism: return 66
+        case .star: return 52
+        case .prism: return 74
         }
     }
 
