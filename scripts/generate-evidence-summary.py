@@ -45,11 +45,21 @@ def gate_screens(root):
         slug = path.name[: -len("-report.json")]
         try:
             report = load_json(path)
-        except (ValueError, OSError):
+        except (ValueError, OSError) as exc:
+            # A known gate screen with damaged evidence must fail
+            # loudly, not vanish from the summary (r6 Codex P2).
+            if slug in LABELS:
+                raise SystemExit(f"gate report {path.name} unreadable: {exc}")
             continue
         gate = report.get("density_gate") or {}
         if gate.get("attemptReports"):
             found[slug] = (LABELS.get(slug, slug), report)
+        elif slug in LABELS:
+            raise SystemExit(
+                f"gate report {path.name} has no attemptReports")
+    missing = [slug for slug in LABELS if slug not in found]
+    if missing:
+        raise SystemExit(f"gate reports missing from artifact: {missing}")
     ordered = [(slug, *found.pop(slug)) for slug in LABELS if slug in found]
     ordered += [(slug, label, report)
                 for slug, (label, report) in sorted(found.items())]
@@ -100,7 +110,7 @@ def main():
                      f"| best {gate.get('best')} | | | |")
     lines.append("")
     lines.append("Adjacent-tier ΔE2000 (rendered pixels; quality target 25, "
-                 per-pair floors in measure-orb-colors.py — documented "
+                 "per-pair floors in measure-orb-colors.py — documented "
                  "exceptions there):")
     lines.append("")
     lines.append("| Pair | Gold | Frost | Classic |")

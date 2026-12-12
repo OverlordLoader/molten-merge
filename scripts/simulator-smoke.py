@@ -393,6 +393,12 @@ def main():
                 if mresult.get("checks", {}).get(
                         "hud_status_text_fits_all_widths") is not True:
                     raise RuntimeError(f"HUD status text fit failed on {label}")
+                # Package N r6 (Codex P2): BEST ratio on SE/Max
+                # too — "every density screen" includes matrix.
+                m_score, m_best = report.get("score", 0), report.get("best", 0)
+                if not (m_score > 0 and m_score <= m_best <= m_score * 1.3):
+                    raise RuntimeError(
+                        f"BEST not sane on {label}: score={m_score} best={m_best}")
                 time.sleep(4)
                 run("xcrun", "simctl", "io", mid, "screenshot",
                     str(OUTPUT / f"{label}-density.png"))
