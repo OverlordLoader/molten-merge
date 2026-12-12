@@ -662,7 +662,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         dim.strokeColor = .clear
         dim.position = CGPoint(x: midX, y: (floorY + mouthY) / 2)
         dim.zPosition = ZLayer.interiorDim
-        dim.alpha = theme == .frostbite ? 0.42 : 0.30
+        // Package O: the locked v17 rear glass already carries its
+        // dark interior; dimming over it would restyle the lock.
+        dim.alpha = GlassRenderer.lockedJarAssetsLoad
+            ? 0 : (theme == .frostbite ? 0.42 : 0.30)
         dim.name = "interiorDim"
         addChild(dim)
         interiorDimNode = dim
@@ -2233,26 +2236,66 @@ extension MergeScene {
         checks["wiring_nonclassic_theme_stays_procedural"] =
             sakuraSprites.count >= 3
             && sakuraSprites.contains { $0.blendMode == .add }
+        // Package O: locked v17 jar. Rear layer 01 behind the
+        // moving orbs, front layers 03-06 over them in pack order,
+        // baked contents layer 02 absent (live orbs are contents).
+        checks["wiring_locked_jar_assets_load"] = GlassRenderer.lockedJarAssetsLoad
         checks["wiring_jar_uses_art"] =
-            scene.childNode(withName: "jar")?.childNode(withName: "jarArt") != nil
-        if let jarArt = scene.childNode(withName: "jar")?.childNode(withName: "jarArt") {
-            // Banded jar: rim band top anchors the mouth, base band
-            // sits at the floor, whole vessel inside the frame.
-            let bands = jarArt.children.compactMap { $0 as? SKSpriteNode }
+            scene.childNode(withName: "jar")?
+                .childNode(withName: GlassRenderer.lockedJarRearAsset) != nil
+        checks["wiring_locked_jar_no_baked_contents"] =
+            GlassRenderer.artTexture(named: "jar-v17-contents") == nil
+            && scene.childNode(withName: "//jar-v17-contents") == nil
+        if let rear = scene.childNode(withName: "jar")?
+            .childNode(withName: GlassRenderer.lockedJarRearAsset) {
+            let bands = rear.children.compactMap { $0 as? SKSpriteNode }
             let top = bands.map(\.frame.maxY).max() ?? 0
             let bottom = bands.map(\.frame.minY).min() ?? 0
             let left = bands.map(\.frame.minX).min() ?? 0
-            let right = bands.map(\.frame.maxX).max() ?? 0
-            // Vessel outer edge is image x 0.13...0.87; sprite frame
-            // includes transparent margin, so check the vessel.
             let spriteW = bands.first?.frame.width ?? 0
+            // Interior x 71...780 of the 852 canvas maps exactly
+            // onto the physics interior; rim top anchors the mouth.
+            let innerLeft = left + GlassRenderer.lockedJarInnerLeft
+                / GlassRenderer.lockedJarCanvas.width * spriteW
+            let innerRight = left + GlassRenderer.lockedJarInnerRight
+                / GlassRenderer.lockedJarCanvas.width * spriteW
             checks["wiring_jar_geometry_anchors_to_physics_jar"] =
-                bands.count == 3 && top > scene.mouthY && top < scene.mouthY + 16
+                bands.count == 3 && abs(top - (scene.mouthY + 10)) < 1
                 && bottom < scene.floorY && bottom > scene.floorY - 140
-                && left + 0.13 * spriteW >= 0
-                && right - 0.13 * spriteW <= scene.size.width
+                && abs(innerLeft - scene.jarLeft) < 1
+                && abs(innerRight - scene.jarRight) < 1
+                && bands.allSatisfy { $0.zPosition < ZLayer.orb && $0.alpha == 1 }
         } else {
             checks["wiring_jar_geometry_anchors_to_physics_jar"] = false
+        }
+        if let front = scene.childNode(withName: "jarFrame") {
+            let layers = front.children
+            checks["wiring_locked_jar_front_layers_over_orbs"] =
+                layers.map(\.name) == GlassRenderer.lockedJarFrontAssets.map { $0 as String? }
+                && layers.allSatisfy { layer in
+                    layer.children.count == 3
+                        && layer.children.allSatisfy {
+                            ($0 as? SKSpriteNode)?.zPosition ?? 0 > ZLayer.orb
+                                && ($0 as? SKSpriteNode)?.alpha == 1
+                        }
+                }
+        } else {
+            checks["wiring_locked_jar_front_layers_over_orbs"] = false
+        }
+        // Gold/Frost master mapping: exact tier -> asset names.
+        let expectedOrbAssets: [(BlobTheme, [String])] = [
+            (.moltenGold, ["orb-gold-tier1-spark", "orb-gold-tier2-ember",
+                           "orb-gold-tier3-flame", "orb-gold-tier4-ruby",
+                           "orb-gold-tier5-violet", "orb-gold-tier6-prism"]),
+            (.frostbite, ["orb-frost-tier1-spark", "orb-frost-tier2-ember",
+                          "orb-frost-tier3-flame", "orb-frost-tier4-ruby",
+                          "orb-frost-tier5-violet", "orb-frost-tier6-prism"]),
+        ]
+        checks["wiring_gold_frost_master_mapping"] = expectedOrbAssets.allSatisfy {
+            theme, names in
+            BlobTier.allCases.map {
+                GlassRenderer.orbArtAssetName(for: $0, theme: theme)
+            } == names.map { $0 as String? }
         }
         checks["wiring_backdrop_uses_forge_art"] =
             scene.childNode(withName: "background")?.childNode(withName: "forgeBackdrop") != nil

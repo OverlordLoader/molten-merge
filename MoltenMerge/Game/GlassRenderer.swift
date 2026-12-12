@@ -177,7 +177,13 @@ enum GlassRenderer {
     /// when the asset is missing / the theme is procedural. Classic is
     /// the Batch 1 set; Molten Gold and Frostbite are the glossy sets
     /// Henry thumbs-upped Dec 11 (locked — wired as-is, not restyled).
-    static func orbArtTexture(for tier: BlobTier, theme: BlobTheme = .classic) -> SKTexture? {
+    /// Exact tier -> catalog asset mapping for the art-backed sets.
+    /// Gold/Frost are the locked masters Henry thumbs-upped; this
+    /// table is the mapping acceptance pins, and
+    /// scripts/verify-locked-jar.py hash-pins the files behind
+    /// these names so a swapped/extracted replacement fails CI.
+    static func orbArtAssetName(for tier: BlobTier,
+                                theme: BlobTheme = .classic) -> String? {
         let prefix: String
         switch theme {
         case .classic: prefix = "orb"
@@ -186,13 +192,18 @@ enum GlassRenderer {
         case .sakura, .nebula, .emberflare: return nil
         }
         switch tier {
-        case .spark: return artTexture(named: "\(prefix)-tier1-spark")
-        case .ember: return artTexture(named: "\(prefix)-tier2-ember")
-        case .flame: return artTexture(named: "\(prefix)-tier3-flame")
-        case .ruby: return artTexture(named: "\(prefix)-tier4-ruby")
-        case .star: return artTexture(named: "\(prefix)-tier5-violet")
-        case .prism: return artTexture(named: "\(prefix)-tier6-prism")
+        case .spark: return "\(prefix)-tier1-spark"
+        case .ember: return "\(prefix)-tier2-ember"
+        case .flame: return "\(prefix)-tier3-flame"
+        case .ruby: return "\(prefix)-tier4-ruby"
+        case .star: return "\(prefix)-tier5-violet"
+        case .prism: return "\(prefix)-tier6-prism"
         }
+    }
+
+    static func orbArtTexture(for tier: BlobTier, theme: BlobTheme = .classic) -> SKTexture? {
+        guard let name = orbArtAssetName(for: tier, theme: theme) else { return nil }
+        return artTexture(named: name)
     }
 
     /// Fraction of the 256px orb PNG the painted disc actually fills.
@@ -316,9 +327,116 @@ enum GlassRenderer {
         return root
     }
 
+    // MARK: - Locked v17 jar (Package O, Henry thumbs-up Dec 12)
+
+    /// Locked Molten v17 static jar, wired as-is: game layers
+    /// 01 (rear) + 03/04/05/06 (front) ship byte-identical to the
+    /// v17 pack (hash-pinned by scripts/verify-locked-jar.py).
+    /// Layer 02 (baked contents/sparks) is deliberately NOT shipped:
+    /// the live physics orbs are the contents, rendering between
+    /// the rear glass (z -2) and the front glass (z 40), so moving
+    /// orbs replace the baked pile instead of sitting under it.
+    /// No tint, no alpha reduction, no recolour — except Frostbite,
+    /// whose whole-screen cold theme recolours the same layers via
+    /// frostTexture (the locked warm look is Classic/Gold).
+    ///
+    /// Geometry: the art canvas is 852x1846, jar interior x 71...780,
+    /// rim y 471...660, straight wall 660...1322, foot 1322...1457
+    /// (measured alpha runs). The interior maps exactly onto the
+    /// physics interior (jarLeft...jarRight, floorY); rim and foot
+    /// keep native aspect at that scale; only the straight wall
+    /// band stretches vertically to the taller physics jar (the
+    /// locked frame's jar is ~53% of frame height, the game's is
+    /// ~71%). That wall stretch is the one named adaptation —
+    /// everything else is the locked pixels at uniform scale.
+    static let lockedJarRearAsset = "jar-v17-rear"
+    static let lockedJarFrontAssets = [
+        "jar-v17-frame", "jar-v17-front-tint",
+        "jar-v17-foot", "jar-v17-highlights",
+    ]
+    /// Art-space constants (px, 852x1846 canvas, y down).
+    static let lockedJarCanvas = CGSize(width: 852, height: 1846)
+    static let lockedJarInnerLeft: CGFloat = 71
+    static let lockedJarInnerRight: CGFloat = 780
+    static let lockedJarBands: [(top: CGFloat, bottom: CGFloat)] = [
+        (471, 660), (660, 1322), (1322, 1457),
+    ]
+
+    static func lockedJarTexture(named name: String, theme: BlobTheme) -> SKTexture? {
+        if theme == .frostbite, let cold = frostTexture(named: name) {
+            return cold
+        }
+        return artTexture(named: name)
+    }
+
+    static var lockedJarAssetsLoad: Bool {
+        ([lockedJarRearAsset] + lockedJarFrontAssets).allSatisfy {
+            artTexture(named: $0) != nil
+        }
+    }
+
+    /// One locked layer as three band sprites (rim / wall / foot)
+    /// sharing the interior mapping. `rect` is the same jar rect
+    /// jarNode/jarForegroundNode receive (physics interior inset
+    /// by 12pt on each side, mouth 24pt below rect top).
+    static func lockedJarLayer(texture: SKTexture, rect: CGRect,
+                               z: CGFloat, name: String) -> SKNode {
+        let root = SKNode()
+        root.name = name
+        let jarLeft = rect.minX + 12, jarRight = rect.maxX - 12
+        let floorY = rect.minY + 12, mouthY = rect.maxY - 24
+        let scale = (jarRight - jarLeft)
+            / (lockedJarInnerRight - lockedJarInnerLeft)
+        let spriteW = lockedJarCanvas.width * scale
+        let centerX = (jarLeft + jarRight) / 2
+            + (lockedJarCanvas.width / 2
+               - (lockedJarInnerLeft + lockedJarInnerRight) / 2) * scale
+        let rimTop = mouthY + 10
+        let rimH = (lockedJarBands[0].bottom - lockedJarBands[0].top) * scale
+        let footH = (lockedJarBands[2].bottom - lockedJarBands[2].top) * scale
+        // Scene-space band spans, top to bottom: rim native, wall
+        // stretched to fill, foot native below the floor line
+        // (behind the SwiftUI footer chrome, as in the locked frame
+        // where the foot sits above the tool buttons).
+        let spans: [(top: CGFloat, bottom: CGFloat)] = [
+            (rimTop, rimTop - rimH),
+            (rimTop - rimH, floorY),
+            (floorY, floorY - footH),
+        ]
+        for (band, span) in zip(lockedJarBands, spans) {
+            let texRect = CGRect(
+                x: 0,
+                y: 1 - band.bottom / lockedJarCanvas.height,
+                width: 1,
+                height: (band.bottom - band.top) / lockedJarCanvas.height)
+            let sprite = SKSpriteNode(texture: SKTexture(rect: texRect, in: texture))
+            sprite.size = CGSize(width: spriteW, height: span.top - span.bottom)
+            sprite.position = CGPoint(x: centerX, y: (span.top + span.bottom) / 2)
+            sprite.zPosition = z
+            sprite.name = name
+            root.addChild(sprite)
+        }
+        return root
+    }
+
     static func jarForegroundNode(rect: CGRect, tint: UIColor? = nil,
                                   theme: BlobTheme = .classic,
                                   minBaseY: CGFloat = -18) -> SKNode {
+        // Locked v17 front glass (03 frame/walls, 04 front tint,
+        // 05 foot/lip, 06 highlights) in pack order over the orbs.
+        if lockedJarAssetsLoad {
+            let root = SKNode()
+            root.name = "jarFrame"
+            for (index, asset) in lockedJarFrontAssets.enumerated() {
+                guard let texture = lockedJarTexture(named: asset, theme: theme)
+                else { continue }
+                root.addChild(lockedJarLayer(
+                    texture: texture, rect: rect,
+                    z: ZLayer.jarFrame + CGFloat(index) * 0.1,
+                    name: asset))
+            }
+            return root
+        }
         guard let frame = jarFrameTexture(theme: theme) else { return SKNode() }
         return bandedJar(texture: frame, rect: rect, z: ZLayer.jarFrame,
                          alpha: 0.45, tint: theme == .frostbite ? nil : tint,
@@ -887,6 +1005,14 @@ enum GlassRenderer {
                         theme: BlobTheme = .classic,
                         minBaseY: CGFloat = -18) -> SKNode {
         let root = SKNode()
+        // Locked v17 rear glass (layer 01) behind the moving orbs.
+        if lockedJarAssetsLoad,
+           let rear = lockedJarTexture(named: lockedJarRearAsset, theme: theme) {
+            root.addChild(lockedJarLayer(texture: rear, rect: rect,
+                                         z: ZLayer.rearJar,
+                                         name: lockedJarRearAsset))
+            return root
+        }
         if let jarArt = jarTexture(theme: theme) {
             root.addChild(bandedJar(texture: jarArt, rect: rect, z: ZLayer.rearJar,
                                     alpha: 1, tint: theme == .frostbite ? nil : tint,

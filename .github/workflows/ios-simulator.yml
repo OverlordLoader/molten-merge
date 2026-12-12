@@ -11,6 +11,7 @@ on:
       - "scripts/measure-frost-rim.py"
       - "scripts/generate-evidence-summary.py"
       - "scripts/check-evidence-summary.py"
+      - "scripts/verify-locked-jar.py"
       - ".github/workflows/ios-simulator.yml"
 permissions:
   contents: read
@@ -33,6 +34,10 @@ jobs:
           persist-credentials: false
       - name: Install Pillow for rendered-pixel colour measurement
         run: python3 -m pip install --user --break-system-packages pillow
+      # Package O: locked v17 jar layers + Gold/Frost masters are
+      # hash-pinned; a restyle/swap/extraction fails before build.
+      - name: Verify locked jar and orb masters
+        run: python3 scripts/verify-locked-jar.py --self-test
       - name: Compile and launch the actual game without signing
         env:
           MOLTEN_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
