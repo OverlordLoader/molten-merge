@@ -51,6 +51,10 @@ PINNED = {
 }
 
 FORBIDDEN = ["jar-v17-contents"]  # baked pile must never ship
+# Layer 02 bytes under ANY name must never ship (r18).
+FORBIDDEN_SHA256 = {
+    "2906fa0c1b1e8beaaef8a419346ee22c503052ac397624fe9af32bb6b08d77b2",
+}
 
 
 def png_size(path):
@@ -84,6 +88,9 @@ def verify(pinned):
     for name in FORBIDDEN:
         if (CATALOG / f"{name}.imageset").exists():
             errors.append(f"{name}: baked contents layer must not ship")
+    for png in CATALOG.glob("*.imageset/*.png"):
+        if hashlib.sha256(png.read_bytes()).hexdigest() in FORBIDDEN_SHA256:
+            errors.append(f"{png}: baked contents bytes must not ship")
     return errors
 
 

@@ -1881,9 +1881,18 @@ extension MergeScene {
         scene.setAimX(120)
         checks["lookfix_dropper_follows_aim"] = dropper?.position.x == 120
         let jarFrame = scene.childNode(withName: "jarFrame")
+        // Package O (r18): foreground glass is 4 layer containers x
+        // 3 band sprites at z 40...40.3, alpha 1 (locked). The old
+        // direct-child compactMap went vacuous on containers.
+        let frontBands = jarFrame?.children.flatMap {
+            $0.children.compactMap { $0 as? SKSpriteNode }
+        } ?? []
         checks["review_foreground_glass_layer_exists"] =
-            jarFrame != nil && (jarFrame!.children.compactMap { $0 as? SKSpriteNode }
-                .allSatisfy { $0.zPosition == ZLayer.jarFrame && $0.alpha < 1 })
+            jarFrame != nil && frontBands.count == 12
+            && frontBands.allSatisfy {
+                $0.zPosition >= ZLayer.jarFrame && $0.zPosition < ZLayer.claw
+                    && $0.alpha == 1
+            }
         scene.dropBlob(atX: -1000)
         let first = scene.world.children.compactMap { $0 as? BlobNode }.first!
         // Package M (r4 D3): assert the CLAW clamp (41pt), not the
@@ -2259,29 +2268,47 @@ extension MergeScene {
                 / GlassRenderer.lockedJarCanvas.width * spriteW
             let innerRight = left + GlassRenderer.lockedJarInnerRight
                 / GlassRenderer.lockedJarCanvas.width * spriteW
+            let right = bands.map(\.frame.maxX).max() ?? 0
             checks["wiring_jar_geometry_anchors_to_physics_jar"] =
                 bands.count == 3 && abs(top - (scene.mouthY + 10)) < 1
-                && bottom < scene.floorY && bottom > scene.floorY - 140
+                && bottom < scene.floorY && bottom >= scene.jarMinBaseY - 1
                 && abs(innerLeft - scene.jarLeft) < 1
                 && abs(innerRight - scene.jarRight) < 1
+                && left >= 0 && right <= scene.size.width
                 && bands.allSatisfy { $0.zPosition < ZLayer.orb && $0.alpha == 1 }
         } else {
             checks["wiring_jar_geometry_anchors_to_physics_jar"] = false
         }
         if let front = scene.childNode(withName: "jarFrame") {
             let layers = front.children
+            // Literal expected sequence (r18): reading it from the
+            // production array would pass a deleted/reordered layer.
+            let expectedFront: [String?] = ["jar-v17-frame", "jar-v17-front-tint",
+                                            "jar-v17-foot", "jar-v17-highlights"]
+            let bandZ = layers.flatMap {
+                $0.children.compactMap { ($0 as? SKSpriteNode)?.zPosition }
+            }
             checks["wiring_locked_jar_front_layers_over_orbs"] =
-                layers.map(\.name) == GlassRenderer.lockedJarFrontAssets.map { $0 as String? }
+                layers.map(\.name) == expectedFront
                 && layers.allSatisfy { layer in
                     layer.children.count == 3
                         && layer.children.allSatisfy {
-                            ($0 as? SKSpriteNode)?.zPosition ?? 0 > ZLayer.orb
+                            let z = ($0 as? SKSpriteNode)?.zPosition ?? 0
+                            return z > ZLayer.orb && z < ZLayer.claw
                                 && ($0 as? SKSpriteNode)?.alpha == 1
                         }
                 }
+                && bandZ == bandZ.sorted()
         } else {
             checks["wiring_locked_jar_front_layers_over_orbs"] = false
         }
+        // Frostbite recolour must actually load for every locked
+        // layer; a silent warm fallback would break the theme.
+        checks["wiring_locked_jar_frost_recolour_loads"] =
+            (["jar-v17-rear", "jar-v17-frame", "jar-v17-front-tint",
+              "jar-v17-foot", "jar-v17-highlights"]).allSatisfy {
+                GlassRenderer.frostTexture(named: $0) != nil
+            }
         // Gold/Frost master mapping: exact tier -> asset names.
         let expectedOrbAssets: [(BlobTheme, [String])] = [
             (.moltenGold, ["orb-gold-tier1-spark", "orb-gold-tier2-ember",

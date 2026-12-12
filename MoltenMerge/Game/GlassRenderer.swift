@@ -336,7 +336,9 @@ enum GlassRenderer {
     /// the live physics orbs are the contents, rendering between
     /// the rear glass (z -2) and the front glass (z 40), so moving
     /// orbs replace the baked pile instead of sitting under it.
-    /// No tint, no alpha reduction, no recolour — except Frostbite,
+    /// No tint (shop jarTint is ignored on the locked jar — a
+    /// tinted lock is a restyle; tint still applies to backdrop),
+    /// no alpha reduction, no recolour — except Frostbite,
     /// whose whole-screen cold theme recolours the same layers via
     /// frostTexture (the locked warm look is Classic/Gold).
     ///
@@ -380,7 +382,8 @@ enum GlassRenderer {
     /// jarNode/jarForegroundNode receive (physics interior inset
     /// by 12pt on each side, mouth 24pt below rect top).
     static func lockedJarLayer(texture: SKTexture, rect: CGRect,
-                               z: CGFloat, name: String) -> SKNode {
+                               z: CGFloat, name: String,
+                               minBaseY: CGFloat = -18) -> SKNode {
         let root = SKNode()
         root.name = name
         let jarLeft = rect.minX + 12, jarRight = rect.maxX - 12
@@ -393,22 +396,28 @@ enum GlassRenderer {
                - (lockedJarInnerLeft + lockedJarInnerRight) / 2) * scale
         let rimTop = mouthY + 10
         let rimH = (lockedJarBands[0].bottom - lockedJarBands[0].top) * scale
-        let footH = (lockedJarBands[2].bottom - lockedJarBands[2].top) * scale
-        // Scene-space band spans, top to bottom: rim native, wall
-        // stretched to fill, foot native below the floor line
-        // (behind the SwiftUI footer chrome, as in the locked frame
-        // where the foot sits above the tool buttons).
+        // Foot crops at the footer shelf (minBaseY), like the old
+        // banded base: the locked foot sits ABOVE the tool buttons,
+        // so it must not slide under the SwiftUI footer chrome.
+        // Only the top slice of the foot band shows; the crop is a
+        // named adaptation alongside the wall stretch.
+        let footNativeH = (lockedJarBands[2].bottom - lockedJarBands[2].top) * scale
+        let footH = min(footNativeH, max(8, floorY - minBaseY))
         let spans: [(top: CGFloat, bottom: CGFloat)] = [
             (rimTop, rimTop - rimH),
             (rimTop - rimH, floorY),
             (floorY, floorY - footH),
         ]
-        for (band, span) in zip(lockedJarBands, spans) {
+        for (index, (band, span)) in zip(lockedJarBands, spans).enumerated() {
+            // Foot band texture crops proportionally from its top.
+            let bandBottom = index == 2
+                ? band.top + (band.bottom - band.top) * (footH / footNativeH)
+                : band.bottom
             let texRect = CGRect(
                 x: 0,
-                y: 1 - band.bottom / lockedJarCanvas.height,
+                y: 1 - bandBottom / lockedJarCanvas.height,
                 width: 1,
-                height: (band.bottom - band.top) / lockedJarCanvas.height)
+                height: (bandBottom - band.top) / lockedJarCanvas.height)
             let sprite = SKSpriteNode(texture: SKTexture(rect: texRect, in: texture))
             sprite.size = CGSize(width: spriteW, height: span.top - span.bottom)
             sprite.position = CGPoint(x: centerX, y: (span.top + span.bottom) / 2)
@@ -433,7 +442,7 @@ enum GlassRenderer {
                 root.addChild(lockedJarLayer(
                     texture: texture, rect: rect,
                     z: ZLayer.jarFrame + CGFloat(index) * 0.1,
-                    name: asset))
+                    name: asset, minBaseY: minBaseY))
             }
             return root
         }
@@ -1010,7 +1019,8 @@ enum GlassRenderer {
            let rear = lockedJarTexture(named: lockedJarRearAsset, theme: theme) {
             root.addChild(lockedJarLayer(texture: rear, rect: rect,
                                          z: ZLayer.rearJar,
-                                         name: lockedJarRearAsset))
+                                         name: lockedJarRearAsset,
+                                         minBaseY: minBaseY))
             return root
         }
         if let jarArt = jarTexture(theme: theme) {
