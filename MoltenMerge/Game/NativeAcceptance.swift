@@ -1612,16 +1612,16 @@ enum NativeAcceptance {
                         // falling through the band at 320ms cadence.
                         if m.top >= layoutNow.danger - 60 && m.maxSpeed < 80 { break }
                     } else if m.fill >= 0.53
-                                && (m.tierCounts[BlobTier.prism.name] ?? 0) >= 1
-                                && m.count >= max(8, Int((18
-                                    * Double(layoutNow.right - layoutNow.left)
-                                    * Double(layoutNow.danger - layoutNow.floor)
-                                    / 151_420).rounded(.down))) {
-                        // Package N: fill+Prism alone stopped at
-                        // 14-15 orbs (3 Prisms) below the count
-                        // band; keep accumulating small tiers
-                        // until count enters the band. Band
-                        // thresholds themselves unchanged.
+                                && (m.tierCounts[BlobTier.prism.name] ?? 0) >= 1 {
+                        // Stop on fill+Prism only. An earlier
+                        // Package N draft also required count >=
+                        // bandLow here, which made the band's
+                        // lower bound tautological (r6 Claude
+                        // blocking #2 — same expression as the
+                        // assertion). The count fix is the bot's
+                        // match avoidance after Prism, not the
+                        // stop condition; the band stays an
+                        // independent assertion.
                         break
                     }
                     if accepted >= 110 && !nearDanger { break }

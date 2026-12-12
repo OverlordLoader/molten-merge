@@ -107,7 +107,11 @@ def assert_check_prefix(result, prefix, label):
     """
     checks = result.get("checks", {})
     gate = {k: v for k, v in checks.items() if k.startswith(prefix)}
-    required = REQUIRED_CHECKS.get(prefix, set())
+    # Unregistered prefix must fail, not fall back to the weak
+    # any-true contract (r6 Claude residual #8).
+    if prefix not in REQUIRED_CHECKS:
+        raise RuntimeError(f"{label}: unregistered check prefix {prefix!r}")
+    required = REQUIRED_CHECKS[prefix]
     missing = sorted(required - gate.keys())
     false_required = sorted(k for k in required if gate.get(k) is not True)
     false_extra = sorted(k for k, v in gate.items() if v is not True)
