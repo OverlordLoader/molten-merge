@@ -132,7 +132,19 @@ def main():
     scale = image.width / layout["sceneW"]
     safe_top = gate.get("safeTop", 0)
     samples = {tier: [] for tier in TIERS}
-    for orb in gate.get("orbs", []):
+    fallback = {tier: [] for tier in TIERS}
+    orbs = gate.get("orbs", [])
+    for orb in orbs:
+        # Occlusion filter (Package O): a centre disc overlapped by
+        # a neighbour samples the neighbour's colour and swings the
+        # tier median run-to-run (Gold Spark->Ember 27.5 vs 22.4 on
+        # identical rendering). Prefer unoccluded orbs; fall back to
+        # all samples only if a tier would otherwise be empty.
+        occluded = any(
+            other is not orb
+            and (other["x"] - orb["x"]) ** 2 + (other["y"] - orb["y"]) ** 2
+            < (0.75 * (other["r"] + orb["r"])) ** 2
+            for other in orbs)
         cx = orb["x"] * scale
         cy = (safe_top + (layout["sceneH"] - orb["y"])) * scale
         radius = orb["r"] * scale * 0.38
@@ -154,7 +166,12 @@ def main():
                 pixels.append((r, g, b))
         if len(pixels) >= 8:
             median = tuple(statistics.median(c) for c in zip(*pixels))
-            samples[orb["tier"]].append(median)
+            fallback[orb["tier"]].append(median)
+            if not occluded:
+                samples[orb["tier"]].append(median)
+    for tier in TIERS:
+        if not samples[tier]:
+            samples[tier] = fallback[tier]
     medians = {}
     for tier in TIERS:
         if samples[tier]:
