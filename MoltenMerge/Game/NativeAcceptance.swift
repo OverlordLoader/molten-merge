@@ -1652,14 +1652,24 @@ enum NativeAcceptance {
                 let bandScale = regionArea / 151_420
                 let bandLow = max(8, Int((18 * bandScale).rounded(.down)))
                 let bandHigh = Int((34 * bandScale).rounded(.up))
+                // Attempt pass must include settled stability —
+                // otherwise a passing attempt can still fail the
+                // settled_stable check with no retry left in the
+                // loop (CI 48904559139: near-danger maxSpeed
+                // 13.87 > 12 on its "passed" attempt; r6 Codex
+                // residual, now blocking).
+                let settledStable = settled.maxSpeed < 12
+                    && settled.count == preSettle.count
                 let attemptPassed = nearDanger
                     ? (settled.top >= layout.danger - 80
                         && settled.top <= layout.danger + 15
+                        && settledStable
                         && !live.isGameOver)
                     : ((bandLow...bandHigh).contains(settled.count)
                         && settled.fill >= 0.50
                         && settled.top <= layout.danger - 40
                         && accepted < 110
+                        && settledStable
                         && (settled.tierCounts[BlobTier.prism.name] ?? 0) >= 1
                         && !live.isGameOver)
                 attemptReports.append([
