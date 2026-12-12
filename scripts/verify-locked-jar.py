@@ -91,6 +91,28 @@ def verify(pinned):
     for png in CATALOG.glob("*.imageset/*.png"):
         if hashlib.sha256(png.read_bytes()).hexdigest() in FORBIDDEN_SHA256:
             errors.append(f"{png}: baked contents bytes must not ship")
+    # Front glass must never sheet over the moving pile (r18):
+    # interior alpha of front layers stays near-transparent.
+    # Measured Dec 12: mean 0.4-1.4/255, <=1.8% px above 10.
+    try:
+        from PIL import Image
+        for name in ("jar-v17-frame", "jar-v17-front-tint",
+                     "jar-v17-foot", "jar-v17-highlights"):
+            png = CATALOG / f"{name}.imageset" / f"{name}.png"
+            if not png.exists():
+                continue
+            interior = Image.open(png).split()[3].crop((71, 660, 780, 1322))
+            hist = interior.histogram()
+            total = sum(hist)
+            mean = sum(i * n for i, n in enumerate(hist)) / total
+            frac = sum(hist[11:]) / total
+            if mean > 5 or frac > 0.05:
+                errors.append(
+                    f"{name}: interior alpha mean {mean:.2f} frac>10 "
+                    f"{frac:.3f} exceeds sheet-over-pile bound")
+    except ImportError:
+        errors.append("Pillow unavailable: interior-alpha gate "
+                      "cannot run (CI installs Pillow)")
     return errors
 
 
@@ -100,10 +122,14 @@ def main():
         name = "jar-v17-rear"
         sha, size = mutated[name]
         mutated[name] = ("0" + sha[1:], size)
-        if not verify(mutated):
-            print("SELF-TEST FAIL: mutated pin was accepted")
+        errors = verify(mutated)
+        # Exactness (r18): the ONLY error may be the mutated pin;
+        # any other error means the gate is broken, not falsifiable.
+        if len(errors) != 1 or not errors[0].startswith(f"{name}: sha256"):
+            print(f"SELF-TEST FAIL: expected exactly the mutated-pin "
+                  f"error, got {errors}")
             return 1
-        print("self-test ok: mutated pin rejected")
+        print("self-test ok: mutated pin rejected, no other errors")
     errors = verify(PINNED)
     if errors:
         print("LOCKED JAR VERIFY FAIL")
