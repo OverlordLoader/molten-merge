@@ -7,6 +7,10 @@ on:
       - "**/*.plist"
       - "**/*.xcassets/**"
       - "scripts/simulator-smoke.py"
+      - "scripts/measure-orb-colors.py"
+      - "scripts/measure-frost-rim.py"
+      - "scripts/generate-evidence-summary.py"
+      - "scripts/check-evidence-summary.py"
       - ".github/workflows/ios-simulator.yml"
 permissions:
   contents: read
@@ -16,14 +20,32 @@ concurrency:
 jobs:
   simulator:
     if: github.event.repository.private == false
+    # Trial: ARM runner. The Intel pool's simulator service has wedged on
+    # a simctl call in every recent run (terminate 3/3 runs, screenshot
+    # killing runs 48220992658 twice) while the app itself stays green
+    # (129/129). ARM allocation failed before any steps in run 48040616626
+    # (Dec 7); if it fails to allocate again, revert to macos-15-intel.
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Install Pillow for rendered-pixel colour measurement
+        run: python3 -m pip install --user --break-system-packages pillow
       - name: Compile and launch the actual game without signing
+        env:
+          MOLTEN_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/simulator-smoke.py
+      # Package N (r5 P2): evidence-summary.md preserved with the
+      # artifact must regenerate byte-identically from that same
+      # artifact, and the notes checker must prove falsifiable
+      # (clean accepted, mutated rejected) on every run.
+      - name: Verify evidence summary regenerates and checker is falsifiable
+        run: |
+          python3 scripts/generate-evidence-summary.py simulator-output > /tmp/regen-summary.md
+          diff -u simulator-output/evidence-summary.md /tmp/regen-summary.md
+          python3 scripts/check-evidence-summary.py --self-test simulator-output
       - name: Preserve simulator app, startup screenshot and build log
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

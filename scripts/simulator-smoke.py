@@ -1,27 +1,140 @@
-"""Build the existing game and capture a real iOS Simulator startup.
+"""Build the game, execute native regressions, and verify process relaunch.
 
 No signing material, Apple upload, purchases, or deployment is used. The .app
 artifact runs on a compatible Mac simulator, not on an iPhone or Windows.
 """
 import json
 import os
-from pathlib import Path
+import platform
 import plistlib
 import subprocess
 import time
+from pathlib import Path
 
 OUTPUT = Path("simulator-output")
 
 
-def run(*args):
-    return subprocess.check_output(args, text=True, stderr=subprocess.STDOUT)
+def run(*args, timeout=120, attempts=3, pause=45):
+    # Every call is bounded: an unbounded simctl call (boot, launch,
+    # screenshot) once hung the job until the 25-minute workflow timeout
+    # with no output and no failure — the run just died silently after
+    # all 126 checks had already passed. A timeout turns that into a
+    # fast, named failure instead.
+    #
+    # Retried on timeout: the simulator service on the runner wedges for
+    # minutes at a time — five straight runs stalled on a simctl call
+    # (install, then io screenshot, then terminate twice) while the app
+    # itself stayed green (126/126 checks every time). A 5s pause was not
+    # enough to outlast a wedge that held for 240s+; attempts are now
+    # spread 45s apart so a later one lands after the service recovers.
+    # Only timeouts retry; a real non-zero exit still fails immediately.
+    for attempt in range(attempts):
+        try:
+            return subprocess.check_output(args, text=True, stderr=subprocess.STDOUT, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if attempt == attempts - 1:
+                raise
+            print(f"[smoke] simctl call timed out, retrying in {pause}s: {' '.join(args)}", flush=True)
+            time.sleep(pause)
 
+
+def parse_launch_pid(output):
+    # `simctl launch` prints "<bundle>: <pid>". The pid is the host pid of
+    # the simulated app process, which lets us kill it directly if a
+    # graceful terminate wedges.
+    try:
+        return int(output.rsplit(":", 1)[-1].strip())
+    except (ValueError, IndexError):
+        return None
+
+
+def terminate_app(device_id, bundle, pid):
+    # Graceful terminate goes through SpringBoard on the device; when the
+    # simulator service is wedged it hangs even though the service still
+    # answers other calls (shutdown/delete went through right after two
+    # hung terminates). Fall back to killing the host process directly:
+    # the acceptance report and all persisted state are already on disk
+    # by the time we terminate, so a SIGKILL still exercises a true
+    # process relaunch — it just skips the graceful exit.
+    try:
+        run("xcrun", "simctl", "terminate", device_id, bundle, timeout=60, attempts=1)
+        return
+    except subprocess.TimeoutExpired:
+        print("[smoke] graceful terminate wedged; killing app process directly", flush=True)
+    if pid is None:
+        raise RuntimeError("simctl terminate timed out and no launch pid is known to kill")
+    subprocess.run(["kill", "-9", str(pid)], check=False, capture_output=True, timeout=10)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if subprocess.run(["kill", "-0", str(pid)], check=False, capture_output=True).returncode != 0:
+            return
+        time.sleep(0.5)
+    raise RuntimeError(f"app process {pid} would not die after SIGKILL")
+
+
+
+# Package N (r5 P2): the authoritative required-check contract.
+# Package M's prefix scan alone let a required check disappear
+# silently ({"density_gate_anything": true} passed). Now: every
+# required member must be PRESENT and true, AND every other
+# prefix-matching check present must also be true (new checks
+# gate automatically), AND an empty match fails.
+REQUIRED_CHECKS = {
+    "density_gate_": {
+        "density_gate_count_in_derived_band",
+        "density_gate_fill_at_least_050",
+        "density_gate_headroom_at_least_40",
+        "density_gate_drops_under_110",
+        "density_gate_all_attempts_reported",
+        "density_gate_settled_stable",
+        "density_gate_not_game_over",
+        "density_gate_prism_present",
+    },
+    "near_danger_": {
+        "near_danger_top_in_band",
+        "near_danger_not_game_over",
+        "near_danger_settled_stable",
+        "near_danger_all_attempts_reported",
+    },
+}
+
+
+def assert_check_prefix(result, prefix, label):
+    """Assert the required contract for prefix, plus all extras.
+
+    Missing required member, false required member, false extra
+    prefix check, or empty match all fail.
+    """
+    checks = result.get("checks", {})
+    gate = {k: v for k, v in checks.items() if k.startswith(prefix)}
+    # Unregistered prefix must fail, not fall back to the weak
+    # any-true contract (r6 Claude residual #8).
+    if prefix not in REQUIRED_CHECKS:
+        raise RuntimeError(f"{label}: unregistered check prefix {prefix!r}")
+    required = REQUIRED_CHECKS[prefix]
+    missing = sorted(required - gate.keys())
+    false_required = sorted(k for k in required if gate.get(k) is not True)
+    false_extra = sorted(k for k, v in gate.items() if v is not True)
+    if not gate or missing or false_required or false_extra:
+        raise RuntimeError(
+            f"{label} failed ({prefix}*): missing={missing} "
+            f"false_required={false_required} false={false_extra} "
+            f"gate={gate}")
+    return gate
 
 def main():
     OUTPUT.mkdir(exist_ok=True)
-    proof = {"status": "started", "scope": "native compile and simulator startup only",
+    proof = {"status": "started", "scope": "native integration, physics and process relaunch",
              "signing": False, "purchases_tested": False, "full_playtest": False,
-             "revision": os.environ.get("GITHUB_SHA", "local")}
+             # Package M (r4 D9): stamp the PR HEAD sha, not
+             # GITHUB_SHA (the ephemeral pull/N/merge commit), so
+             # provenance is self-certifying. Merge sha + run id
+             # recorded alongside.
+             "revision": os.environ.get("MOLTEN_HEAD_SHA")
+                         or os.environ.get("GITHUB_SHA", "local"),
+             "merge_revision": os.environ.get("GITHUB_SHA"),
+             "run_id": os.environ.get("GITHUB_RUN_ID"),
+             "runner_architecture": platform.machine()}
     device_id = None
     try:
         proof["xcode"] = run("xcodebuild", "-version").strip()
@@ -30,29 +143,301 @@ def main():
                 "xcodebuild", "-project", "MoltenMerge.xcodeproj", "-scheme", "MoltenMerge",
                 "-configuration", "Debug", "-sdk", "iphonesimulator",
                 "-destination", "generic/platform=iOS Simulator", "-derivedDataPath",
-                ".ai/tmp/simulator-build", "-jobs", "2", "CODE_SIGNING_ALLOWED=NO", "build",
+                ".ai/tmp/simulator-build", "-jobs", "2", "CODE_SIGNING_ALLOWED=NO",
+                "ONLY_ACTIVE_ARCH=NO", "build",
             ], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=1000)
         app = Path(".ai/tmp/simulator-build/Build/Products/Debug-iphonesimulator/MoltenMerge.app")
         with (app / "Info.plist").open("rb") as file:
-            bundle = plistlib.load(file)["CFBundleIdentifier"]
+            info = plistlib.load(file)
+            bundle = info["CFBundleIdentifier"]
         if bundle != "app.moltenmerge.game":
             raise RuntimeError("Unexpected application identity")
+        proof["architectures"] = run("lipo", "-archs", str(app / info["CFBundleExecutable"])).strip().split()
+        if not {"arm64", "x86_64"}.issubset(proof["architectures"]):
+            raise RuntimeError("Simulator artifact must support both Apple Silicon and Intel Macs")
         run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app), str(OUTPUT / "MoltenMerge-Simulator.zip"))
         devices = json.loads(run("xcrun", "simctl", "list", "devices", "available", "--json"))
-        candidates = [d for runtime, entries in devices["devices"].items() if "iOS" in runtime
+        candidates = [(runtime, d) for runtime, entries in devices["devices"].items() if "iOS" in runtime
                       for d in entries if d.get("isAvailable") and d["name"].startswith("iPhone")]
         if not candidates:
             raise RuntimeError("No installed iPhone simulator runtime")
-        device = next((d for d in candidates if d["state"] == "Booted"), candidates[0])
-        device_id = device["udid"]
-        if device["state"] != "Booted":
-            run("xcrun", "simctl", "boot", device_id)
-        run("xcrun", "simctl", "bootstatus", device_id, "-b")
+        runtime, device = candidates[0]
+        device_id = run("xcrun", "simctl", "create", "MoltenMerge-Acceptance",
+                        device["deviceTypeIdentifier"], runtime).strip()
+        run("xcrun", "simctl", "boot", device_id, timeout=300, attempts=1)
+        run("xcrun", "simctl", "bootstatus", device_id, "-b", timeout=300, attempts=1)
         run("xcrun", "simctl", "install", device_id, str(app))
-        proof["launch"] = run("xcrun", "simctl", "launch", device_id, bundle).strip()
-        time.sleep(8)
+        proof["launch"] = run("xcrun", "simctl", "launch", device_id, bundle, "--acceptance").strip()
+        pid = parse_launch_pid(proof["launch"])
+        print(f"[smoke] launched, pid={pid}", flush=True)
+        container = Path(run("xcrun", "simctl", "get_app_container", device_id, bundle, "data").strip())
+        for filename, phase_args in [("acceptance.json", []),
+                                     ("acceptance-relaunch.json", ["--acceptance", "--acceptance-relaunch"])]:
+            if phase_args:
+                terminate_app(device_id, bundle, pid)
+                pid = parse_launch_pid(run("xcrun", "simctl", "launch", device_id, bundle, *phase_args).strip())
+                print(f"[smoke] relaunched, pid={pid}", flush=True)
+            report = container / "Documents" / filename
+            # 120s, not 45s: the suite has doubled to 126 checks since the
+            # 45s deadline was chosen, and a loaded runner runs it slower.
+            deadline = time.monotonic() + 120
+            while not report.exists() and time.monotonic() < deadline:
+                time.sleep(1)
+            if not report.exists():
+                raise RuntimeError(f"Native report missing: {filename}")
+            result = json.loads(report.read_text())
+            (OUTPUT / filename).write_text(json.dumps(result, indent=2))
+            print(f"[smoke] {filename}: {result.get('count')} checks, passed={result.get('passed')}", flush=True)
+            if not result.get("passed") or not result.get("count"):
+                raise RuntimeError(f"Native regression failed: {result}")
+        time.sleep(3)
+        processes = run("xcrun", "simctl", "spawn", device_id, "launchctl", "list")
+        if bundle not in processes:
+            raise RuntimeError("Application did not survive acceptance/relaunch")
         run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / "startup.png"))
-        proof.update(status="startup_captured", bundle_id=bundle, simulator=device["name"])
+        # Screenshot loop: the acceptance suite applies the --show-* flags
+        # near the END of its run (after a 3s physics settle + checks), and
+        # only then rewrites acceptance-relaunch.json. A fixed sleep after
+        # launch races that: forge.png came out an empty dark frame and
+        # gameover.png caught the live game without the overlay. So wait
+        # until the report file is actually rewritten for this launch, then
+        # give the sheet/overlay 4s to present before screenshotting.
+        # EXCEED 1 adds two screens the old loop could not capture: the
+        # fired-Forge mid-run jar (a real Supernova merges two Prisms in
+        # the scene) and the Orb Codex (pushed from the Forge sheet by the
+        # DEBUG --show-codex hook). They run last, so the fired-forge
+        # launch's Supernova is already recorded when the Codex is shot.
+        # EXCEED 2 adds two more, between them: the Cascade Composer at a
+        # low chain (x3: flame + CHAIN chip, no heat) and at x5+ (heat
+        # ignites: red shimmer, lowered danger line, HOT chip, taller
+        # flame). Both are staged AFTER the report is written (see
+        # NativeAcceptance) because the harness screenshots ~4s after the
+        # rewrite, long after the 1.4s chain window would lapse.
+        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger"):
+            terminate_app(device_id, bundle, pid)
+            relaunch_report = container / "Documents" / "acceptance-relaunch.json"
+            before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0
+            pid = parse_launch_pid(run("xcrun", "simctl", "launch", device_id, bundle,
+                "--acceptance", "--acceptance-relaunch", f"--show-{screen}").strip())
+            print(f"[smoke] launched --show-{screen}, pid={pid}", flush=True)
+            deadline = time.monotonic() + 240
+            while time.monotonic() < deadline:
+                if relaunch_report.exists() and relaunch_report.stat().st_mtime_ns > before_ns:
+                    break
+                time.sleep(0.5)
+            else:
+                raise RuntimeError(f"Acceptance report not rewritten for --show-{screen}")
+            # The screenshot launches carry real assertions too (the
+            # density-gate launches assert count/fill on the settled
+            # board) — a green run must mean those passed, not just
+            # that a report file was rewritten.
+            screen_result = json.loads(relaunch_report.read_text())
+            (OUTPUT / f"{screen}-report.json").write_text(json.dumps(screen_result, indent=2))
+            print(f"[smoke] --show-{screen}: {screen_result.get('count')} checks, "
+                  f"passed={screen_result.get('passed')}, density={screen_result.get('density_gate')}", flush=True)
+            # Only the density-gate launches assert here: the other
+            # screenshot launches inherit relaunch state from the
+            # previous screen (continue flag, mode), so their
+            # process_relaunch_* checks are order-dependent by design
+            # and were never asserted in this loop.
+            if screen.startswith("density-gate"):
+                assert_check_prefix(screen_result, "density_gate_",
+                                    f"Density gate --show-{screen}")
+                # HUD text fit is asserted on every launch's suite
+                # (all widths measured in-app); require it present
+                # and true here too, not just in acceptance.json.
+                if screen_result.get("checks", {}).get(
+                        "hud_status_text_fits_all_widths") is not True:
+                    raise RuntimeError(
+                        f"HUD status text fit failed for --show-{screen}")
+                # Package K geometry: jar foot screen margin and
+                # floor clearance above the tools row, from the
+                # report's own layout numbers.
+                report = screen_result.get("density_gate") or {}
+                # Package L: jar foot must end above the 78pt footer
+                # (TIERS/tools no longer overlap the vessel), and the
+                # floor clearance is the claimed 14pt, not a weaker
+                # bound the arithmetic cannot cross.
+                if report.get("footAboveFooter", -1) < 0:
+                    raise RuntimeError(f"Jar foot under footer for --show-{screen}: {report}")
+                if report.get("toolsClearance", 0) < 14:
+                    raise RuntimeError(f"Tools row covers floor for --show-{screen}: {report}")
+                # Package N (r5): BEST ratio asserted on every
+                # gate screen, not just near-danger.
+                score, best = report.get("score", 0), report.get("best", 0)
+                if not (score > 0 and score <= best <= score * 1.3):
+                    raise RuntimeError(
+                        f"BEST not sane for --show-{screen}: score={score} best={best}")
+            if screen == "near-danger":
+                assert_check_prefix(screen_result, "near_danger_",
+                                    "Near-danger staging")
+                if screen_result.get("checks", {}).get(
+                        "hud_status_text_fits_all_widths") is not True:
+                    raise RuntimeError(
+                        "HUD status text fit failed for --show-near-danger")
+                # Package M (r4 D2): BEST must read as a record
+                # this run chases (~1.15x score), not inherited
+                # harness state (was 23x).
+                nd_report = screen_result.get("density_gate") or {}
+                nd_score, nd_best = nd_report.get("score", 0), nd_report.get("best", 0)
+                if not (nd_score > 0 and nd_score <= nd_best <= nd_score * 1.3):
+                    raise RuntimeError(
+                        f"Near-danger BEST not sane: score={nd_score} best={nd_best}")
+            time.sleep(4)
+            run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / f"{screen}.png"))
+            # The forge/gameover captures in the first green run were
+            # defective (forge: flat grey, no sheet; gameover: home
+            # screen, app gone) while the reports passed — so prove the
+            # app is still alive at screenshot time, and say so in the
+            # log. A dead app here means the overlay/sheet killed it.
+            alive = bundle in run("xcrun", "simctl", "spawn", device_id, "launchctl", "list")
+            print(f"[smoke] after --show-{screen}: app alive={alive}", flush=True)
+            if not alive:
+                raise RuntimeError(f"Application died before --show-{screen} screenshot")
+        # Package L: rendered-pixel colour separation in CI with a
+        # failing floor (measure-orb-colors.py exits nonzero on a
+        # missing tier or adjacent pair below its per-pair floor:
+        # quality 25 default, documented exceptions).
+        for theme in ("gold", "frost", "classic"):
+            colors_json = OUTPUT / f"orb-colors-{theme}.json"
+            out = subprocess.run(
+                ["python3", "scripts/measure-orb-colors.py",
+                 str(OUTPUT / f"density-gate-{theme}.png"),
+                 str(OUTPUT / f"density-gate-{theme}-report.json"),
+                 str(colors_json), theme],
+                capture_output=True, text=True, timeout=300)
+            print(out.stdout, flush=True)
+            if out.returncode != 0:
+                raise RuntimeError(
+                    f"Orb colour separation failed for {theme}: {out.stdout} {out.stderr}")
+            # Package M: full numerics in evidence, not PASS line.
+            proof[f"orb_colors_{theme}"] = json.loads(colors_json.read_text())
+        # Package M (r4 D7): frost rim hue measured on the rendered
+        # capture, failing if it reads teal/green again.
+        rim_json = OUTPUT / "frost-rim.json"
+        out = subprocess.run(
+            ["python3", "scripts/measure-frost-rim.py",
+             str(OUTPUT / "density-gate-frost.png"),
+             str(OUTPUT / "density-gate-frost-report.json"),
+             str(rim_json)],
+            capture_output=True, text=True, timeout=300)
+        print(out.stdout, flush=True)
+        if out.returncode != 0:
+            raise RuntimeError(
+                f"Frost rim hue failed: {out.stdout} {out.stderr}")
+        proof["frost_rim"] = json.loads(rim_json.read_text())
+        # Package K device matrix: SE-class and Pro Max captures of
+        # the density board with printed layout. Device types are
+        # discovered, not assumed; a missing type is recorded in the
+        # proof instead of silently skipped.
+        terminate_app(device_id, bundle, pid)
+        proof["device_matrix"] = {}
+        try:
+            types = json.loads(run("xcrun", "simctl", "list", "devicetypes", "--json"))["devicetypes"]
+        except Exception as error:
+            types = []
+            proof["device_matrix"]["devicetypes_error"] = str(error)
+        matrix_targets = []
+        se = next((t for t in types if "iPhone SE" in t["name"]), None)
+        if se:
+            matrix_targets.append(("se", se))
+        maxes = [t for t in types if "Pro Max" in t["name"]]
+        if maxes:
+            matrix_targets.append(("max", maxes[-1]))
+        # Package L: a missing matrix device is a failure, not a
+        # silent omission (r3 review).
+        if len(matrix_targets) != 2:
+            raise RuntimeError(
+                f"Device matrix incomplete: {[t[0] for t in matrix_targets]} "
+                f"(devicetypes_error={proof['device_matrix'].get('devicetypes_error')})")
+        for label, dtype in matrix_targets:
+            mid = None
+            try:
+                mid = run("xcrun", "simctl", "create", f"MoltenMerge-{label}",
+                          dtype["identifier"], runtime).strip()
+                run("xcrun", "simctl", "boot", mid, timeout=300, attempts=1)
+                run("xcrun", "simctl", "bootstatus", mid, "-b", timeout=300, attempts=1)
+                run("xcrun", "simctl", "install", mid, str(app))
+                mpid = parse_launch_pid(run("xcrun", "simctl", "launch", mid, bundle,
+                    "--acceptance", "--acceptance-relaunch",
+                    "--show-density-gate-gold", "--skip-merging-player").strip())
+                mcontainer = Path(run("xcrun", "simctl", "get_app_container",
+                                      mid, bundle, "data").strip())
+                mreport_path = mcontainer / "Documents" / "acceptance-relaunch.json"
+                deadline = time.monotonic() + 240
+                mresult = None
+                while time.monotonic() < deadline:
+                    if mreport_path.exists():
+                        try:
+                            candidate = json.loads(mreport_path.read_text())
+                        except Exception:
+                            candidate = None
+                        if candidate and candidate.get("density_gate"):
+                            mresult = candidate
+                            break
+                    time.sleep(1)
+                if mresult is None:
+                    raise RuntimeError(f"No density report on {label} ({dtype['name']})")
+                (OUTPUT / f"{label}-density-report.json").write_text(
+                    json.dumps(mresult, indent=2))
+                report = mresult["density_gate"]
+                print(f"[smoke] {label} {dtype['name']}: layout={report.get('layout')} "
+                      f"footMargin={report.get('footMarginScreen')} "
+                      f"toolsClearance={report.get('toolsClearance')} "
+                      f"count={report.get('count')} fill={report.get('fill')}", flush=True)
+                if report.get("footAboveFooter", -1) < 0:
+                    raise RuntimeError(f"Jar foot under footer on {label}: {report}")
+                if report.get("toolsClearance", 0) < 14:
+                    raise RuntimeError(f"Tools row covers floor on {label}: {report}")
+                # Package L: the matrix enforces the density gate
+                # (per-device derived band) — SE once passed CI at
+                # 14 orbs against an 18-34 band nobody asserted.
+                assert_check_prefix(mresult, "density_gate_",
+                                    f"Density gate {label}")
+                if mresult.get("checks", {}).get(
+                        "hud_status_text_fits_all_widths") is not True:
+                    raise RuntimeError(f"HUD status text fit failed on {label}")
+                # Package N r6 (Codex P2): BEST ratio on SE/Max
+                # too — "every density screen" includes matrix.
+                m_score, m_best = report.get("score", 0), report.get("best", 0)
+                if not (m_score > 0 and m_score <= m_best <= m_score * 1.3):
+                    raise RuntimeError(
+                        f"BEST not sane on {label}: score={m_score} best={m_best}")
+                time.sleep(4)
+                run("xcrun", "simctl", "io", mid, "screenshot",
+                    str(OUTPUT / f"{label}-density.png"))
+                proof["device_matrix"][label] = {
+                    "device": dtype["name"], "layout": report.get("layout"),
+                    "footMarginScreen": report.get("footMarginScreen"),
+                    "toolsClearance": report.get("toolsClearance"),
+                    "count": report.get("count"), "fill": report.get("fill")}
+                terminate_app(mid, bundle, mpid)
+            finally:
+                if mid:
+                    subprocess.run(["xcrun", "simctl", "shutdown", mid],
+                                   check=False, capture_output=True)
+                    subprocess.run(["xcrun", "simctl", "delete", mid],
+                                   check=False, capture_output=True)
+        proof.update(status="native_regressions_passed", bundle_id=bundle,
+                     simulator=device["name"], process_alive_after_relaunch=True)
+        # Package N (r5 P2): the evidence summary is generated
+        # IN CI from this run's artifact and preserved with it —
+        # generator drift or a broken generator fails the job
+        # here, not in a reviewer's hands. Notes embed this
+        # output verbatim; scripts/check-evidence-summary.py
+        # verifies a notes block against an artifact (CI runs
+        # its self-test in the workflow).
+        (OUTPUT / "evidence.json").write_text(
+            json.dumps(proof, indent=2), encoding="utf-8")
+        summary = subprocess.run(
+            ["python3", "scripts/generate-evidence-summary.py", str(OUTPUT)],
+            capture_output=True, text=True, timeout=120)
+        if summary.returncode != 0:
+            raise RuntimeError(
+                f"Evidence summary generation failed: {summary.stdout} {summary.stderr}")
+        (OUTPUT / "evidence-summary.md").write_text(
+            summary.stdout, encoding="utf-8")
+        print("[smoke] evidence-summary.md generated in CI", flush=True)
         (OUTPUT / "INSTALL.txt").write_text(
             "Requires a Mac with Xcode and a compatible iOS Simulator. Unzip MoltenMerge-Simulator.zip.\n"
             "Boot an iPhone simulator, then run: xcrun simctl install booted /absolute/path/MoltenMerge.app\n"
@@ -63,8 +448,20 @@ def main():
         raise
     finally:
         (OUTPUT / "evidence.json").write_text(json.dumps(proof, indent=2), encoding="utf-8")
+        # Crash evidence: if the app died mid-run (the first green run's
+        # gameover.png caught the home screen), the .ips report on the
+        # runner host is the only ground truth. Best effort; a missing
+        # report does not prove the app survived.
+        try:
+            reports = Path.home() / "Library" / "Logs" / "DiagnosticReports"
+            for ips in sorted(reports.glob("MoltenMerge*.ips")):
+                (OUTPUT / ips.name).write_bytes(ips.read_bytes())
+                print(f"[smoke] saved crash report {ips.name}", flush=True)
+        except Exception as error:
+            print(f"[smoke] crash-report copy skipped: {error}", flush=True)
         if device_id:
             subprocess.run(["xcrun", "simctl", "shutdown", device_id], check=False, capture_output=True)
+            subprocess.run(["xcrun", "simctl", "delete", device_id], check=False, capture_output=True)
 
 
 if __name__ == "__main__":

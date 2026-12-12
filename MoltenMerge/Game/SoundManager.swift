@@ -14,6 +14,12 @@ final class SoundManager {
         case combo
         case gameOver
         case resume
+        /// Package H (review A3-16): a Prism is created — the shimmer
+        /// arpeggio path, implemented but never called until now.
+        case prism
+        /// Package H (review A3-16): a Supernova — descending-then-
+        /// rising sweep.
+        case supernova
     }
 
     var enabled: Bool {
@@ -47,6 +53,14 @@ final class SoundManager {
             data = Self.wav(samples: tone(freq: base, dur: 0.14, slideTo: base * 1.7))
         case .combo:
             data = Self.wav(samples: arpeggio(notes: [659.25, 830.61, 987.77], noteDur: 0.10))
+        case .prism:
+            // Bright five-note shimmer run — the arpeggio(shimmer:)
+            // path, implemented but never called until Package H.
+            data = Self.wav(samples: arpeggio(notes: [523.25, 659.25, 783.99, 1046.50, 1318.51], noteDur: 0.08, shimmer: true))
+        case .supernova:
+            // Descending-then-rising sweep: down into the forge, then
+            // up past the top of the scale.
+            data = Self.wav(samples: tone(freq: 880, dur: 0.18, slideTo: 220) + tone(freq: 220, dur: 0.22, slideTo: 1760))
         case .gameOver:
             data = Self.wav(samples: tone(freq: 330, dur: 0.50, slideTo: 110))
         case .resume:
@@ -56,9 +70,23 @@ final class SoundManager {
         player.prepareToPlay()
         player.play()
         players.append(player)
-        players = players.filter { $0.isPlaying }
-        if players.count > maxPlayers {
-            players.removeFirst(players.count - maxPlayers)
+        // Retire the oldest players past the cap, but release them on a
+        // delay, never immediately: AVAudioPlayer schedules a
+        // finishedPlaying: perform on the main run loop when a sound ends,
+        // and deallocating the player while that perform is still queued
+        // crashes (objc_msgSend to the freed player). The old eager
+        // `filter { $0.isPlaying }` did exactly that — the acceptance
+        // suite calls play() many times while the run loop is blocked, so
+        // finished players were freed with their performs still pending,
+        // and the run loop crashed firing them (two deterministic CI
+        // crashes, both finishedPlaying: to a freed player). Holding
+        // retired players 1s covers the perform, which fires on the next
+        // run-loop pass after the sound ends.
+        let overflow = players.count - maxPlayers
+        if overflow > 0 {
+            let retired = Array(players.prefix(overflow))
+            players.removeFirst(overflow)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { _ = retired }
         }
     }
 

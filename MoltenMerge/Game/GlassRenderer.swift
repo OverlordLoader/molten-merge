@@ -1,4 +1,5 @@
 import SpriteKit
+import CoreImage
 import UIKit
 
 /// Procedural visual core for Molten Merge, adapted from Molten's
@@ -6,6 +7,14 @@ import UIKit
 /// halo, merge bursts, combo popups, and the glass jar.
 /// Everything is generated in code via UIGraphicsImageRenderer -> SKTexture.
 enum GlassRenderer {
+
+    /// Package H (review B1): the effective Reduce Motion value. Set by
+    /// GameViewModel.applyReduceMotion() from the system switch plus
+    /// the in-app override (MergeGame.reduceMotionKey); defaults to the
+    /// system value. Every effect in this file reads this flag — never
+    /// reduceMotion directly, so the in-app
+    /// toggle actually works.
+    static var reduceMotion = UIAccessibility.isReduceMotionEnabled
 
     // MARK: - Texture helpers
 
@@ -70,43 +79,466 @@ enum GlassRenderer {
         return SKTexture(image: image)
     }()
 
+    // MARK: - Batch 1 art (wired Dec 9)
+
+    /// Batch 1 art (Dec 8, verified): forge backdrop, glass jar, six tier
+    /// orbs, burst shards, drop guide. Loaded by asset-catalog name; nil
+    /// when the asset is missing, so every call site falls back to the
+    /// procedural renderer instead of crashing or drawing nothing.
+    static func artTexture(named name: String) -> SKTexture? {
+        guard let image = UIImage(named: name) else { return nil }
+        return SKTexture(image: image)
+    }
+
+    /// Frostbite cold recolour of a named asset, cached (Package K
+    /// frost whole-screen; Package M selective remap). A plain hue
+    /// rotation cannot make the warm jar blue: r4 measured the
+    /// 170-degree rotation landing the amber body (source hue ~18)
+    /// at 188 (teal, 64% of rim pixels) and magenta highlights
+    /// (~320) at ~130 (green bands on the right wall) — residuals
+    /// from opposite sides of the wheel, so no single rotation
+    /// fixes both. Package M rotates 192 degrees (amber body ->
+    /// ~210 blue), then pulls every hue toward 215 with a tanh
+    /// compression and desaturates by distance from blue, so
+    /// off-hue reflections read as pale ice instead of teal/green/
+    /// olive bands. Simulated on the r4 capture's rim pixels:
+    /// median hue 185 -> 208, teal (180-195) share 63% -> 3%.
+    /// CI re-measures the rendered rim (measure-frost-rim.py).
+    /// Alpha and value are preserved; nil on failure so callers
+    /// fall back to the original texture.
+    static let frostHueRotation: CGFloat = 192  // degrees
+    static let frostSaturation: CGFloat = 0.55
+    private static var frostCache: [String: SKTexture] = [:]
+    static func frostTexture(named name: String) -> SKTexture? {
+        if let cached = frostCache[name] { return cached }
+        guard let image = UIImage(named: name), let cg = image.cgImage else { return nil }
+        let width = cg.width, height = cg.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard let context = CGContext(
+            data: &pixels, width: width, height: height,
+            bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            let a = CGFloat(pixels[i + 3]) / 255
+            guard a > 0 else { continue }
+            // Unpremultiply (clamped), transform in HSV, repremultiply.
+            var r = min(1, CGFloat(pixels[i]) / 255 / a)
+            var g = min(1, CGFloat(pixels[i + 1]) / 255 / a)
+            var b = min(1, CGFloat(pixels[i + 2]) / 255 / a)
+            let mx = max(r, g, b), mn = min(r, g, b), delta = mx - mn
+            var hue: CGFloat = 0
+            if delta > 0 {
+                if mx == r { hue = 60 * ((g - b) / delta).truncatingRemainder(dividingBy: 6) }
+                else if mx == g { hue = 60 * ((b - r) / delta + 2) }
+                else { hue = 60 * ((r - g) / delta + 4) }
+                if hue < 0 { hue += 360 }
+            }
+            let sat = mx > 0 ? delta / mx : 0
+            let rotated = (hue + Self.frostHueRotation).truncatingRemainder(dividingBy: 360)
+            var d = rotated - 215
+            if d > 180 { d -= 360 } else if d < -180 { d += 360 }
+            let newHue = 215 + 70 * tanh(d / 70)
+            let falloff = 0.35 + 0.65 * exp(-(d / 70) * (d / 70))
+            let newSat = sat * Self.frostSaturation * falloff
+            let c = mx * newSat
+            let x = c * (1 - abs((newHue / 60).truncatingRemainder(dividingBy: 2) - 1))
+            let m = mx - c
+            switch newHue {
+            case ..<60: (r, g, b) = (c, x, 0)
+            case ..<120: (r, g, b) = (x, c, 0)
+            case ..<180: (r, g, b) = (0, c, x)
+            case ..<240: (r, g, b) = (0, x, c)
+            case ..<300: (r, g, b) = (x, 0, c)
+            default: (r, g, b) = (c, 0, x)
+            }
+            pixels[i] = UInt8(min(255, (r + m) * a * 255))
+            pixels[i + 1] = UInt8(min(255, (g + m) * a * 255))
+            pixels[i + 2] = UInt8(min(255, (b + m) * a * 255))
+        }
+        guard let rendered = context.makeImage() else { return nil }
+        let texture = SKTexture(cgImage: rendered)
+        frostCache[name] = texture
+        return texture
+    }
+
+    /// Jar glass texture for a theme: frostbite gets the recoloured
+    /// cold jar; every other theme the original warm glass.
+    static func jarTexture(theme: BlobTheme) -> SKTexture? {
+        if theme == .frostbite, let cold = frostTexture(named: "jar-glass") {
+            return cold
+        }
+        return artTexture(named: "jar-glass")
+    }
+
+    /// The orb art texture for a tier in an art-backed theme, or nil
+    /// when the asset is missing / the theme is procedural. Classic is
+    /// the Batch 1 set; Molten Gold and Frostbite are the glossy sets
+    /// Henry thumbs-upped Dec 11 (locked — wired as-is, not restyled).
+    static func orbArtTexture(for tier: BlobTier, theme: BlobTheme = .classic) -> SKTexture? {
+        let prefix: String
+        switch theme {
+        case .classic: prefix = "orb"
+        case .moltenGold: prefix = "orb-gold"
+        case .frostbite: prefix = "orb-frost"
+        case .sakura, .nebula, .emberflare: return nil
+        }
+        switch tier {
+        case .spark: return artTexture(named: "\(prefix)-tier1-spark")
+        case .ember: return artTexture(named: "\(prefix)-tier2-ember")
+        case .flame: return artTexture(named: "\(prefix)-tier3-flame")
+        case .ruby: return artTexture(named: "\(prefix)-tier4-ruby")
+        case .star: return artTexture(named: "\(prefix)-tier5-violet")
+        case .prism: return artTexture(named: "\(prefix)-tier6-prism")
+        }
+    }
+
+    /// Fraction of the 256px orb PNG the painted disc actually fills.
+    /// Measured from the PNGs' alpha bboxes (disc px / 256): the discs
+    /// grow with the tier (134 -> 240), so each tier's sprite must be
+    /// scaled by its own fraction for the painted disc to equal the
+    /// physics diameter (2r). Displaying every PNG at 2r x 2r would
+    /// shrink Spark to half its collision size and leave Prism nearly
+    /// right — the pile would read wrong and merges would look like
+    /// orbs touching before their visuals meet.
+    static func orbArtDiscFraction(for tier: BlobTier, theme: BlobTheme = .classic) -> CGFloat {
+        // All three glossy sets (Classic mock-ladder, Gold,
+        // Frostbite): every disc is 942px of the 1024 canvas,
+        // centred (measured alpha bbox 41...983 on all eighteen).
+        return 942 / 1024
+    }
+
+    /// The drop-guide art texture, or nil when the asset is missing.
+    static func dropGuideArtTexture() -> SKTexture? {
+        artTexture(named: "drop-guide")
+    }
+
     // MARK: - Studio background
 
-    /// Dark studio backdrop. Children are laid out around the node's center
-    /// (caller positions the returned node, e.g. at the scene center).
-    static func studioBackground(size: CGSize) -> SKNode {
-        let root = SKNode()
-
-        // 1. Full-screen vertical gradient: deep blue-black top -> warm dark brown bottom.
-        let bgImage = UIGraphicsImageRenderer(size: size).image { ctx in
-            let c = ctx.cgContext
-            let top = UIColor(red: 0x0A / 255.0, green: 0x0A / 255.0, blue: 0x14 / 255.0, alpha: 1)
-            let bottom = UIColor(red: 0x1A / 255.0, green: 0x0F / 255.0, blue: 0x08 / 255.0, alpha: 1)
-            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                      colors: [top.cgColor, bottom.cgColor] as CFArray,
-                                      locations: [0, 1])!
-            // Image space is y-down: y = 0 is the top of the screen.
-            c.drawLinearGradient(gradient,
-                                 start: CGPoint(x: size.width / 2, y: 0),
-                                 end: CGPoint(x: size.width / 2, y: size.height),
-                                 options: [])
+    /// Foreground glass: the Batch 1 jar art with its body interior cut
+    /// out at runtime, so orbs render BETWEEN the rear glass (z -2) and
+    /// this frame (z 5) — the review's "separate rear-glass + foreground-
+    /// glass layers" rule. A single opaque jar image over the physics
+    /// arena is forbidden; this is the split that makes it legal.
+    ///
+    /// The interior is cleared in image space (y-down), x 0.185..0.815,
+    /// y 0.16..0.81 — the physics interior: bandedJar maps image
+    /// x 0.185..0.815 to jarLeft..jarRight, so the cleared
+    /// interior matches the playfield and no frame column sits over a
+    /// wall-hugging orb. (The old 0.26..0.74 cutout left a 0.30-alpha
+    /// near-white column over the outer 37pt of the interior on each
+    /// side — Package H, review A2-3.) What remains is the rim, the
+    /// outer wall columns, and the base foot — the frame around the
+    /// pile, never a sheet over it. The frame is drawn at alpha 0.45:
+    /// the Batch 1 columns are near-white, and at full opacity they
+    /// would wash out the wall-adjacent orbs; 0.45 is safe now that the
+    /// cutout matches the interior (Package F used 0.30 because the
+    /// old cutout left the columns over the orbs). The texture is
+    /// built once and cached; the node is rebuilt per layout like the
+    /// rear jar, and takes the same shop tint.
+    private static func jarFrameTexture(theme: BlobTheme) -> SKTexture? {
+        // Frostbite: frame cut from the recoloured cold jar so rim,
+        // walls, and base match the rear glass.
+        let source: UIImage?
+        if theme == .frostbite, let cold = frostTexture(named: "jar-glass") {
+            source = UIImage(cgImage: cold.cgImage())
+        } else {
+            source = UIImage(named: "jar-glass")
         }
-        let bg = SKSpriteNode(texture: SKTexture(image: bgImage), size: size)
-        bg.zPosition = -10
-        root.addChild(bg)
+        guard let image = source else { return nil }
+        let size = image.size
+        let frame = UIGraphicsImageRenderer(size: size).image { ctx in
+            image.draw(at: .zero)
+            ctx.cgContext.setBlendMode(.clear)
+            ctx.cgContext.fill(CGRect(x: size.width * 0.185, y: size.height * 0.16,
+                                      width: size.width * 0.63, height: size.height * 0.65))
+        }
+        return SKTexture(image: frame)
+    }
 
-        // 2. Warm furnace glow near bottom-center.
-        let glow = SKSpriteNode(texture: radialTexture(
-            size: CGSize(width: size.width * 1.1, height: size.height * 0.55),
-            stops: [
-                (0.0, UIColor(red: 1.0, green: 0.45, blue: 0.12, alpha: 0.55)),
-                (0.5, UIColor(red: 0.9, green: 0.30, blue: 0.08, alpha: 0.18)),
-                (1.0, UIColor(red: 0.9, green: 0.30, blue: 0.08, alpha: 0.0)),
-            ]))
-        glow.position = CGPoint(x: 0, y: -size.height * 0.32)
-        glow.blendMode = .add
-        glow.zPosition = -9
-        root.addChild(glow)
+    /// The foreground glass node. Uses jarSpriteGeometry, so the frame
+    /// aligns exactly with the rear jar. Returns an empty node when the
+    /// art is missing; the rear jar's procedural fallback covers it.
+    /// Package J: the jar art is drawn in three horizontal bands —
+    /// rim, wall columns, base — so a tall jar stretches only the
+    /// straight columns. Whole-sprite scaling distorted the vessel
+    /// ~20% on short/wide phones and would squash the rim/base now
+    /// that the jar is its intended height. Band heights use the
+    /// native 1024x1280 aspect exactly (rim/base within 2% native);
+    /// the mid band absorbs the height difference. The foreground
+    /// cutout starts at image y 0.16 so no 0.45-alpha sheet sits
+    /// over the danger zone (other-guys review).
+    static func bandedJar(texture: SKTexture, rect: CGRect, z: CGFloat,
+                          alpha: CGFloat, tint: UIColor?, name: String,
+                          minBaseY: CGFloat = -18) -> SKNode {
+        let root = SKNode()
+        root.name = name
+        let jarLeft = rect.minX + 12, jarRight = rect.maxX - 12
+        let floorY = rect.minY + 12, mouthY = rect.maxY - 24
+        let spriteW = (jarRight - jarLeft) / 0.63
+        let scale = spriteW / 1024
+        let topH = 0.20 * 1280 * scale
+        let topBandTop = mouthY + 0.013 * 1280 * scale
+        let botBandTop = floorY + 0.005 * 1280 * scale
+        // Package K: cap the base band so the jar foot keeps a real
+        // screen margin. Package L: minBaseY is now the footer
+        // shelf (80pt), so the base band is short; it CROPS the
+        // top slice of the base texture instead of squashing the
+        // whole foot curve into a few points — the wall columns
+        // end cleanly on the footer, TIERS/tools no longer sit
+        // on the vessel.
+        let nativeBotH = 0.19 * 1280 * scale
+        let botH = min(nativeBotH, max(8, botBandTop - minBaseY))
+        let botFrac = botH / nativeBotH
+        // Texture rects are y-up: top band image y 0...0.20 is
+        // texture y 0.80...1.0, and so on.
+        let bands: [(CGRect, CGFloat, CGFloat)] = [
+            (CGRect(x: 0, y: 0.80, width: 1, height: 0.20), topH, topBandTop - topH / 2),
+            (CGRect(x: 0, y: 0.19, width: 1, height: 0.61),
+             (topBandTop - topH) - botBandTop, (topBandTop - topH + botBandTop) / 2),
+            (CGRect(x: 0, y: 0.19 - 0.19 * botFrac, width: 1, height: 0.19 * botFrac),
+             botH, botBandTop - botH / 2),
+        ]
+        for (texRect, height, centerY) in bands {
+            let sprite = SKSpriteNode(texture: SKTexture(rect: texRect, in: texture))
+            sprite.size = CGSize(width: spriteW, height: height)
+            sprite.position = CGPoint(x: (jarLeft + jarRight) / 2, y: centerY)
+            sprite.zPosition = z
+            sprite.alpha = alpha
+            if let tint {
+                sprite.color = tint
+                sprite.colorBlendFactor = 0.35
+            }
+            root.addChild(sprite)
+        }
+        return root
+    }
+
+    static func jarForegroundNode(rect: CGRect, tint: UIColor? = nil,
+                                  theme: BlobTheme = .classic,
+                                  minBaseY: CGFloat = -18) -> SKNode {
+        guard let frame = jarFrameTexture(theme: theme) else { return SKNode() }
+        return bandedJar(texture: frame, rect: rect, z: ZLayer.jarFrame,
+                         alpha: 0.45, tint: theme == .frostbite ? nil : tint,
+                         name: "jarFrame", minBaseY: minBaseY)
+    }
+
+    // MARK: - Dropper claw (look fix)
+
+    /// The mechanical brass/obsidian dropper claw: a brass mount bar, an
+    /// obsidian stem, a brass hub with an ember gem, and two brass prongs
+    /// that grip the held orb. Built procedurally (shapes, not a sprite):
+    /// no dropper art was supplied, and a mechanism should read as one.
+    ///
+    /// The prongs are sized once, for the largest droppable orb (Ruby,
+    /// radius 37) — the claw is a fixed mechanism that holds any tier,
+    /// so only the held orb swaps when the current tier changes. The
+    /// caller rebuilds the "heldOrb" child; the prongs and mount stay.
+    /// Local origin is the held orb's centre. Prong nodes are named
+    /// "prongL"/"prongR" and pivot at the hub, so the release animation
+    /// rotates them open around the hub point. `radius` is the tier's
+    /// physics radius; the held orb shows at 0.72 scale.
+    static func dropperContents(radius: CGFloat, tier: BlobTier, theme: BlobTheme) -> SKNode {
+        let root = SKNode()
+        let brass = theme == .frostbite
+            ? UIColor(red: 0.62, green: 0.74, blue: 0.88, alpha: 1)
+            : UIColor(red: 0.72, green: 0.55, blue: 0.25, alpha: 1)
+        let brassDark = theme == .frostbite
+            ? UIColor(red: 0.30, green: 0.42, blue: 0.60, alpha: 1)
+            : UIColor(red: 0.45, green: 0.33, blue: 0.13, alpha: 1)
+        let obsidian = UIColor(white: 0.13, alpha: 1)
+        let displayRadius = radius * 0.72
+        let hubY = displayRadius + 10
+        // Held orb, at 0.72 scale — art in Classic, procedural elsewhere.
+        let held = mergeBlobNode(radius: radius, tier: tier, theme: theme)
+        held.setScale(0.72)
+        held.name = "heldOrb"
+        root.addChild(held)
+        // Stem: hub up to the mount bar.
+        let stem = SKShapeNode(rectOf: CGSize(width: 6, height: 8))
+        stem.position = CGPoint(x: 0, y: hubY + 4)
+        stem.fillColor = obsidian
+        stem.strokeColor = .clear
+        stem.zPosition = 2
+        root.addChild(stem)
+        // Mount bar: brass, spans the prongs. At hubY + 12 so the whole
+        // assembly tops out inside the dropper zone (see layoutJar).
+        let mount = SKShapeNode(rectOf: CGSize(width: 36, height: 7), cornerRadius: 3)
+        mount.position = CGPoint(x: 0, y: hubY + 12)
+        mount.fillColor = brass
+        mount.strokeColor = brassDark
+        mount.lineWidth = 1
+        mount.zPosition = 2
+        root.addChild(mount)
+        // Hub: brass disc with an ember gem.
+        let hub = SKShapeNode(circleOfRadius: 9)
+        hub.position = CGPoint(x: 0, y: hubY)
+        hub.fillColor = brass
+        hub.strokeColor = brassDark
+        hub.lineWidth = 1.5
+        hub.zPosition = 2
+        root.addChild(hub)
+        let gem = SKShapeNode(circleOfRadius: 4)
+        gem.position = CGPoint(x: 0, y: hubY)
+        gem.fillColor = UIColor(red: 1.0, green: 0.45, blue: 0.1, alpha: 1)
+        gem.strokeColor = .clear
+        gem.zPosition = 3
+        root.addChild(gem)
+        // Prongs: from the hub, curving out then in to grip the orb's
+        // upper half. Paths are drawn relative to the prong node's
+        // position (the hub), so a rotation opens the claw around it.
+        // Sized for Ruby (radius 37, display 27): the tip lands just
+        // below the equator of a Ruby orb, higher on smaller tiers.
+        let prongPath = { (side: CGFloat) -> UIBezierPath in
+            let path = UIBezierPath()
+            path.move(to: .zero)
+            path.addQuadCurve(to: CGPoint(x: side * 33, y: -17), controlPoint: CGPoint(x: side * 38, y: -3))
+            path.addQuadCurve(to: CGPoint(x: side * 25, y: -40), controlPoint: CGPoint(x: side * 33, y: -28))
+            return path
+        }
+        let prongL = SKShapeNode(path: prongPath(-1).cgPath)
+        prongL.position = CGPoint(x: 0, y: hubY)
+        prongL.strokeColor = brass
+        prongL.lineWidth = 5
+        prongL.lineCap = .round
+        prongL.lineJoin = .round
+        prongL.name = "prongL"
+        prongL.zPosition = 3
+        root.addChild(prongL)
+        let prongR = SKShapeNode(path: prongPath(1).cgPath)
+        prongR.position = CGPoint(x: 0, y: hubY)
+        prongR.strokeColor = brass
+        prongR.lineWidth = 5
+        prongR.lineCap = .round
+        prongR.lineJoin = .round
+        prongR.name = "prongR"
+        prongR.zPosition = 3
+        root.addChild(prongR)
+        return root
+    }
+
+    /// Backdrop: the Batch 1 forge image (opaque dark ember forge), dimmed
+    /// so the furnace core never washes the orbs out, with a vignette and
+    /// ambient ember emitters. Children are laid out around the node's
+    /// center (caller positions the returned node, e.g. at the scene
+    /// center). `glowLevel` is the number of restored Forge pieces
+    /// (0...6): each one brightens the forge (less dim). `style` is the
+    /// equipped shop background — a tint over the same forge image, so
+    /// the forge never disappears when a background is equipped. Falls
+    /// back to the old procedural gradient + furnace glow when the
+    /// asset is missing.
+    static func studioBackground(size: CGSize, glowLevel: Int = 0,
+                                 style: ForgeBackgroundStyle = .classic,
+                                 theme: BlobTheme = .classic) -> SKNode {
+        let root = SKNode()
+        let level = min(max(glowLevel, 0), ForgePiece.all.count)
+
+        // 1. The Batch 1 forge backdrop (opaque 1170x2532). Cover-scale it
+        // and shift it down so the furnace mouth sits behind the jar
+        // floor instead of behind the bottom orbs: un-dimmed, the
+        // near-white furnace core washes the orange tiers out. The dim
+        // is the brightness control — restored Forge pieces brighten it
+        // (the old procedural furnace glow is gone; the image IS the
+        // furnace). Shop backgrounds tint the same image instead of
+        // swapping it, so an equipped background stays visibly different
+        // and the forge never disappears.
+        // Package K: the backdrop (including what shows through the
+        // jar) is theme-driven. Frostbite recolours the forge cold;
+        // an equipped background cosmetic no longer overrides it.
+        let forgeTexture = theme == .frostbite
+            ? (frostTexture(named: "background-forge")
+               ?? artTexture(named: "background-forge"))
+            : artTexture(named: "background-forge")
+        if let forge = forgeTexture {
+            let scale = max(size.width / 1170, size.height / 2532)
+            let sprite = SKSpriteNode(texture: forge)
+            sprite.size = CGSize(width: 1170 * scale, height: 2532 * scale)
+            sprite.position = CGPoint(x: 0, y: -size.height * 0.066)
+            sprite.zPosition = ZLayer.backdrop
+            sprite.name = "forgeBackdrop"
+            root.addChild(sprite)
+            let dimAlpha: CGFloat
+            let tint: UIColor?
+            if theme == .frostbite {
+                dimAlpha = 0.22
+                tint = UIColor(red: 0.15, green: 0.35, blue: 0.75, alpha: 0.16)
+            } else { switch style {
+            case .classic:
+                dimAlpha = 0.32
+                tint = nil
+            case .emberGlow:
+                dimAlpha = 0.18
+                tint = UIColor(red: 1.0, green: 0.5, blue: 0.15, alpha: 0.10)
+            case .prismHall:
+                dimAlpha = 0.30
+                tint = UIColor(red: 0.55, green: 0.45, blue: 1.0, alpha: 0.14)
+            } }
+            let dim = SKSpriteNode(color: .black, size: size)
+            dim.alpha = max(0.05, dimAlpha - 0.03 * CGFloat(level))
+            dim.zPosition = ZLayer.backdropDim
+            root.addChild(dim)
+            if let tint {
+                let tintNode = SKSpriteNode(color: tint, size: size)
+                tintNode.zPosition = -9.4
+                root.addChild(tintNode)
+            }
+        } else {
+            // Fallback when the asset is missing: the old procedural
+            // gradient + furnace glow, so the game still has a backdrop.
+            let top: UIColor
+            let bottom: UIColor
+            switch style {
+            case .classic:
+                top = UIColor(red: 0x0A / 255.0, green: 0x0A / 255.0, blue: 0x14 / 255.0, alpha: 1)
+                bottom = UIColor(red: 0x1A / 255.0, green: 0x0F / 255.0, blue: 0x08 / 255.0, alpha: 1)
+            case .emberGlow:
+                top = UIColor(red: 0x12 / 255.0, green: 0x0A / 255.0, blue: 0x08 / 255.0, alpha: 1)
+                bottom = UIColor(red: 0x2A / 255.0, green: 0x12 / 255.0, blue: 0x05 / 255.0, alpha: 1)
+            case .prismHall:
+                top = UIColor(red: 0x10 / 255.0, green: 0x0C / 255.0, blue: 0x22 / 255.0, alpha: 1)
+                bottom = UIColor(red: 0x1E / 255.0, green: 0x14 / 255.0, blue: 0x30 / 255.0, alpha: 1)
+            }
+            let bgImage = UIGraphicsImageRenderer(size: size).image { ctx in
+                let c = ctx.cgContext
+                let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                          colors: [top.cgColor, bottom.cgColor] as CFArray,
+                                          locations: [0, 1])!
+                // Image space is y-down: y = 0 is the top of the screen.
+                c.drawLinearGradient(gradient,
+                                     start: CGPoint(x: size.width / 2, y: 0),
+                                     end: CGPoint(x: size.width / 2, y: size.height),
+                                     options: [])
+            }
+            let bg = SKSpriteNode(texture: SKTexture(image: bgImage), size: size)
+            bg.zPosition = ZLayer.backdrop
+            root.addChild(bg)
+
+            // 2. Warm furnace glow near bottom-center. Restored Forge pieces
+            // brighten it; the Prism Hall style cools it to white-violet.
+            let glowCore: UIColor
+            let glowMid: UIColor
+            switch style {
+            case .classic, .emberGlow:
+                glowCore = UIColor(red: 1.0, green: 0.45, blue: 0.12, alpha: 0.55 + 0.06 * CGFloat(level))
+                glowMid = UIColor(red: 0.9, green: 0.30, blue: 0.08, alpha: 0.18)
+            case .prismHall:
+                glowCore = UIColor(red: 0.85, green: 0.80, blue: 1.0, alpha: 0.55 + 0.06 * CGFloat(level))
+                glowMid = UIColor(red: 0.55, green: 0.45, blue: 1.0, alpha: 0.18)
+            }
+            let glow = SKSpriteNode(texture: radialTexture(
+                size: CGSize(width: size.width * 1.1, height: size.height * 0.55),
+                stops: [
+                    (0.0, glowCore),
+                    (0.5, glowMid),
+                    (1.0, UIColor(red: 0.9, green: 0.30, blue: 0.08, alpha: 0.0)),
+                ]))
+            glow.position = CGPoint(x: 0, y: -size.height * 0.32)
+            glow.blendMode = .add
+            glow.zPosition = ZLayer.backdropGlow
+            root.addChild(glow)
+        }
 
         // 3. Vignette: darkened edges. Radius uses the full diagonal so corners are covered.
         let vignette = SKSpriteNode(texture: radialTexture(
@@ -117,63 +549,153 @@ enum GlassRenderer {
                 (1.0, UIColor(white: 0, alpha: 0.7)),
             ],
             radius: hypot(size.width, size.height) / 2))
-        vignette.zPosition = 10
+        vignette.zPosition = ZLayer.vignette
         root.addChild(vignette)
 
-        // 4. Two ambient ember emitters low on screen.
+        // 4. Two ambient ember emitters low on screen. Restored pieces
+        // quicken them.
         for x in [-size.width * 0.28, size.width * 0.28] {
             let emitter = emberEmitter()
+            if theme == .frostbite {
+                emitter.particleColor = UIColor(red: 0.65, green: 0.85, blue: 1.0, alpha: 0.8)
+            }
+            emitter.particleBirthRate = 10 + CGFloat(3 * level)
             emitter.position = CGPoint(x: x, y: -size.height * 0.38)
-            emitter.zPosition = -8
+            emitter.zPosition = ZLayer.backdropEmber
             root.addChild(emitter)
         }
 
+        if reduceMotion {
+            root.enumerateChildNodes(withName: "//*") { node, _ in
+                node.removeAllActions()
+                (node as? SKEmitterNode)?.particleBirthRate = 0
+            }
+        }
         return root
     }
 
     // MARK: - Merge blob
 
-    /// A glowing glass blob: white-hot core, theme-colored body, baked-in
-    /// rim-light crescent, specular dot, additive glow layers with a gentle
-    /// heat-shimmer, plus per-theme dressing (sakura petals, nebula
-    /// starfield, prism heat sparks).
+    /// A glowing glass blob. Classic theme: the Batch 1 orb art, scaled so
+    /// the painted disc equals the physics diameter, with NO additive glow
+    /// layers under it (Job Zero — the art carries its own light). Other
+    /// themes: the procedural blob — small hot point, saturated
+    /// theme-colored body with a dark outline and a thin rim-light
+    /// crescent, a tight colored glow haze, a specular dot, plus
+    /// per-theme dressing (sakura petals, nebula starfield, prism heat
+    /// sparks).
+    ///
+    /// Readability (Job Zero): the old build reused the core texture for
+    /// the glow layers, so the white core and the rim crescent were drawn
+    /// three times at 1x/1.7x/2.6x — the white flood and the giant floating
+    /// arcs in the Package D screenshots. The glow now uses a separate
+    /// plain-color texture, the white core is a small point, and the edge
+    /// is opaque with a baked-in dark outline, so each tier reads as a
+    /// distinct hue + edge at a glance instead of a glowing blob.
     static func mergeBlobNode(radius: CGFloat, tier: BlobTier, theme: BlobTheme) -> SKNode {
         let root = SKNode()
         let base: UIColor = theme.uiColor(for: tier)
         let d = radius * 2
         let box = CGSize(width: d, height: d)
 
-        // Core sprite: white-hot center -> theme color -> transparent edge,
-        // with a rim-light crescent on the upper-left and (for Nebula) a
-        // baked-in starfield.
+        // Batch 1 art path (Classic theme only): the orb PNG replaces the
+        // procedural core. Job Zero discipline is preserved by what is NOT
+        // here — no mid/halo additive glow layers under the art, no second
+        // specular dot. The art carries its own swirl, rim light, and
+        // specular; layering the old glow under it would reintroduce the
+        // blowout. Non-Classic themes keep the procedural core (they are
+        // alternate skins; the Batch 1 art IS the Classic look).
+        if let art = orbArtTexture(for: tier, theme: theme) {
+            let spriteSize = d / orbArtDiscFraction(for: tier, theme: theme)
+            let artSprite = SKSpriteNode(texture: art)
+            artSprite.size = CGSize(width: spriteSize, height: spriteSize)
+            artSprite.zPosition = 2
+            // Package K: Classic art has the mock hue ladder baked
+            // in (tier 3 true cobalt blue) — no tint, no pips. The
+            // old tint could not reach blue from orange art and the
+            // pips made identity a counting task.
+            root.addChild(artSprite)
+            if tier == .prism {
+                let sparks = emberEmitter()
+                sparks.particleColor = SKColor(white: 1, alpha: 1)
+                sparks.particleBirthRate = reduceMotion ? 0 : 6
+                root.addChild(sparks)
+            }
+            return root
+        }
+
+        // Core sprite: small white-hot point -> saturated body -> darkened
+        // rim, opaque all the way to the edge. The old gradient faded to
+        // transparent at the rim, so the orb dissolved into its own glow
+        // and neighboring tiers blurred into one mass.
         let coreTexture: SKTexture = {
             let image = UIGraphicsImageRenderer(size: box).image { ctx in
                 let c = ctx.cgContext
                 let center = CGPoint(x: d / 2, y: d / 2)
+                // Package J (Henry: "too flat... hard to see the
+                // different colors"): the old centred white-core
+                // gradient washed every tier toward the same pale
+                // disc. Light now comes from the upper-left like the
+                // jar art's rim light, the body stays saturated to
+                // ~70% of the radius, and the edge falls to a deep
+                // shade of the tier colour — gloss and identity from
+                // the same gradient.
                 let colors = [
-                    UIColor(white: 1, alpha: 1).cgColor,
+                    base.lightened(0.42).cgColor,
+                    base.lightened(0.16).cgColor,
                     base.cgColor,
-                    base.withAlphaComponent(0.55).cgColor,
-                    base.withAlphaComponent(0).cgColor,
+                    base.cgColor,
+                    base.darkened(0.38).cgColor,
                 ] as CFArray
                 let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
                                           colors: colors,
-                                          locations: [0, 0.28, 0.68, 1])!
+                                          locations: [0, 0.22, 0.52, 0.78, 1])!
+                let lightCenter = CGPoint(x: center.x - radius * 0.38,
+                                          y: center.y - radius * 0.42)
+                c.saveGState()
+                c.addArc(center: center, radius: radius, startAngle: 0,
+                         endAngle: CGFloat.pi * 2, clockwise: false)
+                c.clip()
                 c.drawRadialGradient(gradient,
-                                     startCenter: center, startRadius: 0,
-                                     endCenter: center, endRadius: radius,
-                                     options: [])
+                                     startCenter: lightCenter, startRadius: 0,
+                                     endCenter: center, endRadius: radius * 1.25,
+                                     options: [.drawsAfterEndLocation])
+                // Inner shadow along the lower-right edge: the orb
+                // turns away from the light, it does not end flat.
+                c.setStrokeColor(UIColor(white: 0, alpha: 0.28).cgColor)
+                c.setLineWidth(max(2, radius * 0.16))
+                c.setLineCap(.round)
+                c.addArc(center: center, radius: radius * 0.92,
+                         startAngle: CGFloat.pi * 0.05, endAngle: CGFloat.pi * 0.62,
+                         clockwise: false)
+                c.strokePath()
+                c.restoreGState()
+                // Dark outline: the readability edge, baked into the
+                // texture so the glow layers below can never smear it.
+                c.saveGState()
+                c.setStrokeColor(UIColor(white: 0, alpha: 0.72).cgColor)
+                c.setLineWidth(max(2, radius * 0.055))
+                c.addArc(center: center, radius: radius * 0.97,
+                         startAngle: 0, endAngle: CGFloat.pi * 2, clockwise: false)
+                c.strokePath()
+                c.restoreGState()
                 // Rim light: thin white crescent along the upper-left edge.
                 // (Angles are in image space, y-down: 0.75pi..1.35pi is upper-left.)
                 c.saveGState()
-                c.setStrokeColor(UIColor(white: 1, alpha: 0.55).cgColor)
-                c.setLineWidth(max(2, radius * 0.09))
+                c.setStrokeColor(UIColor(white: 1, alpha: 0.5).cgColor)
+                c.setLineWidth(max(1.5, radius * 0.06))
                 c.setLineCap(.round)
                 c.addArc(center: center, radius: radius * 0.80,
                          startAngle: CGFloat.pi * 0.75, endAngle: CGFloat.pi * 1.35,
                          clockwise: false)
                 c.strokePath()
                 c.restoreGState()
+                // Tier structure (Package H, review B2): the material
+                // of this tier, drawn into the core so tiers differ by
+                // structure, not just colour. Classic never reaches
+                // this closure (art path above), so this is the
+                // procedural themes only.
+                drawTierStructure(c, material: tier.material, center: center, radius: radius)
                 // Nebula starfield speckles.
                 if theme == .nebula {
                     c.setFillColor(UIColor(white: 1, alpha: 0.9).cgColor)
@@ -190,46 +712,71 @@ enum GlassRenderer {
             return SKTexture(image: image)
         }()
 
+        // Glow haze: a SEPARATE texture — plain base color fading to
+        // transparent, no white core, no rim crescent. Reusing the core
+        // texture here tripled the white core and blew the crescent up to
+        // 1.7x/2.6x arcs floating outside the orb.
+        let glowTexture: SKTexture = {
+            let image = UIGraphicsImageRenderer(size: box).image { ctx in
+                let c = ctx.cgContext
+                let center = CGPoint(x: d / 2, y: d / 2)
+                let colors = [
+                    base.withAlphaComponent(0.55).cgColor,
+                    base.withAlphaComponent(0.18).cgColor,
+                    base.withAlphaComponent(0).cgColor,
+                ] as CFArray
+                let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                          colors: colors,
+                                          locations: [0, 0.55, 1])!
+                c.drawRadialGradient(gradient,
+                                     startCenter: center, startRadius: 0,
+                                     endCenter: center, endRadius: radius,
+                                     options: [])
+            }
+            return SKTexture(image: image)
+        }()
+
         let core = SKSpriteNode(texture: coreTexture)
         core.zPosition = 2
 
-        let mid = SKSpriteNode(texture: coreTexture)
-        mid.setScale(1.7)
+        let mid = SKSpriteNode(texture: glowTexture)
+        mid.setScale(1.3)
         mid.blendMode = .add
-        mid.alpha = 0.45
+        mid.alpha = 0.13
         mid.zPosition = 1
 
-        let halo = SKSpriteNode(texture: coreTexture)
-        halo.setScale(2.6)
+        let halo = SKSpriteNode(texture: glowTexture)
+        halo.setScale(1.65)
         halo.blendMode = .add
-        halo.alpha = 0.18
+        halo.alpha = 0.05
         halo.zPosition = 0
 
         root.addChild(halo)
         root.addChild(mid)
         root.addChild(core)
 
-        // Specular highlight dot, upper-left.
+        // Specular highlight dot, upper-left — smaller and dimmer than
+        // before (it was a second white-hot core at 0.85 alpha).
         let spec = SKSpriteNode(texture: softDotTexture)
-        spec.setScale((radius * 0.45) / 32.0)
+        spec.setScale((radius * 0.26) / 32.0)
         spec.position = CGPoint(x: -radius * 0.30, y: radius * 0.34)
         spec.blendMode = .add
-        spec.alpha = 0.85
+        spec.alpha = 0.75
         spec.zPosition = 3
         root.addChild(spec)
 
         // Heat shimmer: glow layers breathe on slightly different periods.
         mid.run(.repeatForever(.sequence([
-            SKAction.scale(to: 1.7 * 1.06, duration: 0.45),
-            SKAction.scale(to: 1.7, duration: 0.45),
+            SKAction.scale(to: 1.3 * 1.06, duration: 0.45),
+            SKAction.scale(to: 1.3, duration: 0.45),
         ])))
         halo.run(.repeatForever(.sequence([
-            SKAction.scale(to: 2.6 * 1.06, duration: 0.7),
-            SKAction.scale(to: 2.6, duration: 0.7),
+            SKAction.scale(to: 1.65 * 1.06, duration: 0.7),
+            SKAction.scale(to: 1.65, duration: 0.7),
         ])))
         mid.run(.repeatForever(.sequence([
-            SKAction.fadeAlpha(to: 0.58, duration: 0.55),
-            SKAction.fadeAlpha(to: 0.42, duration: 0.55),
+            SKAction.fadeAlpha(to: 0.17, duration: 0.55),
+            SKAction.fadeAlpha(to: 0.17, duration: 0.55),
         ])))
 
         // Theme dressing.
@@ -254,15 +801,99 @@ enum GlassRenderer {
             root.addChild(sparks)
         }
 
+        if reduceMotion {
+            root.enumerateChildNodes(withName: "//*") { node, _ in
+                node.removeAllActions()
+                (node as? SKEmitterNode)?.particleBirthRate = 0
+            }
+        }
         return root
     }
 
     // MARK: - Jar, danger line, popups
 
-    /// Frosted-glass jar outline, open at the top. `rect` is in the caller's
-    /// coordinate space; the node is positioned so children span the rect.
-    static func jarNode(rect: CGRect) -> SKNode {
+    /// EXCEED 1: the fired-Forge wash — a big warm radial glow that spills
+    /// light across the jar once a Supernova fires the Forge. Additive, so
+    /// it lights the pile instead of covering it. Alpha is driven by the
+    /// scene's forgeHeat scalar; the node itself is created once (in
+    /// MergeScene.prepareIfNeeded) and never rebuilt per merge.
+    static func firedForgeGlow(size: CGSize) -> SKSpriteNode {
+        let glow = SKSpriteNode(texture: radialTexture(
+            size: size,
+            stops: [
+                (0.0, UIColor(red: 1.0, green: 0.85, blue: 0.55, alpha: 0.85)),
+                (0.45, UIColor(red: 1.0, green: 0.5, blue: 0.15, alpha: 0.35)),
+                (1.0, UIColor(red: 1.0, green: 0.4, blue: 0.1, alpha: 0.0)),
+            ]))
+        glow.blendMode = .add
+        glow.zPosition = -1
+        return glow
+    }
+
+    /// EXCEED 2: the chain-heat shimmer — a red-orange wash that hangs
+    /// around the danger line while the jar is hot (chain x5+). Deeper red
+    /// than the fired-Forge gold so heat reads as danger, not reward.
+    /// Additive, so it lights the pile instead of covering it. Alpha is
+    /// driven by the scene's chainHeat scalar; the node is created once
+    /// (in MergeScene.prepareIfNeeded) and never rebuilt per merge.
+    static func chainHeatShimmer(size: CGSize) -> SKSpriteNode {
+        let shimmer = SKSpriteNode(texture: radialTexture(
+            size: size,
+            stops: [
+                (0.0, UIColor(red: 1.0, green: 0.25, blue: 0.10, alpha: 0.70)),
+                (0.45, UIColor(red: 1.0, green: 0.45, blue: 0.10, alpha: 0.28)),
+                (1.0, UIColor(red: 1.0, green: 0.40, blue: 0.10, alpha: 0.0)),
+            ]))
+        shimmer.blendMode = .add
+        shimmer.zPosition = -1
+        return shimmer
+    }
+
+    /// Batch 1 glass jar (1024x1280, transparent interior), replacing the
+    /// procedural outline. `rect` is in the caller's coordinate space; the
+    /// node is positioned so children span the rect. `tint` recolors the
+    /// jar for an equipped shop jar (nil = Classic).
+    ///
+    /// Anchor math, measured from the PNG: the inner wall faces span x
+    /// 0.185..0.815 of the image (Package J — mapping 0.20..0.80 to the
+    /// old edge-to-edge interior pushed the vessel outer, x
+    /// 0.13..0.87, past both screen edges: Henry's "jars look cut
+    /// off"), the rim top sits at y 0.013, and the
+    /// vessel's inner bottom at y 0.815. Scale X so the rim spans the
+    /// physics mouth (jarLeft..jarRight); scale Y so rim-top ->
+    /// inner-bottom spans mouthY -> floorY. The image jar is narrower
+    /// than the game jar, so the sprite renders ~16% wider than the
+    /// source — a wider jar, not a visibly stretched one. The sprite
+    /// sits BEHIND the orbs (z -2): the art's bright wall columns would
+    /// otherwise cover wall-adjacent orbs, the exact readability loss
+    /// Job Zero fixed. The jar reads as the frame around the pile; the
+    /// orbs stay fully readable. The base lands just below the floor
+    /// line, so the bright glass foot never covers the bottom row.
+    ///
+    /// The sprite geometry (size + position) is shared with
+    /// jarForegroundNode so the rear and foreground glass align exactly.
+    static func jarSpriteGeometry(rect: CGRect) -> (size: CGSize, position: CGPoint) {
+        let jarLeft = rect.minX + 12
+        let jarRight = rect.maxX - 12
+        let floorY = rect.minY + 12
+        let mouthY = rect.maxY - 24
+        let spriteW = (jarRight - jarLeft) / 0.63
+        let spriteH = (mouthY - floorY) / 0.8016
+        return (CGSize(width: spriteW, height: spriteH),
+                CGPoint(x: (jarLeft + jarRight) / 2, y: mouthY - 0.4867 * spriteH))
+    }
+
+    static func jarNode(rect: CGRect, tint: UIColor? = nil,
+                        theme: BlobTheme = .classic,
+                        minBaseY: CGFloat = -18) -> SKNode {
         let root = SKNode()
+        if let jarArt = jarTexture(theme: theme) {
+            root.addChild(bandedJar(texture: jarArt, rect: rect, z: ZLayer.rearJar,
+                                    alpha: 1, tint: theme == .frostbite ? nil : tint,
+                                    name: "jarArt", minBaseY: minBaseY))
+            return root
+        }
+        // Fallback when the asset is missing: the old procedural outline.
         let path = UIBezierPath()
         let bl = CGPoint(x: rect.minX, y: rect.minY)
         let br = CGPoint(x: rect.maxX, y: rect.minY)
@@ -272,7 +903,7 @@ enum GlassRenderer {
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
 
         let glass = SKShapeNode(path: path.cgPath)
-        glass.strokeColor = SKColor(white: 1, alpha: 0.28)
+        glass.strokeColor = tint ?? SKColor(white: 1, alpha: 0.28)
         glass.lineWidth = 5
         glass.lineCap = .round
         glass.zPosition = 4
@@ -291,7 +922,130 @@ enum GlassRenderer {
         fill.zPosition = -1
         root.addChild(fill)
 
+        if reduceMotion {
+            root.enumerateChildNodes(withName: "//*") { node, _ in
+                node.removeAllActions()
+                (node as? SKEmitterNode)?.particleBirthRate = 0
+            }
+        }
         return root
+    }
+
+    /// Package H (review B2): the procedural tier structure, drawn into
+    /// the core texture so tiers read as different materials, not just
+    /// different colours. All positions are fixed fractions of the
+    /// radius — deterministic, no randomness — so the same tier always
+    /// looks the same. Drawn after the rim light, before theme dressing.
+    private static func drawTierStructure(_ c: CGContext, material: OrbMaterial,
+                                          center: CGPoint, radius: CGFloat) {
+        let r = radius
+        switch material {
+        case .molten:
+            // Three wavy lighter veins across the body.
+            c.saveGState()
+            c.setStrokeColor(UIColor(white: 1, alpha: 0.20).cgColor)
+            c.setLineWidth(max(1.5, r * 0.05))
+            c.setLineCap(.round)
+            for (y0, amp) in [(-0.35, 0.12), (0.05, 0.15), (0.4, 0.10)] {
+                let y = center.y + r * y0
+                let path = CGMutablePath()
+                path.move(to: CGPoint(x: center.x - r * 0.6, y: y))
+                path.addCurve(to: CGPoint(x: center.x + r * 0.6, y: y + r * amp),
+                              control1: CGPoint(x: center.x - r * 0.2, y: y - r * amp),
+                              control2: CGPoint(x: center.x + r * 0.2, y: y + r * amp * 2))
+                c.addPath(path)
+                c.strokePath()
+            }
+            c.restoreGState()
+        case .sparks:
+            // Five bright dots suspended in the glass.
+            c.setFillColor(UIColor(white: 1, alpha: 0.85).cgColor)
+            let seeds: [(CGFloat, CGFloat, CGFloat)] = [
+                (-0.35, -0.30, 0.07), (0.30, -0.35, 0.06), (0.0, 0.05, 0.08),
+                (-0.30, 0.35, 0.06), (0.35, 0.30, 0.07),
+            ]
+            for (fx, fy, fr) in seeds {
+                c.fillEllipse(in: CGRect(x: center.x + r * fx - r * fr,
+                                         y: center.y + r * fy - r * fr,
+                                         width: r * fr * 2, height: r * fr * 2))
+            }
+        case .fissures:
+            // Three jagged dark cracks with bright cores.
+            c.saveGState()
+            c.setLineCap(.round)
+            c.setLineJoin(.round)
+            let cracks: [[CGPoint]] = [
+                [CGPoint(x: -0.5, y: -0.5), CGPoint(x: -0.2, y: -0.1), CGPoint(x: -0.45, y: 0.3)],
+                [CGPoint(x: 0.5, y: -0.4), CGPoint(x: 0.15, y: 0.0), CGPoint(x: 0.4, y: 0.45)],
+                [CGPoint(x: -0.1, y: -0.6), CGPoint(x: 0.05, y: -0.2), CGPoint(x: -0.05, y: 0.2)],
+            ]
+            for points in cracks {
+                let path = CGMutablePath()
+                path.move(to: CGPoint(x: center.x + r * points[0].x, y: center.y + r * points[0].y))
+                for p in points.dropFirst() {
+                    path.addLine(to: CGPoint(x: center.x + r * p.x, y: center.y + r * p.y))
+                }
+                c.setStrokeColor(UIColor(white: 0, alpha: 0.45).cgColor)
+                c.setLineWidth(max(2, r * 0.07))
+                c.addPath(path)
+                c.strokePath()
+                c.setStrokeColor(UIColor(white: 1, alpha: 0.5).cgColor)
+                c.setLineWidth(max(1, r * 0.025))
+                c.addPath(path)
+                c.strokePath()
+            }
+            c.restoreGState()
+        case .facets:
+            // Straight chords, white at low alpha — cut glass.
+            c.saveGState()
+            c.setStrokeColor(UIColor(white: 1, alpha: 0.16).cgColor)
+            c.setLineWidth(max(1.5, r * 0.04))
+            let chords: [(CGPoint, CGPoint)] = [
+                (CGPoint(x: -0.6, y: -0.3), CGPoint(x: 0.2, y: -0.7)),
+                (CGPoint(x: 0.2, y: -0.7), CGPoint(x: 0.7, y: 0.1)),
+                (CGPoint(x: -0.6, y: -0.3), CGPoint(x: -0.1, y: 0.6)),
+                (CGPoint(x: -0.1, y: 0.6), CGPoint(x: 0.7, y: 0.1)),
+                (CGPoint(x: -0.6, y: -0.3), CGPoint(x: 0.7, y: 0.1)),
+            ]
+            for (a, b) in chords {
+                c.move(to: CGPoint(x: center.x + r * a.x, y: center.y + r * a.y))
+                c.addLine(to: CGPoint(x: center.x + r * b.x, y: center.y + r * b.y))
+                c.strokePath()
+            }
+            c.restoreGState()
+        case .plasma:
+            // Two offset arcs, white at low alpha — swirling plasma.
+            c.saveGState()
+            c.setStrokeColor(UIColor(white: 1, alpha: 0.20).cgColor)
+            c.setLineWidth(max(2, r * 0.08))
+            c.setLineCap(.round)
+            c.addArc(center: CGPoint(x: center.x - r * 0.15, y: center.y + r * 0.1),
+                     radius: r * 0.55, startAngle: .pi * 0.9, endAngle: .pi * 1.7, clockwise: false)
+            c.strokePath()
+            c.addArc(center: CGPoint(x: center.x + r * 0.15, y: center.y - r * 0.1),
+                     radius: r * 0.5, startAngle: .pi * 1.9, endAngle: .pi * 0.7, clockwise: false)
+            c.strokePath()
+            c.restoreGState()
+        case .prismatic:
+            // Three short radial streaks in different hues.
+            c.saveGState()
+            c.setLineWidth(max(2, r * 0.06))
+            c.setLineCap(.round)
+            let streaks: [(CGFloat, UIColor)] = [
+                (0.0, UIColor(red: 1, green: 0.4, blue: 0.4, alpha: 0.7)),
+                (2.1, UIColor(red: 0.4, green: 1, blue: 0.5, alpha: 0.7)),
+                (4.2, UIColor(red: 0.5, green: 0.6, blue: 1, alpha: 0.7)),
+            ]
+            for (angle, color) in streaks {
+                c.setStrokeColor(color.cgColor)
+                let a = CGPoint(x: center.x + cos(angle) * r * 0.25, y: center.y + sin(angle) * r * 0.25)
+                let b = CGPoint(x: center.x + cos(angle) * r * 0.75, y: center.y + sin(angle) * r * 0.75)
+                c.move(to: a)
+                c.addLine(to: b)
+                c.strokePath()
+            }
+            c.restoreGState()
+        }
     }
 
     /// Dashed red danger line texture, rendered at the exact pixel width so
@@ -311,6 +1065,23 @@ enum GlassRenderer {
         return SKTexture(image: image)
     }
 
+    /// Vertical dashed white guide line, rendered at the exact pixel height
+    /// so the dashes never stretch. Used for the drop guide in the jar.
+    static func verticalDashedLineTexture(height: CGFloat) -> SKTexture {
+        let w: CGFloat = 6
+        let image = UIGraphicsImageRenderer(size: CGSize(width: w, height: height)).image { ctx in
+            let c = ctx.cgContext
+            c.setStrokeColor(UIColor(white: 1, alpha: 0.55).cgColor)
+            c.setLineWidth(3)
+            c.setLineDash(phase: 0, lengths: [12, 9])
+            c.setLineCap(.round)
+            c.move(to: CGPoint(x: w / 2, y: 0))
+            c.addLine(to: CGPoint(x: w / 2, y: height))
+            c.strokePath()
+        }
+        return SKTexture(image: image)
+    }
+
     /// Floating score/combo text. Rises, pops, fades, and removes itself.
     static func popupLabel(text: String, color: SKColor, fontSize: CGFloat = 30) -> SKLabelNode {
         let label = SKLabelNode(text: text)
@@ -318,16 +1089,25 @@ enum GlassRenderer {
         label.fontSize = fontSize
         label.fontColor = color
         label.verticalAlignmentMode = .center
-        label.zPosition = 20
+        // Review §4E layer table: score popups above the front glass
+        // (40) and the claw (45), so a popup is never covered by the jar.
+        label.zPosition = ZLayer.popup
+        if reduceMotion {
+            label.run(.sequence([.wait(forDuration: 0.6), .fadeOut(withDuration: 0.2), .removeFromParent()]))
+            return label
+        }
         label.setScale(0.6)
+        // Package H (review A3-14): the ordinary +points popup was
+        // ~1.15s; the rise is now 0.30s and the fade 0.20s, so the
+        // whole effect is ~0.5s and never stacks into a slow crawl.
         label.run(.sequence([
             .group([
                 .scale(to: 1.15, duration: 0.16),
-                .moveBy(x: 0, y: 26, duration: 0.7),
+                .moveBy(x: 0, y: 26, duration: 0.30),
             ]),
             .group([
                 .scale(to: 1.0, duration: 0.12),
-                .fadeOut(withDuration: 0.45),
+                .fadeOut(withDuration: 0.20),
             ]),
             .removeFromParent(),
         ]))
@@ -359,18 +1139,30 @@ enum GlassRenderer {
         return e
     }
 
-    /// One-shot merge burst. The caller positions the returned node;
-    /// it removes itself after firing.
-    static func burst(at point: CGPoint, color: SKColor) -> SKEmitterNode {
+    /// One-shot merge burst: the Batch 1 shard starburst over the colored
+    /// particle spray. The caller positions the returned node; it removes
+    /// itself after firing. The shards sprite is a normal-blend sprite,
+    /// NOT additive — its bright white core would blow out on `.add`
+    /// (Job Zero again). `tier` drives the effect scale (Package H,
+    /// review A3-14): particle lifetime 0.25 + 0.12 * tier and count
+    /// 14 + 6 * tier, so a small merge lands in ~150–300ms of visible
+    /// motion and a big one reads bigger. The old fixed 0.9s lifetime
+    /// with a 1.4s cleanup was 3–5x too slow. Tiers 3+ add two offset
+    /// emitters hue-shifted ±0.06 for a chromatic burst (A3-17).
+    /// Reduce Motion collapses the burst to a single static particle.
+    static func burst(at point: CGPoint, color: SKColor, tier: BlobTier) -> SKNode {
+        let root = SKNode()
+        root.position = point
+        let lifetime: CGFloat = 0.25 + 0.12 * CGFloat(tier.rawValue)
+        let count = 14 + 6 * tier.rawValue
         let e = SKEmitterNode()
-        e.position = point
         e.particleTexture = softDotTexture
-        e.numParticlesToEmit = 42
+        e.numParticlesToEmit = reduceMotion ? 1 : count
         e.particleBirthRate = 300
         e.emissionAngleRange = .pi * 2
-        e.particleSpeed = 130
-        e.particleSpeedRange = 130
-        e.particleLifetime = 0.9
+        e.particleSpeed = reduceMotion ? 0 : 130
+        e.particleSpeedRange = reduceMotion ? 0 : 130
+        e.particleLifetime = lifetime
         e.particleScale = 0.1
         e.particleScaleSpeed = -0.09
         e.particleColor = color
@@ -379,11 +1171,132 @@ enum GlassRenderer {
         e.particleAlphaSpeed = -1.0
         e.particleBlendMode = .add
         e.yAcceleration = -120
-        // Self-cleanup: all 42 particles are out well before 1.4s.
-        e.run(.sequence([
-            SKAction.wait(forDuration: 1.4),
+        root.addChild(e)
+        // Chromatic burst (A3-17): tiers 3+ spray two extra additive
+        // emitters offset ±2pt with the hue shifted ±0.06.
+        if !reduceMotion, tier.rawValue >= 3 {
+            for (offset, shift) in [(-2, 0.06), (2, -0.06)] {
+                let extra = SKEmitterNode()
+                extra.particleTexture = softDotTexture
+                extra.numParticlesToEmit = count / 2
+                extra.particleBirthRate = 300
+                extra.emissionAngleRange = .pi * 2
+                extra.particleSpeed = 100
+                extra.particleSpeedRange = 100
+                extra.particleLifetime = lifetime
+                extra.particleScale = 0.08
+                extra.particleScaleSpeed = -0.07
+                extra.particleColor = color.shiftedHue(by: CGFloat(shift))
+                extra.particleColorBlendFactor = 1.0
+                extra.particleAlpha = 0.9
+                extra.particleAlphaSpeed = -1.0
+                extra.particleBlendMode = .add
+                extra.yAcceleration = -120
+                extra.position = CGPoint(x: CGFloat(offset), y: 0)
+                root.addChild(extra)
+            }
+        }
+        if let shards = artTexture(named: "burst-shards") {
+            let sprite = SKSpriteNode(texture: shards)
+            let d = tier.radius * 2 * 1.6
+            sprite.size = CGSize(width: d, height: d)
+            sprite.zPosition = 1
+            if reduceMotion {
+                sprite.run(.sequence([
+                    .fadeOut(withDuration: 0.4),
+                    .removeFromParent(),
+                ]))
+            } else {
+                sprite.setScale(0.7)
+                sprite.run(.sequence([
+                    .group([
+                        .scale(to: 1.1, duration: 0.18),
+                        .fadeAlpha(to: 0.9, duration: 0.18),
+                    ]),
+                    .fadeOut(withDuration: 0.3),
+                    .removeFromParent(),
+                ]))
+            }
+            root.addChild(sprite)
+        }
+        // Self-cleanup: the longest-lived particle (Prism, 0.85s) is
+        // out well before lifetime + 0.3s.
+        root.run(.sequence([
+            SKAction.wait(forDuration: lifetime + 0.3),
             SKAction.removeFromParent(),
         ]))
-        return e
+        return root
+    }
+
+    /// Expanding Supernova ring (Package H, review A3-15): a circle
+    /// that scales to 3.2x over 0.45s while its line thins to 0 and it
+    /// fades out. Fired from the Supernova branch alongside the bursts.
+    static func shockwaveRing(radius: CGFloat, color: SKColor) -> SKNode {
+        let ring = SKShapeNode(circleOfRadius: radius)
+        ring.strokeColor = color
+        ring.fillColor = .clear
+        ring.lineWidth = 6
+        ring.zPosition = ZLayer.shockwaveRing
+        if reduceMotion {
+            ring.run(.sequence([.fadeOut(withDuration: 0.2), .removeFromParent()]))
+            return ring
+        }
+        ring.run(.sequence([
+            .group([
+                .scale(to: 3.2, duration: 0.45),
+                .fadeOut(withDuration: 0.45),
+                .customAction(withDuration: 0.45) { node, elapsed in
+                    (node as? SKShapeNode)?.lineWidth = max(0, 6 * (1 - elapsed / 0.45))
+                },
+            ]),
+            .removeFromParent(),
+        ]))
+        return ring
+    }
+
+    /// Cached rainbow band for the Prism sweep: a horizontal rainbow
+    /// gradient, so the swept band reads as hue-cycling light.
+    private static let rainbowBandTexture: SKTexture = {
+        let size = CGSize(width: 24, height: 64)
+        let image = UIGraphicsImageRenderer(size: size).image { ctx in
+            let c = ctx.cgContext
+            let colors = [UIColor.red, UIColor.orange, UIColor.yellow,
+                          UIColor.green, UIColor.blue, UIColor.purple].map(\.cgColor) as CFArray
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                      colors: colors,
+                                      locations: [0, 0.2, 0.4, 0.6, 0.8, 1])!
+            c.drawLinearGradient(gradient,
+                                 start: CGPoint(x: 0, y: 0),
+                                 end: CGPoint(x: size.width, y: 0),
+                                 options: [])
+        }
+        return SKTexture(image: image)
+    }()
+
+    /// Prism sweep (Package H, review A3-16): a rainbow band swept
+    /// across the jar width over ~0.5s when a Prism is created.
+    /// Additive, so it reads as light passing through the glass. The
+    /// caller positions the node at the jar's left edge (its centre
+    /// starts at jarLeft); it moves +width and fades out.
+    static func prismSweep(width: CGFloat, height: CGFloat) -> SKNode {
+        let band = SKSpriteNode(texture: rainbowBandTexture)
+        band.size = CGSize(width: 24, height: height)
+        band.blendMode = .add
+        band.zPosition = ZLayer.shockwaveRing
+        if reduceMotion {
+            band.alpha = 0.4
+            band.run(.sequence([.fadeOut(withDuration: 0.2), .removeFromParent()]))
+            return band
+        }
+        band.alpha = 0
+        band.run(.sequence([
+            .group([
+                .fadeAlpha(to: 0.85, duration: 0.12),
+                .moveBy(x: width, y: 0, duration: 0.5),
+            ]),
+            .fadeOut(withDuration: 0.15),
+            .removeFromParent(),
+        ]))
+        return band
     }
 }

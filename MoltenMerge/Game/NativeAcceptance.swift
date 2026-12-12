@@ -1,0 +1,1956 @@
+#if DEBUG
+import Foundation
+import SpriteKit
+
+/// Debug-only integration checks run inside the real iOS application.
+/// The simulator script also kills/relaunches the process and checks the saved run.
+@MainActor
+enum NativeAcceptance {
+    /// HUD status text fit on every phone width, measured with
+    /// real font metrics against the same HUDLayout budget the
+    /// view allocates (r4 D1: SE rendered "TARGET FIRS…" at the
+    /// 0.5 scale floor; no check covered it).
+    /// Package N (r5): proves the FULL multiword string wraps
+    /// into at most 2 lines at the 0.85 scale floor — greedy
+    /// word wrap at each variant's real font size/weight, FIRED
+    /// icon allowance on line 1 — not just longest-word width.
+    /// Every integer width 360...430 (iOS 17 devices start at
+    /// 360pt mini / 375pt SE). The HUD caps Dynamic Type at
+    /// .large, so these default-size metrics are what renders.
+    /// Run in the main suite AND every density/device launch, so
+    /// CI asserts it on SE and Max too. Score/BEST column fit is
+    /// the separate hudScoreColumnFits check.
+    static func hudStatusTextFitsAllWidths() -> Bool {
+        func textWidth(_ text: String, _ font: UIFont) -> CGFloat {
+            (text as NSString).size(withAttributes: [.font: font]).width
+        }
+        return (360...430).allSatisfy { width in
+            let available = HUDLayout.statusWidth(screenWidth: CGFloat(width))
+            // At the 0.85 minimumScaleFactor the nominal-size
+            // text may use available / 0.85 points before scaling.
+            let lineLimit = available / 0.85
+            return HUDLayout.statusVariants.allSatisfy { variant in
+                let font = UIFont.systemFont(ofSize: variant.fontSize,
+                                             weight: variant.weight)
+                // FIRED renders as an HStack (icon + text): it
+                // cannot wrap, only scale — prove single-line fit.
+                if variant.iconAllowance > 0 {
+                    return (variant.iconAllowance
+                        + textWidth(variant.text, font)) * 0.85 <= available
+                }
+                let space = textWidth(" ", font)
+                var lines = 1
+                var lineWidth = variant.iconAllowance
+                for word in variant.text.split(separator: " ").map(String.init) {
+                    let wordWidth = textWidth(word, font)
+                    if wordWidth > lineLimit { return false }
+                    let joined = lineWidth == variant.iconAllowance
+                        ? lineWidth + wordWidth
+                        : lineWidth + space + wordWidth
+                    if joined <= lineLimit {
+                        lineWidth = joined
+                    } else {
+                        lines += 1
+                        lineWidth = wordWidth
+                    }
+                }
+                // Two lines must also fit the 42pt row height.
+                return lines <= 2 && font.lineHeight * 2 <= 42
+            }
+        }
+    }
+
+    /// Score/BEST fit their 72pt column at their scale floors
+    /// (Package N: score title3 rounded bold at 0.5, BEST value
+    /// caption2 bold at 0.6; 7-digit values included).
+    static func hudScoreColumnFits() -> Bool {
+        func textWidth(_ text: String, _ font: UIFont) -> CGFloat {
+            (text as NSString).size(withAttributes: [.font: font]).width
+        }
+        let rounded = UIFont.systemFont(ofSize: 20, weight: .bold)
+            .fontDescriptor.withDesign(.rounded)
+        let scoreFont = rounded.map { UIFont(descriptor: $0, size: 20) }
+            ?? UIFont.systemFont(ofSize: 20, weight: .bold)
+        let bestLabelFont = UIFont.systemFont(ofSize: 11, weight: .semibold)
+        let bestValueFont = UIFont.systemFont(ofSize: 11, weight: .bold)
+        let scoreFits = ["169,750", "1,000,000", "9,999,999"].allSatisfy {
+            textWidth($0, scoreFont) * 0.5 <= HUDLayout.scoreColumnWidth
+        }
+        let bestFits = ["195,200", "9,999,999"].allSatisfy {
+            textWidth("BEST", bestLabelFont) + 4
+                + textWidth($0, bestValueFont) * 0.6
+                <= HUDLayout.scoreColumnWidth
+        }
+        return scoreFits && bestFits
+    }
+    private static var ran = false
+
+    static func run(viewModel live: GameViewModel) async {
+        guard !ran else { return }
+        ran = true
+        var checks: [String: Bool] = [:]
+        var densityGateReport: [String: Any]?
+        let relaunch = ProcessInfo.processInfo.arguments.contains("--acceptance-relaunch")
+        let liveScene = live.scene(for: CGSize(width: 393, height: 759))
+        if relaunch {
+            let saved = liveScene.snapshot(continueUsed: live.continueUsed, isNewBest: live.isNewBest)
+            checks["process_relaunch_preserves_score"] = saved.score == 2500
+            checks["process_relaunch_preserves_pile"] = saved.blobs.count == 3
+            checks["process_relaunch_preserves_continue"] = saved.continueUsed
+            checks["process_relaunch_preserves_revocation_cache"] = StoreManager.shared.beginEntitlementRefresh().revokedIDs.isSuperset(of: [101, 102])
+        } else {
+            checks.merge(MergeScene.regressionChecks()) { _, new in new }
+            checks.merge(AdsManager.regressionChecks()) { _, new in new }
+            let suite = "moltenmerge.acceptance.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let vm = GameViewModel(defaults: defaults)
+            let scene = vm.scene(for: CGSize(width: 393, height: 759))
+            scene.dropBlob(atX: 170)
+            vm.showSettings = true
+            checks["settings_pauses_scene"] = scene.isPaused
+            let count = scene.snapshot(continueUsed: false, isNewBest: false).blobs.count
+            vm.drop(at: CGPoint(x: 220, y: 200), in: scene.size)
+            checks["settings_blocks_drop"] = scene.snapshot(continueUsed: false, isNewBest: false).blobs.count == count
+            vm.setAppActive(false)
+            vm.showSettings = false
+            checks["closing_settings_in_background_stays_paused"] = scene.isPaused
+            vm.setAppActive(true)
+            checks["foreground_resumes_scene"] = !scene.isPaused
+            // The Forge sheet shares one `.sheet(item:)` modifier with
+            // Settings (GameView): the flag must pause the scene and map
+            // to exactly one active sheet, and closing it must resume.
+            // (Whether that sheet actually presents is proven by the CI
+            // forge.png screenshot, not in-process.)
+            vm.showForge = true
+            checks["forge_pauses_scene"] = scene.isPaused
+            checks["forge_sheet_is_single_active_sheet"] = vm.activeSheet == .forge
+            vm.showForge = false
+            checks["closing_forge_resumes_scene"] = !scene.isPaused
+            let resized = vm.scene(for: CGSize(width: 375, height: 667))
+            checks["resize_keeps_scene_and_pile"] = resized === scene && scene.snapshot(continueUsed: false, isNewBest: false).blobs.count == count
+            var end = scene.snapshot(continueUsed: false, isNewBest: false)
+            end.gameOver = true
+            end.score = 500
+            scene.restore(end)
+            vm.isGameOver = true
+            _ = vm.scene(for: CGSize(width: 393, height: 759))
+            checks["gameover_resize_stays_frozen"] = scene.isPaused && vm.isGameOver && vm.score == 500
+            vm.continueAfterReward()
+            let continued = scene.snapshot(continueUsed: vm.continueUsed, isNewBest: false)
+            vm.continueAfterReward()
+            checks["continue_exactly_once"] = vm.continueUsed && !vm.isGameOver && scene.snapshot(continueUsed: true, isNewBest: false).blobs.count == continued.blobs.count
+            vm.saveRun()
+            let restored = GameViewModel(defaults: defaults)
+            _ = restored.scene(for: scene.size)
+            checks["run_round_trip"] = restored.score == 500 && restored.continueUsed
+            vm.restart()
+            checks["restart_resets_run_preserves_best"] = vm.score == 0 && !vm.continueUsed && vm.best == 500
+            // MATCH 1 + 6: combo state flows scene -> view model, and named
+            // milestones unlock from score thresholds and Prism/Supernova
+            // events, persisting across view models on the same defaults.
+            // A separate suite keeps this from polluting the best-score
+            // checks above.
+            let milestoneSuite = "moltenmerge.acceptance.milestones.\(UUID().uuidString)"
+            let milestoneDefaults = UserDefaults(suiteName: milestoneSuite)!
+            defer { milestoneDefaults.removePersistentDomain(forName: milestoneSuite) }
+            let milestoneVM = GameViewModel(defaults: milestoneDefaults)
+            let milestoneScene = milestoneVM.scene(for: CGSize(width: 393, height: 759))
+            milestoneVM.mergeScene(milestoneScene, didChangeCombo: 3)
+            checks["combo_state_flows_to_view_model"] = milestoneVM.combo == 3
+            milestoneVM.mergeScene(milestoneScene, didChangeCombo: 0)
+            checks["combo_clears_to_zero"] = milestoneVM.combo == 0
+            // EXCEED 2: chain-heat state flows scene -> view model too:
+            // the HOT chip reads it, and it clears when the heat burns out.
+            milestoneVM.mergeScene(milestoneScene, didChangeChainHeat: 1.0)
+            checks["chain_heat_flows_to_view_model"] = milestoneVM.chainHot
+            milestoneVM.mergeScene(milestoneScene, didChangeChainHeat: 0.0)
+            checks["chain_heat_clears_to_cold"] = !milestoneVM.chainHot
+            milestoneVM.mergeScene(milestoneScene, didChangeScore: 12_000)
+            checks["milestone_score_threshold"] = milestoneVM.achievedMilestones.contains(.score10000)
+                && !milestoneVM.achievedMilestones.contains(.score25000)
+            checks["hud_status_text_fits_all_widths"] = hudStatusTextFitsAllWidths()
+            checks["hud_score_column_fits"] = hudScoreColumnFits()
+            // Package N team decision: top tiers 104/148, both
+            // steps area-positive (ratio > sqrt(2)).
+            checks["ladder_top_tiers_104_148_area_positive"] =
+                BlobTier.star.radius * 2 == 104
+                && BlobTier.prism.radius * 2 == 148
+                && BlobTier.star.radius / BlobTier.ruby.radius > 1.41421356
+                && BlobTier.prism.radius / BlobTier.star.radius > 1.41421356
+            checks["milestone_next_target"] = milestoneVM.nextMilestone == .firstPrism
+            milestoneVM.mergeScene(milestoneScene, didReachMilestone: .firstPrism)
+            milestoneVM.mergeScene(milestoneScene, didReachMilestone: .firstSupernova)
+            checks["milestone_events_unlock"] = milestoneVM.achievedMilestones.contains(.firstPrism)
+                && milestoneVM.achievedMilestones.contains(.firstSupernova)
+                && milestoneVM.nextMilestone == .score25000
+            let milestoneReloaded = GameViewModel(defaults: milestoneDefaults)
+            checks["milestone_persists"] = milestoneReloaded.achievedMilestones == milestoneVM.achievedMilestones
+                && milestoneReloaded.nextMilestone == .score25000
+            // MATCH 7-10: Forge Rank, Embers, quests, Codex. Fresh suites
+            // keep this from polluting the best-score checks above.
+            checks["forge_rank_thresholds"] = ForgeRank.rank(forLifetimeXP: 0) == 1
+                && ForgeRank.rank(forLifetimeXP: 99) == 1
+                && ForgeRank.rank(forLifetimeXP: 100) == 2
+                && ForgeRank.rank(forLifetimeXP: 299) == 2
+                && ForgeRank.rank(forLifetimeXP: 300) == 3
+            let rankProgress = ForgeRank.progress(forLifetimeXP: 150)
+            checks["forge_rank_progress"] = rankProgress.rank == 2 && rankProgress.intoRank == 50 && rankProgress.needed == 200
+            checks["forge_rank_titles"] = ForgeRank.title(for: 1) == "Copper" && ForgeRank.title(for: 7) == "Prism"
+            let emberJar = ForgeUnlock.all.first { $0.id == "jar-ember" }
+            checks["forge_unlock_gating"] = emberJar?.requiredRank == 2
+                && emberJar?.isUnlocked(atRank: 1) == false
+                && emberJar?.isUnlocked(atRank: 2) == true
+                && ForgeUnlock.all.map(\.requiredRank).max() == 7
+            // Run-score Embers: a 2,500-point run pays 25 Embers + 25 XP
+            // on top of the 10-Ember Spark discovery from first launch.
+            let scoreSuite = "moltenmerge.acceptance.retention.score.\(UUID().uuidString)"
+            let scoreDefaults = UserDefaults(suiteName: scoreSuite)!
+            defer { scoreDefaults.removePersistentDomain(forName: scoreSuite) }
+            let scoreVM = GameViewModel(defaults: scoreDefaults)
+            let scoreScene = scoreVM.scene(for: CGSize(width: 393, height: 759))
+            checks["embers_start_with_spark_discovery"] = scoreVM.embers == CodexEntry.spark.discoveryEmbers
+                && scoreVM.discoveredCodex.contains(CodexEntry.spark.rawValue)
+            scoreVM.mergeScene(scoreScene, didChangeScore: 2500)
+            scoreVM.mergeSceneDidEnd(scoreScene)
+            checks["embers_run_score_payout"] = scoreVM.embers == CodexEntry.spark.discoveryEmbers + 25
+                && scoreVM.forgeXP == CodexEntry.spark.discoveryEmbers + 25
+                && scoreVM.isGameOver
+            checks["embers_persist_across_view_models"] = GameViewModel(defaults: scoreDefaults).embers == scoreVM.embers
+                && GameViewModel(defaults: scoreDefaults).forgeXP == scoreVM.forgeXP
+            // Merges pay Forge Rank XP, discover Codex entries, and drive
+            // quests; settling pays the quest and rolls a replacement.
+            let questSuite = "moltenmerge.acceptance.retention.quests.\(UUID().uuidString)"
+            let questDefaults = UserDefaults(suiteName: questSuite)!
+            defer { questDefaults.removePersistentDomain(forName: questSuite) }
+            let questVM = GameViewModel(defaults: questDefaults)
+            let questScene = questVM.scene(for: CGSize(width: 393, height: 759))
+            checks["quests_start_with_spec_examples"] = questVM.activeQuests.map(\.definitionID) == QuestDefinition.initialIDs
+            for _ in 0..<10 {
+                questVM.mergeScene(questScene, didMerge: .tier(.ember))
+            }
+            // Discovery also pays XP (not just Embers): the first Ember
+            // merge pays +20 XP on top of the +100 merge XP.
+            checks["forge_xp_from_merges"] = questVM.forgeXP == CodexEntry.spark.discoveryEmbers + 10 * Retention.xpForMerge(creating: .ember) + CodexEntry.droplet.discoveryEmbers
+            checks["codex_discovers_merged_tier"] = questVM.discoveredCodex.contains(CodexEntry.droplet.rawValue)
+                && !questVM.discoveredCodex.contains(CodexEntry.prism.rawValue)
+            checks["codex_silhouette_state"] = CodexEntry.allCases.filter { !questVM.discoveredCodex.contains($0.rawValue) }.count == 5
+            questVM.mergeScene(questScene, didMerge: .supernova)
+            // Supernova discovery pays +100, AND the Supernova earns a Bomb
+            // (Package C), which unlocks Toolbelt +25 and Prism Breaker +50.
+            // EXCEED 1 adds the first Supernova of the day +25.
+            // Embers 10 + 20 + 100 + 25 + 50 + 25 = 230.
+            checks["codex_supernova_discovery_pays"] = questVM.discoveredCodex.contains(CodexEntry.supernova.rawValue)
+                && questVM.embers == 230
+            questVM.mergeSceneDidEnd(questScene)
+            checks["quest_completes_pays_and_refreshes"] = questVM.lastRunCompletedQuests.map(\.id).contains("merge-5-flames")
+                && questVM.activeQuests.count == 3
+                && !questVM.activeQuests.map(\.definitionID).contains("merge-5-flames")
+                && Set(questVM.activeQuests.map(\.definitionID)).count == 3
+            // Pre-settle, re-derived from the implementation (Package C
+            // changed this: the Supernova earns a Bomb, unlocking Toolbelt
+            // +25 and Prism Breaker +50 on top of the Package B numbers;
+            // EXCEED 1 adds the first Supernova of the day +25).
+            // Embers 10 + 20 + 100 + 25 + 50 + 25 = 230; Forge XP 10 + 100 merge
+            // XP + 20 Ember discovery + 50 Supernova + 100 Supernova
+            // discovery + 25 Toolbelt + 50 Prism Breaker + 25 first-of-day
+            // = 380. Settle adds +5 Embers (score 0 floor) and +25/+25 for
+            // Merge 5 Flames: Embers 230 + 5 + 25 = 260, Forge XP 380 + 25
+            // = 405.
+            checks["quest_payout_adds_embers_and_xp"] = questVM.embers == 260 && questVM.forgeXP == 405
+            // 405 XP reaches rank 3 (300 XP), not rank 2.
+            checks["forge_rank_up_recorded"] = questVM.rankUpThisRun?.from == 1 && questVM.rankUpThisRun?.to == 3
+            let embersBeforeMilestone = questVM.embers
+            questVM.markMilestone(.firstPrism)
+            questVM.markMilestone(.firstPrism)
+            checks["milestone_pays_embers_once"] = questVM.embers == embersBeforeMilestone + ScoreMilestone.firstPrism.emberReward
+                && questVM.achievedMilestones.contains(.firstPrism)
+            // Settling the same game over twice (Continue path, no new
+            // score or merges) pays nothing new.
+            questVM.mergeSceneDidEnd(questScene)
+            checks["second_settlement_pays_nothing_new"] = questVM.embers == embersBeforeMilestone + ScoreMilestone.firstPrism.emberReward
+            let questReloaded = GameViewModel(defaults: questDefaults)
+            checks["retention_state_persists"] = questReloaded.activeQuests.map(\.definitionID) == questVM.activeQuests.map(\.definitionID)
+                && questReloaded.embers == questVM.embers
+                && questReloaded.discoveredCodex == questVM.discoveredCodex
+            // Fixed Spark quests are Ember-creation quests now (a Spark
+            // pair fuses INTO an Ember, so the detail text stays
+            // accurate), and a lifetime replacement is never an
+            // already-reached target. Fresh suite keeps the numbers
+            // independent of the quest block above.
+            let dropletSuite = "moltenmerge.acceptance.retention.embers.\(UUID().uuidString)"
+            let dropletDefaults = UserDefaults(suiteName: dropletSuite)!
+            defer { dropletDefaults.removePersistentDomain(forName: dropletSuite) }
+            let dropVM = GameViewModel(defaults: dropletDefaults)
+            let dropScene = dropVM.scene(for: CGSize(width: 393, height: 759))
+            // Fresh VM: 10 Embers + 10 XP from the Spark discovery on arrival.
+            dropVM.activeQuests = [
+                QuestInstance(definitionID: "create-10-droplets-in-run"),
+                QuestInstance(definitionID: "merge-5-flames"),
+                QuestInstance(definitionID: "score-1000-in-run"),
+            ]
+            for _ in 0..<10 {
+                dropVM.mergeScene(dropScene, didMerge: .tier(.ember))
+            }
+            // 10 Ember merges: +100 XP (10 x 5 x (1 + 1)), +20 Embers /
+            // +20 XP for the first Ember Codex discovery. Forge XP
+            // 10 + 100 + 20 = 130, Embers 10 + 20 = 30. Run merges 10,
+            // Embers created this run 10.
+            checks["droplet_quest_progress_counts_created_tier"] = dropVM.progress(for: QuestDefinition.byID("create-10-droplets-in-run")!) == 10
+                && dropVM.forgeXP == 130 && dropVM.embers == 30
+            dropVM.mergeSceneDidEnd(dropScene)
+            // Settle, score 0: +5 Embers (run-score floor), +0 XP. Both
+            // the Ember quest and Merge 5 Flames complete: +25/+25 each.
+            // Embers 30 + 5 + 50 = 85, Forge XP 130 + 50 = 180.
+            checks["droplet_quest_completes_pays_and_refreshes"] = dropVM.lastRunCompletedQuests.map(\.id).contains("create-10-droplets-in-run")
+                && dropVM.lastRunCompletedQuests.map(\.id).contains("merge-5-flames")
+                && dropVM.activeQuests.count == 3
+                && !dropVM.activeQuests.map(\.definitionID).contains("create-10-droplets-in-run")
+                && !dropVM.activeQuests.map(\.definitionID).contains("merge-5-flames")
+                && Set(dropVM.activeQuests.map(\.definitionID)).count == 3
+            checks["droplet_quest_payout_adds_embers_and_xp"] = dropVM.embers == 85 && dropVM.forgeXP == 180
+            // Lifetime Ember quest: 10 Embers banked in run 1, 5 more in run 2.
+            dropVM.restart()
+            dropVM.activeQuests = [
+                QuestInstance(definitionID: "create-100-droplets-total"),
+                QuestInstance(definitionID: "merge-5-flames"),
+                QuestInstance(definitionID: "score-1000-in-run"),
+            ]
+            for _ in 0..<5 {
+                dropVM.mergeScene(dropScene, didMerge: .tier(.ember))
+            }
+            // Lifetime Embers 10 + 5 = 15. Forge XP 180 + 5 x 10 = 230
+            // (Ember already discovered, so no discovery payout twice).
+            checks["droplet_lifetime_quest_accumulates"] = dropVM.progress(for: QuestDefinition.byID("create-100-droplets-total")!) == 15
+                && dropVM.forgeXP == 230
+            dropVM.mergeSceneDidEnd(dropScene)
+            // Second settle, score 0 again: +5 Embers, +25/+25 for Merge 5
+            // Flames (5 merges this run). Embers 85 + 5 + 25 = 115,
+            // Forge XP 230 + 25 = 255. The lifetime Ember quest
+            // (15 / 100) stays active, uncompleted.
+            checks["droplet_lifetime_quest_not_complete_early"] = !dropVM.lastRunCompletedQuests.map(\.id).contains("create-100-droplets-total")
+                && dropVM.activeQuests.map(\.definitionID).contains("create-100-droplets-total")
+                && dropVM.activeQuests.first { $0.definitionID == "create-100-droplets-total" }?.progress == 15
+                && dropVM.activeQuests.count == 3
+                && dropVM.embers == 115 && dropVM.forgeXP == 255
+            // randomReplacement never rolls in a lifetime quest already at
+            // target, and falls back to single-run definitions when every
+            // lifetime definition is already complete.
+            let allSingleRunIDs = QuestDefinition.all.filter { !$0.kind.isLifetime }.map(\.id)
+            let skippedLifetime = QuestDefinition.randomReplacement(
+                excluding: ["merge-5-flames"], activeIDs: ["merge-5-flames"],
+                lifetimeProgress: { $0.kind.isLifetime ? $0.target : 0 })
+            checks["replacement_skips_completed_lifetime"] = skippedLifetime != nil && !skippedLifetime!.kind.isLifetime
+            let fallbackPick = QuestDefinition.randomReplacement(
+                excluding: allSingleRunIDs, activeIDs: [],
+                lifetimeProgress: { $0.kind.isLifetime ? $0.target : 0 })
+            checks["replacement_falls_back_to_single_run"] = fallbackPick != nil && !fallbackPick!.kind.isLifetime
+            let onlyLifetimeLeft = QuestDefinition.randomReplacement(
+                excluding: QuestDefinition.all.filter { $0.id != "create-100-droplets-total" }.map(\.id),
+                activeIDs: [], lifetimeProgress: { _ in 0 })
+            checks["replacement_can_pick_incomplete_lifetime"] = onlyLifetimeLeft?.id == "create-100-droplets-total"
+            // Package C (MATCH 11-17 + earned jar tools). Fresh suites keep
+            // every number independent of the blocks above.
+            let dec8 = DailyChallenge.utcCalendar.date(from: DateComponents(year: 2026, month: 12, day: 8))!
+            let dec7 = DailyChallenge.utcCalendar.date(from: DateComponents(year: 2026, month: 12, day: 7))!
+            let dec14 = DailyChallenge.utcCalendar.date(from: DateComponents(year: 2026, month: 12, day: 14))!
+            // Daily seed: same date -> same seed, different date -> different
+            // seed; two RNGs with the same seed deal identical tiers, all
+            // inside the droppable set (Spark...Ruby, never Violet/Prism).
+            checks["daily_seed_deterministic"] = DailyChallenge.seed(forDateKey: "2026-12-08")
+                == DailyChallenge.seed(forDateKey: "2026-12-08")
+                && DailyChallenge.seed(forDateKey: "2026-12-08") != DailyChallenge.seed(forDateKey: "2026-12-09")
+            var rngA = SeededRNG(seed: DailyChallenge.seed(forDateKey: "2026-12-08"))
+            var rngB = SeededRNG(seed: DailyChallenge.seed(forDateKey: "2026-12-08"))
+            let tiersA = (0..<8).map { _ in rngA.nextTier() }
+            let tiersB = (0..<8).map { _ in rngB.nextTier() }
+            checks["daily_seed_deals_same_drops"] = tiersA == tiersB
+                && tiersA.allSatisfy { $0.rawValue <= BlobTier.ruby.rawValue }
+            // Streak math: first day 1, consecutive day climbs, a missed day
+            // restarts at 1, a same-day replay keeps the streak.
+            checks["daily_streak_math"] = DailyChallenge.streakAfter(lastPlayedKey: nil, currentStreak: 0, todayKey: "2026-12-08") == 1
+                && DailyChallenge.streakAfter(lastPlayedKey: "2026-12-07", currentStreak: 3, todayKey: "2026-12-08") == 4
+                && DailyChallenge.streakAfter(lastPlayedKey: "2026-12-06", currentStreak: 3, todayKey: "2026-12-08") == 1
+                && DailyChallenge.streakAfter(lastPlayedKey: "2026-12-08", currentStreak: 3, todayKey: "2026-12-08") == 3
+            // Daily results: the day's best score wins; the streak counts
+            // days, not runs; nothing pays below a 7-day streak.
+            let dailySuite = "moltenmerge.acceptance.retention.daily.\(UUID().uuidString)"
+            let dailyDefaults = UserDefaults(suiteName: dailySuite)!
+            defer { dailyDefaults.removePersistentDomain(forName: dailySuite) }
+            let dailyVM = GameViewModel(defaults: dailyDefaults)
+            _ = dailyVM.scene(for: CGSize(width: 393, height: 759))
+            dailyVM.recordDailyResult(score: 8400, on: dec8)
+            checks["daily_first_play_starts_streak"] = dailyVM.dailyResults["2026-12-08"] == 8400 && dailyVM.dailyStreak == 1
+            dailyVM.recordDailyResult(score: 9200, on: dec8)
+            checks["daily_best_wins_replay_keeps_streak"] = dailyVM.dailyResults["2026-12-08"] == 9200 && dailyVM.dailyStreak == 1
+            dailyVM.recordDailyResult(score: 5000, on: dec8)
+            checks["daily_lower_replay_does_not_lower_best"] = dailyVM.dailyResults["2026-12-08"] == 9200 && dailyVM.dailyStreak == 1
+            checks["daily_recording_pays_no_embers_below_streak_7"] = dailyVM.embers == CodexEntry.spark.discoveryEmbers
+            // Streak bonus: six straight days (Dec 2-7), then the seventh
+            // (Dec 8) pays +100 Embers. Achievements only unlock when
+            // checked, so Daily Regular +50 and Week of Fire +150 land on
+            // the explicit checkAchievements() call, not on the record.
+            // Embers 10 + 100 = 110, then 110 + 50 + 150 = 310; same for XP.
+            let streakSuite = "moltenmerge.acceptance.retention.streak.\(UUID().uuidString)"
+            let streakDefaults = UserDefaults(suiteName: streakSuite)!
+            defer { streakDefaults.removePersistentDomain(forName: streakSuite) }
+            let streakVM = GameViewModel(defaults: streakDefaults)
+            _ = streakVM.scene(for: CGSize(width: 393, height: 759))
+            for day in 2...8 {
+                let date = DailyChallenge.utcCalendar.date(from: DateComponents(year: 2026, month: 12, day: day))!
+                streakVM.recordDailyResult(score: 100, on: date)
+            }
+            checks["daily_streak_week_bonus"] = streakVM.embers == 110 && streakVM.forgeXP == 110 && streakVM.dailyStreak == 7
+            streakVM.checkAchievements()
+            checks["daily_achievements_unlock_from_streak"] = streakVM.embers == 310 && streakVM.forgeXP == 310
+                && streakVM.unlockedAchievements.contains("daily-3-days")
+                && streakVM.unlockedAchievements.contains("streak-7")
+            // Weekly rotation: Dec 7 2026 is ISO week 50 (even -> Ember),
+            // Dec 14 is week 51 (odd -> Frost).
+            checks["weekly_theme_rotation"] = WeeklyEvent.weekKey(for: dec7) == "2026-W50"
+                && WeeklyEvent.theme(forWeekNumber: 50) == .ember
+                && WeeklyEvent.theme(forWeekNumber: 51) == .frost
+                && WeeklyEvent.theme(for: dec14) == .frost
+            // Ember Week (week 50): 15,000 in one run + 2 Supernovas + 150
+            // merges. Quest payouts 100 + 50 + 50 = 200; completing the set
+            // unlocks the Emberflare skin and counts one event set.
+            // Embers 10 + 200 = 210, Forge XP 10 + 200 = 210. A second
+            // evaluation pays nothing twice.
+            let eventSuite = "moltenmerge.acceptance.retention.event.\(UUID().uuidString)"
+            let eventDefaults = UserDefaults(suiteName: eventSuite)!
+            defer { eventDefaults.removePersistentDomain(forName: eventSuite) }
+            let eventVM = GameViewModel(defaults: eventDefaults)
+            _ = eventVM.scene(for: CGSize(width: 393, height: 759))
+            eventVM.weeklyTotals = WeeklyTotals(weekKey: "2026-W50", merges: 150, supernovas: 2)
+            eventVM.score = 15_000
+            eventVM.evaluateWeeklyEvents(theme: .ember, weekKey: "2026-W50")
+            checks["event_quests_pay_and_unlock_skin"] = eventVM.embers == 210 && eventVM.forgeXP == 210
+                && eventVM.eventCompletedIDs.count == 3
+                && eventVM.ownedCosmetics.contains("skin-emberflare")
+                && eventVM.eventSetsCompleted == 1
+            eventVM.evaluateWeeklyEvents(theme: .ember, weekKey: "2026-W50")
+            checks["event_settles_pay_nothing_twice"] = eventVM.embers == 210 && eventVM.forgeXP == 210
+                && eventVM.eventSetsCompleted == 1
+            eventVM.checkAchievements()
+            checks["event_complete_achievement_unlocks"] = eventVM.embers == 310 && eventVM.forgeXP == 310
+                && eventVM.unlockedAchievements.contains("event-complete")
+            // The earned skin equips as an orb theme through StoreManager,
+            // then revokes cleanly back to Classic.
+            let emberflare = CosmeticShopItem.byID("skin-emberflare")!
+            checks["event_skin_equips_as_theme"] = eventVM.equipCosmetic(emberflare)
+                && StoreManager.shared.isThemeOwned(.emberflare)
+                && StoreManager.shared.selectedTheme == .emberflare
+            StoreManager.shared.selectTheme(.classic)
+            StoreManager.shared.revokeEmberTheme(.emberflare)
+            checks["event_skin_revoke_restores_classic"] = !StoreManager.shared.isThemeOwned(.emberflare)
+                && StoreManager.shared.selectedTheme == .classic
+            // Shop rank gates mirror ForgeUnlock for the five shared ids.
+            checks["cosmetic_rank_gates_match_forge_unlocks"] = CosmeticShopItem.all
+                .compactMap { item in ForgeUnlock.all.first { $0.id == item.id }.map { ($0, item) } }
+                .allSatisfy { $0.0.requiredRank == $0.1.requiredRank }
+            // Package K P0: drop mix single source. Seeded and
+            // production paths share BlobTier.dropWeights; boundary
+            // rolls map to the production bands 22/28/26/24.
+            checks["drop_mix_single_source"] =
+                abs(BlobTier.dropWeights.reduce(0) { $0 + $1.weight } - 1) < 0.0001
+                && BlobTier.dropTier(forRoll: 0.0) == .spark
+                && BlobTier.dropTier(forRoll: 0.219) == .spark
+                && BlobTier.dropTier(forRoll: 0.22) == .ember
+                && BlobTier.dropTier(forRoll: 0.499) == .ember
+                && BlobTier.dropTier(forRoll: 0.50) == .flame
+                && BlobTier.dropTier(forRoll: 0.759) == .flame
+                && BlobTier.dropTier(forRoll: 0.76) == .ruby
+                && BlobTier.dropTier(forRoll: 0.999) == .ruby
+            // Seeded distribution sanity: 10k draws land near the
+            // production weights (the old private 36% Spark band
+            // would fail the Spark bound by a wide margin).
+            var mixRNG = SeededRNG(seed: 20261210)
+            var mixCounts: [BlobTier: Int] = [:]
+            for _ in 0..<10_000 { mixCounts[mixRNG.nextTier(), default: 0] += 1 }
+            checks["seeded_mix_matches_production"] =
+                abs(Double(mixCounts[.spark] ?? 0) / 10_000 - 0.22) < 0.02
+                && abs(Double(mixCounts[.ruby] ?? 0) / 10_000 - 0.24) < 0.02
+            // Package K P0: purchases stay globally disabled while
+            // ember-earned themes equip outside the purchase guard.
+            checks["purchases_globally_disabled"] = !StoreManager.purchasesEnabled
+            checks["cosmetics_are_embers_only"] = CosmeticShopItem.all.filter(\.isBuyable).allSatisfy { $0.emberCost > 0 }
+                && ForgePiece.all.allSatisfy { $0.emberCost > 0 }
+                && ForgePiece.all.count == 6
+            // Forge piece + shop flow. Fresh VM, 500 Embers: Furnace Mouth
+            // (150, Rank 1) buys, a second buy fails, Bellows needs Rank 3.
+            let shopSuite = "moltenmerge.acceptance.retention.shop.\(UUID().uuidString)"
+            let shopDefaults = UserDefaults(suiteName: shopSuite)!
+            defer { shopDefaults.removePersistentDomain(forName: shopSuite) }
+            let shopVM = GameViewModel(defaults: shopDefaults)
+            _ = shopVM.scene(for: CGSize(width: 393, height: 759))
+            shopVM.embers = 500
+            checks["forge_piece_purchase_spends_embers"] = shopVM.buyForgePiece(ForgePiece.byID("piece-furnace-mouth")!) == true
+                && shopVM.embers == 350 && shopVM.forgePiecesOwned.contains("piece-furnace-mouth")
+                && shopVM.buyForgePiece(ForgePiece.byID("piece-furnace-mouth")!) == false
+                && shopVM.embers == 350
+                && shopVM.buyForgePiece(ForgePiece.byID("piece-bellows")!) == false
+                && shopVM.embers == 350
+            // Ember Jar (150, Rank 2) is rank-gated at Rank 1. At Rank 2
+            // (100 XP) it buys — and the first buy unlocks First Fitting
+            // +50, so Embers land at 350 - 150 + 50 = 250, Forge XP at
+            // 100 + 50 = 150.
+            checks["cosmetic_rank_gate_blocks_then_allows"] = shopVM.buyCosmetic(CosmeticShopItem.byID("jar-ember")!) == false
+                && shopVM.embers == 350
+            shopVM.forgeXP = 100
+            checks["cosmetic_unlock_spends_and_equips"] = shopVM.buyCosmetic(CosmeticShopItem.byID("jar-ember")!) == true
+                && shopVM.embers == 250 && shopVM.forgeXP == 150
+                && shopVM.ownedCosmetics.contains("jar-ember")
+                && shopVM.unlockedAchievements.contains("shop-first-buy")
+                && shopVM.equipCosmetic(CosmeticShopItem.byID("jar-ember")!) == true
+                && shopVM.equippedJarID == "jar-ember"
+            // Frost Jar (300, Rank 4): short balance at 250 Embers, then
+            // buys at 500. Ember Glow background (200, Rank 3) buys at the
+            // exact balance. Event skins are never buyable; Molten Gold
+            // needs Rank 5.
+            shopVM.forgeXP = 600
+            checks["cosmetic_rejects_short_balance"] = shopVM.buyCosmetic(CosmeticShopItem.byID("jar-frost")!) == false
+                && shopVM.embers == 250
+            shopVM.embers = 500
+            checks["cosmetic_second_jar_unlocks_and_equips"] = shopVM.buyCosmetic(CosmeticShopItem.byID("jar-frost")!) == true
+                && shopVM.embers == 200
+                && shopVM.equipCosmetic(CosmeticShopItem.byID("jar-frost")!) == true
+                && shopVM.equippedJarID == "jar-frost"
+            checks["cosmetic_background_unlocks_at_exact_balance"] = shopVM.buyCosmetic(CosmeticShopItem.byID("background-ember-glow")!) == true
+                && shopVM.embers == 0
+                && shopVM.equipCosmetic(CosmeticShopItem.byID("background-ember-glow")!) == true
+                && shopVM.equippedBackgroundID == "background-ember-glow"
+            checks["cosmetic_rejects_event_skin_and_rank_gate"] = shopVM.buyCosmetic(CosmeticShopItem.byID("skin-emberflare")!) == false
+                && shopVM.buyCosmetic(CosmeticShopItem.byID("skin-molten-gold")!) == false
+                && shopVM.embers == 0
+            let shopReloaded = GameViewModel(defaults: shopDefaults)
+            checks["cosmetic_state_persists"] = shopReloaded.ownedCosmetics == shopVM.ownedCosmetics
+                && shopReloaded.equippedJarID == "jar-frost"
+                && shopReloaded.equippedBackgroundID == "background-ember-glow"
+                && shopReloaded.embers == 0
+            // Restoring all six pieces (150+200+250+300+400+500 = 1800)
+            // from 5000 Embers at Rank 7 (2100 XP) pays Forge Restored +250
+            // and Steel Rank +100 (rank 7 was already reached, so the
+            // achievement lands on the first buy). Embers
+            // 5000 - 1800 + 100 + 250 = 3550, Forge XP 2100 + 100 + 250 = 2450.
+            let forgeSuite = "moltenmerge.acceptance.retention.forge.\(UUID().uuidString)"
+            let forgeDefaults = UserDefaults(suiteName: forgeSuite)!
+            defer { forgeDefaults.removePersistentDomain(forName: forgeSuite) }
+            let forgeVM = GameViewModel(defaults: forgeDefaults)
+            _ = forgeVM.scene(for: CGSize(width: 393, height: 759))
+            forgeVM.embers = 5000
+            forgeVM.forgeXP = 2100
+            for piece in ForgePiece.all { _ = forgeVM.buyForgePiece(piece) }
+            checks["forge_restoration_completes"] = forgeVM.forgePiecesOwned.count == 6
+                && forgeVM.embers == 3550 && forgeVM.forgeXP == 2450
+                && forgeVM.unlockedAchievements.contains("forge-restored")
+                && forgeVM.unlockedAchievements.contains("forge-rank-5")
+            // Jar tools: Ruby earns Swap, Violet earns Shuffle, Supernova
+            // earns Bomb — once each per run. Using Swap marks it used and
+            // a second use fails; tools never touch the score. Restart
+            // clears earned and used tools.
+            let toolSuite = "moltenmerge.acceptance.retention.tools.\(UUID().uuidString)"
+            let toolDefaults = UserDefaults(suiteName: toolSuite)!
+            defer { toolDefaults.removePersistentDomain(forName: toolSuite) }
+            let toolVM = GameViewModel(defaults: toolDefaults)
+            let toolScene = toolVM.scene(for: CGSize(width: 393, height: 759))
+            toolVM.mergeScene(toolScene, didMerge: .tier(.ruby))
+            toolVM.mergeScene(toolScene, didMerge: .tier(.star))
+            toolVM.mergeScene(toolScene, didMerge: .supernova)
+            checks["jar_tools_earned_by_play"] = toolVM.earnedTools == Set([JarTool.swap, .shuffle, .bomb])
+                && toolVM.usedTools.isEmpty
+            toolVM.mergeScene(toolScene, didMerge: .tier(.ruby))
+            checks["jar_tool_earned_once_per_run"] = toolVM.earnedTools == Set([JarTool.swap, .shuffle, .bomb])
+            checks["jar_tool_use_marks_used"] = toolVM.useTool(.swap) == true
+                && toolVM.usedTools == Set([JarTool.swap])
+                && toolVM.useTool(.swap) == false
+                && toolVM.score == 0
+            toolVM.restart()
+            checks["jar_tools_reset_on_restart"] = toolVM.earnedTools.isEmpty && toolVM.usedTools.isEmpty
+            // Scene tools, via snapshots: Swap changes the next tier;
+            // Bomb removes exactly the orb the player picks (never the
+            // Prism — the new Bomb excludes Prisms, review §4D); Shuffle
+            // applies impulses only, so the pile stays exactly where it
+            // was (the old Shuffle teleported the pile above the mouth —
+            // deleted, not kept).
+            let toolSceneSuite = "moltenmerge.acceptance.retention.tools.scene.\(UUID().uuidString)"
+            let toolSceneDefaults = UserDefaults(suiteName: toolSceneSuite)!
+            defer { toolSceneDefaults.removePersistentDomain(forName: toolSceneSuite) }
+            let sceneVM = GameViewModel(defaults: toolSceneDefaults)
+            let snapshotScene = sceneVM.scene(for: CGSize(width: 393, height: 759))
+            snapshotScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .prism, x: 0.23, y: 0.12, vx: 0, vy: 0),
+                        .init(tier: .star, x: 0.72, y: 0.11, vx: 0, vy: 0),
+                        .init(tier: .ruby, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
+            snapshotScene.swapNextTier()
+            checks["scene_swap_changes_next_tier"] = snapshotScene.snapshot(continueUsed: false, isNewBest: false).next != .ember
+            // Pick the Violet (the Prism is excluded from Bomb targeting):
+            // its scene point comes from the live playLayout, never a
+            // hardcoded constant.
+            let bombLayout = snapshotScene.playLayout
+            let starPoint = CGPoint(
+                x: bombLayout.left + 0.72 * (bombLayout.right - bombLayout.left),
+                y: bombLayout.floor + 0.11 * (bombLayout.mouth - bombLayout.floor))
+            let pickedStar = snapshotScene.bombTarget(at: starPoint)
+            if let pickedStar {
+                snapshotScene.applyBomb(to: pickedStar)
+            }
+            let bombed = snapshotScene.snapshot(continueUsed: false, isNewBest: false)
+            checks["scene_bomb_removes_picked_orb"] = pickedStar?.tier == .star
+                && bombed.blobs.count == 2
+                && !bombed.blobs.contains { $0.tier == .star }
+                && bombed.blobs.contains { $0.tier == .prism }
+            let beforeShuffle = snapshotScene.snapshot(continueUsed: false, isNewBest: false)
+            snapshotScene.shuffleJar()
+            let shuffled = snapshotScene.snapshot(continueUsed: false, isNewBest: false)
+            checks["scene_shuffle_preserves_pile"] = shuffled.blobs.count == beforeShuffle.blobs.count
+                && zip(shuffled.blobs, beforeShuffle.blobs).allSatisfy {
+                    $0.tier == $1.tier && abs($0.x - $1.x) < 0.001 && abs($0.y - $1.y) < 0.001
+                }
+            // Achievements: 100 Ember merges. Merge XP 10 each (+1000),
+            // first Ember discovery +20/+20, Century of Merges +25/+25 at
+            // merge 100, Steel Rank +100/+100 when XP crossed 1000 at merge
+            // 97 (30 + 10 x 97 = 1000). Embers 10 + 20 + 25 + 100 = 155,
+            // Forge XP 10 + 1000 + 20 + 25 + 100 = 1155. One more merge
+            // pays only its +10 XP — nothing unlocks twice.
+            let achieveSuite = "moltenmerge.acceptance.retention.achievements.\(UUID().uuidString)"
+            let achieveDefaults = UserDefaults(suiteName: achieveSuite)!
+            defer { achieveDefaults.removePersistentDomain(forName: achieveSuite) }
+            let achieveVM = GameViewModel(defaults: achieveDefaults)
+            let achieveScene = achieveVM.scene(for: CGSize(width: 393, height: 759))
+            for _ in 0..<100 {
+                achieveVM.mergeScene(achieveScene, didMerge: .tier(.ember))
+            }
+            checks["achievements_unlock_pay_once"] = achieveVM.embers == 155 && achieveVM.forgeXP == 1155
+                && achieveVM.unlockedAchievements.contains("merges-100-total")
+                && achieveVM.unlockedAchievements.contains("forge-rank-5")
+            achieveVM.mergeScene(achieveScene, didMerge: .tier(.ember))
+            checks["achievements_pay_nothing_twice"] = achieveVM.embers == 155 && achieveVM.forgeXP == 1165
+            let achieveReloaded = GameViewModel(defaults: achieveDefaults)
+            checks["achievements_persist"] = achieveReloaded.unlockedAchievements == achieveVM.unlockedAchievements
+            // One Supernova: +50 XP, +100/+100 Codex discovery, +25/+25
+            // Toolbelt, +50/+50 Prism Breaker, +25/+25 first Supernova of
+            // the day (EXCEED 1). Embers 10 + 100 + 25 + 50 + 25 = 210,
+            // Forge XP 10 + 50 + 100 + 25 + 50 + 25 = 260.
+            let novaSuite = "moltenmerge.acceptance.retention.supernova.\(UUID().uuidString)"
+            let novaDefaults = UserDefaults(suiteName: novaSuite)!
+            defer { novaDefaults.removePersistentDomain(forName: novaSuite) }
+            let novaVM = GameViewModel(defaults: novaDefaults)
+            let novaScene = novaVM.scene(for: CGSize(width: 393, height: 759))
+            novaVM.mergeScene(novaScene, didMerge: .supernova)
+            checks["supernova_achievements_pay_once"] = novaVM.embers == 210 && novaVM.forgeXP == 260
+                && novaVM.unlockedAchievements.contains("first-tool")
+                && novaVM.unlockedAchievements.contains("bomb-earned")
+                && novaVM.earnedTools == Set([JarTool.bomb])
+            // EXCEED 1: Supernova Forge Event + Reforge the Prism. Fresh
+            // suite keeps every number independent of the blocks above.
+            // Cost ladder is pure: 1000, 2000, 4000, 8000, ...
+            checks["exceed1_reforge_cost_escalates"] = Reforge.cost(forReforgeCount: 0) == 1000
+                && Reforge.cost(forReforgeCount: 1) == 2000
+                && Reforge.cost(forReforgeCount: 2) == 4000
+                && Reforge.cost(forReforgeCount: 3) == 8000
+                && Reforge.formattedEmbers(1000) == "1,000"
+            let exceedSuite = "moltenmerge.acceptance.retention.exceed1.\(UUID().uuidString)"
+            let exceedDefaults = UserDefaults(suiteName: exceedSuite)!
+            defer { exceedDefaults.removePersistentDomain(forName: exceedSuite) }
+            let exceedVM = GameViewModel(defaults: exceedDefaults)
+            let exceedScene = exceedVM.scene(for: CGSize(width: 393, height: 759))
+            // Reforge is gated on a fully restored Forge: with 0 pieces
+            // it fails and spends nothing.
+            checks["exceed1_reforge_requires_restored_forge"] = exceedVM.reforgeMasterwork() == false
+                && exceedVM.masterworkShards.isEmpty
+                && exceedVM.masterworkPendingCount == 0
+                && exceedVM.embers == CodexEntry.spark.discoveryEmbers
+            // Restore all six pieces from 5000 Embers at Rank 7 (2100 XP):
+            // same totals as forge_restoration_completes (5000 - 1800 +
+            // 100 Steel Rank + 250 Forge Restored = 3550 Embers,
+            // 2100 + 100 + 250 = 2450 XP).
+            exceedVM.embers = 5000
+            exceedVM.forgeXP = 2100
+            for piece in ForgePiece.all { _ = exceedVM.buyForgePiece(piece) }
+            checks["exceed1_forge_restoration_for_reforge_setup"] = exceedVM.forgePiecesOwned.count == 6
+                && exceedVM.embers == 3550 && exceedVM.forgeXP == 2450
+            // First Reforge: 1000 Embers, Masterwork I, one Masterwork
+            // Supernova pending, next cost 2000.
+            checks["exceed1_reforge_first_costs_1000"] = exceedVM.reforgeMasterwork() == true
+                && exceedVM.embers == 2550
+                && exceedVM.masterworkShards.count == 1
+                && exceedVM.masterworkShards.first?.displayName == "Masterwork I"
+                && exceedVM.masterworkPendingCount == 1
+                && exceedVM.nextReforgeCost == 2000
+            // Second Reforge: 2000 Embers, Masterwork II, two pending.
+            checks["exceed1_reforge_second_costs_2000"] = exceedVM.reforgeMasterwork() == true
+                && exceedVM.embers == 550
+                && exceedVM.masterworkShards.count == 2
+                && exceedVM.masterworkShards.last?.displayName == "Masterwork II"
+                && exceedVM.masterworkPendingCount == 2
+                && exceedVM.nextReforgeCost == 4000
+            // Third Reforge costs 4000; 550 Embers is short, so it fails
+            // and spends nothing.
+            checks["exceed1_reforge_rejects_short_balance"] = exceedVM.reforgeMasterwork() == false
+                && exceedVM.embers == 550
+                && exceedVM.masterworkShards.count == 2
+            // No progress reset: pieces, XP, and rank are untouched by
+            // both Reforges — only the Embers balance moved.
+            checks["exceed1_reforge_no_progress_reset"] = exceedVM.forgePiecesOwned.count == 6
+                && exceedVM.forgeXP == 2450 && exceedVM.forgeRank == 7
+            // First Supernova after the Reforges: it IS a Masterwork one
+            // (pending 2 -> 1), it fires the Forge for the run, it pays
+            // the first-of-day +25, and the discovery + achievement math
+            // lands: Embers 550 + 100 discovery + 25 first-of-day + 25
+            // Toolbelt + 50 Prism Breaker = 750; Forge XP 2450 + 50
+            // Supernova + 100 discovery + 25 + 25 + 50 = 2700.
+            exceedVM.mergeScene(exceedScene, didMerge: .supernova)
+            checks["exceed1_supernova_first_of_day_pays_25"] = exceedVM.embers == 750
+                && exceedVM.forgeXP == 2700
+                && exceedVM.forgeFiredThisRun
+                && exceedVM.supernovaRecords.count == 1
+                && exceedVM.supernovaRecords.first?.masterwork == true
+                && exceedVM.masterworkPendingCount == 1
+                && exceedVM.lastSupernovaBonusDateKey == DailyChallenge.todayKey()
+            // Second Supernova: Masterwork again (pending 1 -> 0), no new
+            // payouts — Embers stay 750, XP only +50 Supernova. Third:
+            // no longer Masterwork. A second Supernova the same day pays
+            // no second first-of-day bonus.
+            exceedVM.mergeScene(exceedScene, didMerge: .supernova)
+            exceedVM.mergeScene(exceedScene, didMerge: .supernova)
+            checks["exceed1_reforge_next_supernovas_are_masterwork"] = exceedVM.supernovaRecords.count == 3
+                && exceedVM.supernovaRecords[1].masterwork
+                && !exceedVM.supernovaRecords[2].masterwork
+                && exceedVM.masterworkPendingCount == 0
+                && exceedVM.embers == 750 && exceedVM.forgeXP == 2800
+            // Restart cools the Forge for the next run, but the permanent
+            // collections survive: 3 records, 2 shards, 0 pending.
+            exceedVM.restart()
+            checks["exceed1_forge_fired_clears_on_restart"] = !exceedVM.forgeFiredThisRun
+                && exceedVM.supernovaRecords.count == 3
+                && exceedVM.masterworkShards.count == 2
+                && exceedVM.masterworkPendingCount == 0
+            let exceedReloaded = GameViewModel(defaults: exceedDefaults)
+            checks["exceed1_state_persists"] = exceedReloaded.supernovaRecords.count == 3
+                && exceedReloaded.masterworkShards.count == 2
+                && exceedReloaded.masterworkPendingCount == 0
+                && exceedReloaded.lastSupernovaBonusDateKey == DailyChallenge.todayKey()
+                && exceedReloaded.embers == 750
+            // Shard patterns are deterministic: same (index, day) -> same
+            // seed and same six shards; a different index -> a different
+            // pattern.
+            let patternA = ShardPattern.specs(seed: ShardPattern.seed(forIndex: 1, dateKey: "2026-12-08"))
+            let patternB = ShardPattern.specs(seed: ShardPattern.seed(forIndex: 1, dateKey: "2026-12-08"))
+            let patternC = ShardPattern.specs(seed: ShardPattern.seed(forIndex: 2, dateKey: "2026-12-08"))
+            checks["exceed1_shard_pattern_deterministic"] = ShardPattern.seed(forIndex: 1, dateKey: "2026-12-08")
+                == ShardPattern.seed(forIndex: 1, dateKey: "2026-12-08")
+                && patternA == patternB && patternA != patternC && patternA.count == 6
+            // Game Center: the leaderboard id is fixed, and reporting a
+            // score while signed out is a silent no-op, never a crash.
+            // (Whether the simulator is signed in is environment-dependent,
+            // so no assertion is made on isAuthenticated itself.)
+            let center = GameCenterManager.shared
+            checks["gamecenter_offline_safe"] = center.leaderboardID == "moltenmerge.bestscore"
+            center.reportBestScore(2500)
+            // Share text: the daily card carries the score and streak but
+            // never the daily seed.
+            let shareSuite = "moltenmerge.acceptance.retention.share.\(UUID().uuidString)"
+            let shareDefaults = UserDefaults(suiteName: shareSuite)!
+            defer { shareDefaults.removePersistentDomain(forName: shareSuite) }
+            let shareVM = GameViewModel(defaults: shareDefaults)
+            shareVM.isDailyRun = true
+            shareVM.dailySeed = DailyChallenge.seed(forDateKey: "2026-12-08")
+            shareVM.recordDailyResult(score: 8400, on: dec8)
+            checks["share_text_has_no_seed"] = shareVM.dailyResults["2026-12-08"] == 8400
+                && shareVM.dailyStreak == 1
+                && !shareVM.dailyShareText.contains(String(shareVM.dailySeed))
+                && shareVM.runShareText.contains("Daily")
+            // Package D (MATCH 18-19): Rush + Rescue modes, unlocks,
+            // settlement, and the short-session audit. Fresh suites keep
+            // every number independent of the blocks above.
+            // Unlock thresholds, grounded in the milestone ladder: Rush at
+            // a 1,000 Classic best (the 1k quest target), Rescue at 10,000
+            // (the first named score milestone). Classic is always open.
+            checks["modes_unlock_thresholds"] = GameMode.classic.isUnlocked(bestClassicScore: 0)
+                && !GameMode.rush.isUnlocked(bestClassicScore: 999)
+                && GameMode.rush.isUnlocked(bestClassicScore: 1_000)
+                && !GameMode.rescue.isUnlocked(bestClassicScore: 9_999)
+                && GameMode.rescue.isUnlocked(bestClassicScore: 10_000)
+                && GameMode.rush.unlockBestScore == 1_000
+                && GameMode.rescue.unlockBestScore == 10_000
+            let lockedSuite = "moltenmerge.acceptance.retention.modes.locked.\(UUID().uuidString)"
+            let lockedDefaults = UserDefaults(suiteName: lockedSuite)!
+            defer { lockedDefaults.removePersistentDomain(forName: lockedSuite) }
+            let lockedVM = GameViewModel(defaults: lockedDefaults)
+            _ = lockedVM.scene(for: CGSize(width: 393, height: 759))
+            checks["modes_start_locked_fails"] = lockedVM.startMode(.rush) == false
+                && lockedVM.startMode(.rescue) == false
+                && lockedVM.mode == .classic && !lockedVM.isGameOver && lockedVM.score == 0
+            // A 12,000 Classic best unlocks both modes. (The 12k score
+            // also pays the 10k milestone: Embers 10 + 25 = 35. That
+            // number is not asserted here — the Rush block below derives
+            // its own totals from it.)
+            let modeSuite = "moltenmerge.acceptance.retention.modes.\(UUID().uuidString)"
+            let modeDefaults = UserDefaults(suiteName: modeSuite)!
+            defer { modeDefaults.removePersistentDomain(forName: modeSuite) }
+            let modeVM = GameViewModel(defaults: modeDefaults)
+            let modeScene = modeVM.scene(for: CGSize(width: 393, height: 759))
+            modeVM.mergeScene(modeScene, didChangeScore: 12_000)
+            checks["modes_start_unlocked_switches"] = modeVM.startMode(.rush) == true
+                && modeVM.mode == .rush && !modeVM.isDailyRun
+                && modeVM.startMode(.rescue) == true
+                && modeVM.mode == .rescue
+                && modeScene.blobCount() == RescueDeal.orbs.count
+            // Package F (review §4E): Rush is untimed — there is no
+            // clock at all, so a Rush run with a restored score of 2500,
+            // advanced 121 simulated seconds (past the old 120s limit),
+            // never ends, keeps its score, and never touches the Classic
+            // best. Driven directly on the scene (the same update() the
+            // live loop calls every frame). The mode switch above already
+            // restarted into Rescue, so switch back to Rush first. The
+            // staged orbs sit low in the jar (y 0.11–0.36 of play
+            // height, danger line at ~0.79), so the danger clock can
+            // never fire during the 121s — the only thing that could
+            // end the run is a clock, and there is none.
+            _ = modeVM.startMode(.rush)
+            modeScene.restore(RunSnapshot(score: 2500, current: .flame, next: .ruby,
+                gameOver: false, continueUsed: true, isNewBest: true,
+                blobs: [.init(tier: .prism, x: 0.23, y: 0.12, vx: 0, vy: 0),
+                        .init(tier: .star, x: 0.72, y: 0.11, vx: 0, vy: 0),
+                        .init(tier: .ruby, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
+            // dt is capped at 0.1s per update call; 1,210 calls advance
+            // ~121s. restore() reset lastUpdate to 0, so the first call
+            // here has dt 0 and the rest 0.1.
+            for i in 1...1210 { modeScene.update(Double(i) * 0.1) }
+            checks["rush_mode_is_untimed"] = !modeVM.isGameOver
+                && modeVM.score == 2500 && modeVM.best == 12_000
+                && modeVM.bestRushScore == 0
+            // A Rush run never touches the Daily Challenge: no result, no
+            // streak, no streak bonus — the daily stays Classic-only.
+            checks["rush_scores_do_not_count_toward_daily"] = modeVM.dailyResults.isEmpty
+                && modeVM.dailyStreak == 0
+            // The Rescue deal: 13 orbs, 64 Spark-equivalents of mass,
+            // every tier Spark...Violet present, and — computed from the
+            // deal itself against the LIVE scene's playLayout (never
+            // hardcoded jar constants, so a layout change cannot
+            // silently de-sync this check) — NO two orbs touch at spawn
+            // (any pair, not just same-tier), every bottom sits above
+            // the floor, and every top sits below the danger line.
+            let deal = RescueDeal.orbs
+            let dealLayout = modeScene.playLayout
+            let jarWidth = Double(dealLayout.right - dealLayout.left)
+            let dangerTop = Double(dealLayout.danger - dealLayout.floor)
+            var dealStable = deal.count == 13 && RescueDeal.totalMass == 64
+                && Set(deal.map(\.tier)).count == 5
+            for i in deal.indices {
+                let a = deal[i]
+                let aTop = a.lift + Double(a.tier.radius)
+                let aBottom = a.lift - Double(a.tier.radius)
+                if aTop >= dangerTop || aBottom <= 0 { dealStable = false }
+                for j in deal.indices where j > i {
+                    let b = deal[j]
+                    let dx = (a.x - b.x) * jarWidth
+                    let dy = a.lift - b.lift
+                    let gap = (dx * dx + dy * dy).squareRoot()
+                    if gap <= Double(a.tier.radius + b.tier.radius) { dealStable = false }
+                }
+            }
+            checks["rescue_deal_is_deterministic_and_stable"] = dealStable
+                && RescueRules.winBlobCount == 1
+            // Rescue win: two orbs left does NOT win; one orb does, and
+            // the clear time + best time are recorded. The win time is
+            // measured from rescueRunStartDate (overridden here to an
+            // exact 42.5s ago, so the recorded time is exact to a tenth).
+            let rescueSuite = "moltenmerge.acceptance.retention.modes.rescue.\(UUID().uuidString)"
+            let rescueDefaults = UserDefaults(suiteName: rescueSuite)!
+            defer { rescueDefaults.removePersistentDomain(forName: rescueSuite) }
+            let rescueVM = GameViewModel(defaults: rescueDefaults)
+            let rescueScene = rescueVM.scene(for: CGSize(width: 393, height: 759))
+            rescueVM.mergeScene(rescueScene, didChangeScore: 12_000)
+            _ = rescueVM.startMode(.rescue)
+            let rescueDealCount = rescueScene.blobCount() == 13
+            rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .spark, x: 0.30, y: 0.10, vx: 0, vy: 0),
+                        .init(tier: .spark, x: 0.70, y: 0.10, vx: 0, vy: 0)]))
+            rescueVM.mergeScene(rescueScene, didMerge: .tier(.ember))
+            let twoOrbsDoNotWin = !rescueVM.isGameOver && rescueVM.lastRescueTime == nil
+            rescueVM.rescueRunStartDate = Date().addingTimeInterval(-42.5)
+            rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .spark, x: 0.50, y: 0.10, vx: 0, vy: 0)]))
+            rescueVM.mergeScene(rescueScene, didMerge: .tier(.ember))
+            checks["rescue_win_condition_records_best_time"] = rescueDealCount && twoOrbsDoNotWin
+                && rescueVM.isGameOver && rescueVM.rescueWinThisRun
+                && abs((rescueVM.lastRescueTime ?? -1) - 42.5) < 0.2
+                && abs(rescueVM.bestRescueTime - 42.5) < 0.2
+                && rescueVM.isNewBestRescue
+            // A slower clear (90s) does NOT beat the 42.5s best; a faster
+            // one (30s) does — and the best time + the selected mode both
+            // survive a fresh view model on the same defaults (relaunch).
+            rescueVM.restart()
+            let modeSurvivesRestart = rescueVM.mode == .rescue
+            rescueVM.rescueRunStartDate = Date().addingTimeInterval(-90)
+            rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .spark, x: 0.50, y: 0.10, vx: 0, vy: 0)]))
+            rescueVM.mergeScene(rescueScene, didMerge: .tier(.ember))
+            let slowerDoesNotBeatBest = rescueVM.isGameOver
+                && abs(rescueVM.bestRescueTime - 42.5) < 0.2
+                && !rescueVM.isNewBestRescue
+                && abs((rescueVM.lastRescueTime ?? -1) - 90) < 0.2
+            rescueVM.restart()
+            rescueVM.rescueRunStartDate = Date().addingTimeInterval(-30)
+            rescueScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .spark, x: 0.50, y: 0.10, vx: 0, vy: 0)]))
+            rescueVM.mergeScene(rescueScene, didMerge: .tier(.ember))
+            let fasterBeatsBest = abs(rescueVM.bestRescueTime - 30) < 0.2
+                && rescueVM.isNewBestRescue
+            let rescueReloaded = GameViewModel(defaults: rescueDefaults)
+            checks["rescue_best_time_only_improves"] = modeSurvivesRestart
+                && slowerDoesNotBeatBest && fasterBeatsBest
+                && rescueReloaded.mode == .rescue
+                && abs(rescueReloaded.bestRescueTime - 30) < 0.2
+            // Mode persistence across relaunch: Rescue selected, reloaded,
+            // still Rescue; switch to Rush, reloaded, still Rush.
+            let persistSuite = "moltenmerge.acceptance.retention.modes.persist.\(UUID().uuidString)"
+            let persistDefaults = UserDefaults(suiteName: persistSuite)!
+            defer { persistDefaults.removePersistentDomain(forName: persistSuite) }
+            let persistVM = GameViewModel(defaults: persistDefaults)
+            let persistScene = persistVM.scene(for: CGSize(width: 393, height: 759))
+            persistVM.mergeScene(persistScene, didChangeScore: 12_000)
+            _ = persistVM.startMode(.rescue)
+            let rescuePersisted = GameViewModel(defaults: persistDefaults).mode == .rescue
+            let persistReloaded = GameViewModel(defaults: persistDefaults)
+            _ = persistReloaded.startMode(.rush)
+            checks["modes_persist_across_relaunch"] = rescuePersisted
+                && persistReloaded.mode == .rush
+                && GameViewModel(defaults: persistDefaults).mode == .rush
+            // MATCH 19 short-session audit, pinned as data so a later
+            // grind quest fails the suite instead of shipping quietly:
+            // the starters are all completable in one or two normal runs
+            // (5 merges / 1 Prism / 10k), no single-run score target tops
+            // 15,000, no single-run quest needs more than 3 Prisms, 1
+            // Supernova, 20 merges, 10 of one tier, or a x5 chain, and
+            // the Daily Challenge completes on ANY finished run — a score
+            // of 0 still starts the streak, so there is no score bar to
+            // grind against. (Lifetime quests span runs by design and are
+            // exempt from the per-session bar.)
+            let starterIDs = QuestDefinition.initialIDs
+            var poolWithinSession = true
+            for definition in QuestDefinition.all {
+                switch definition.kind {
+                case .scoreInRun(let target): poolWithinSession = poolWithinSession && target <= 15_000
+                case .prismsInRun(let count): poolWithinSession = poolWithinSession && count <= 3
+                case .supernovasInRun(let count): poolWithinSession = poolWithinSession && count <= 1
+                case .mergesInRun(let count): poolWithinSession = poolWithinSession && count <= 20
+                case .mergesOfTierInRun(_, let count): poolWithinSession = poolWithinSession && count <= 10
+                case .maxChainInRun(let chain): poolWithinSession = poolWithinSession && chain <= 5
+                case .mergesOfTierTotal, .prismsTotal: break
+                }
+            }
+            let auditSuite = "moltenmerge.acceptance.retention.modes.audit.\(UUID().uuidString)"
+            let auditDefaults = UserDefaults(suiteName: auditSuite)!
+            defer { auditDefaults.removePersistentDomain(forName: auditSuite) }
+            let auditVM = GameViewModel(defaults: auditDefaults)
+            _ = auditVM.scene(for: CGSize(width: 393, height: 759))
+            auditVM.recordDailyResult(score: 0, on: dec8)
+            checks["short_session_audit_starters_and_pool_caps"] = starterIDs == ["merge-5-flames", "prism-1-in-run", "score-10000-in-run"]
+                && QuestDefinition.byID("score-25000-in-run") == nil
+                && QuestDefinition.byID("score-15000-in-run")?.target == 15_000
+                && poolWithinSession
+                && auditVM.dailyStreak == 1
+            // Jar tools in Classic: unusable before they are earned (never
+            // bought), earned by the same merges as every mode, usable
+            // ONCE EACH per run (Package F delegated decision — one use
+            // of each tool per run, max 3 total, NOT the review's
+            // one-activation-total reading), and the use never touches
+            // the score. Bomb: entering target selection consumes
+            // nothing; cancelling consumes nothing; only confirming
+            // spends the Bomb.
+            let modeToolSuite = "moltenmerge.acceptance.retention.modes.tools.\(UUID().uuidString)"
+            let modeToolDefaults = UserDefaults(suiteName: modeToolSuite)!
+            defer { modeToolDefaults.removePersistentDomain(forName: modeToolSuite) }
+            let modeToolVM = GameViewModel(defaults: modeToolDefaults)
+            let modeToolScene = modeToolVM.scene(for: CGSize(width: 393, height: 759))
+            let toolUnearnedFails = modeToolVM.useTool(.swap) == false
+            modeToolVM.mergeScene(modeToolScene, didMerge: .tier(.ruby)) // earns Swap
+            modeToolVM.mergeScene(modeToolScene, didMerge: .tier(.star)) // earns Shuffle
+            modeToolVM.mergeScene(modeToolScene, didMerge: .supernova) // earns Bomb
+            let bombEnterOk = modeToolVM.useTool(.bomb) == true && modeToolVM.isBombTargeting
+            modeToolVM.cancelBomb()
+            let bombCancelCostsNothing = !modeToolVM.isBombTargeting
+                && !modeToolVM.usedTools.contains(.bomb)
+                && modeToolVM.toolUsesRemaining(.bomb) == 1
+                && modeToolVM.useTool(.bomb) == true // re-entering still works
+            modeToolVM.cancelBomb()
+            // Package L: tool modes are exclusive — during Bomb
+            // targeting Swap/Shuffle/Bomb are rejected with uses
+            // unspent (they used to spend into a paused scene).
+            _ = modeToolVM.useTool(.bomb)
+            let exclusiveDuringBomb = modeToolVM.isBombTargeting
+                && modeToolVM.useTool(.swap) == false
+                && modeToolVM.useTool(.shuffle) == false
+                && modeToolVM.useTool(.bomb) == false
+                && modeToolVM.usedTools.isEmpty
+            modeToolVM.cancelBomb()
+            checks["tool_modes_exclusive_during_bomb"] = exclusiveDuringBomb
+                && !modeToolVM.isBombTargeting && modeToolVM.usedTools.isEmpty
+            checks["modes_tools_earned_only_by_play"] = toolUnearnedFails
+                && modeToolVM.earnedTools == Set([.swap, .shuffle, .bomb])
+                && bombEnterOk && bombCancelCostsNothing
+                && modeToolVM.useTool(.swap) == true
+                && modeToolVM.usedTools == Set([JarTool.swap])
+                && modeToolVM.useTool(.swap) == false // Swap spent — one of each
+                && modeToolVM.useTool(.shuffle) == true // ...but Shuffle still works
+                && modeToolVM.usedTools == Set([JarTool.swap, JarTool.shuffle])
+                && modeToolVM.useTool(.shuffle) == false
+                && modeToolVM.score == 0
+            // Package F (review §4D): Bomb target selection pauses the
+            // scene (the pile cannot move while the player aims), and
+            // cancelling resumes it. The scene-level half (one removal,
+            // no score, no neighbour damage) is pinned in
+            // MergeScene.regressionChecks as bomb_removes_selected_orb.
+            _ = modeToolVM.useTool(.bomb)
+            let bombPausesScene = modeToolVM.isBombTargeting && modeToolScene.isPaused
+            modeToolVM.cancelBomb()
+            checks["bomb_targeting_pauses_physics"] = bombPausesScene
+                && !modeToolVM.isBombTargeting && !modeToolScene.isPaused
+            // EXCEED 4 (Quench, view-model gates): unavailable before a
+            // Prism is created; available after a Prism while the pile
+            // is crowded; once per run; the use never consumes a tool
+            // budget; and the earned/used state survives a snapshot
+            // round-trip (a relaunch cannot re-grant it).
+            let quenchSuite = "moltenmerge.acceptance.retention.modes.quench.\(UUID().uuidString)"
+            let quenchDefaults = UserDefaults(suiteName: quenchSuite)!
+            defer { quenchDefaults.removePersistentDomain(forName: quenchSuite) }
+            let quenchVM = GameViewModel(defaults: quenchDefaults)
+            let quenchScene = quenchVM.scene(for: CGSize(width: 393, height: 759))
+            let quenchUnavailableBeforePrism = !quenchVM.quenchAvailable
+                && quenchVM.useQuench() == false
+            quenchVM.mergeScene(quenchScene, didMerge: .tier(.prism))
+            // Crowd the pile: restore a snapshot with a Violet staged at
+            // y 0.95 of play height — its top clears the ~0.79 danger
+            // line, so dangerTime accumulates (isCrowded reads
+            // dangerTime > 0). Restore resets dangerTime to 0, so two
+            // update calls (dt 0, then 0.1) put it above zero.
+            quenchScene.restore(RunSnapshot(score: 0, current: .flame, next: .ruby,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .star, x: 0.50, y: 0.95, vx: 0, vy: 0)]))
+            quenchScene.update(100)
+            quenchScene.update(100.1)
+            let quenchAvailableWhenCrowded = quenchVM.quenchAvailable
+            let quenchUseOk = quenchVM.useQuench() == true && quenchVM.quenchActive
+                && quenchScene.physicsWorld.speed == 0
+            // The Quench is not a jar tool: using it leaves every tool
+            // budget untouched.
+            let quenchCostsNoToolBudget = JarTool.allCases.allSatisfy {
+                quenchVM.toolUsesRemaining($0) == JarTool.maxUsesPerToolPerRun
+            }
+            // Package M (r4): full exclusivity matrix. Earn every
+            // tool, then prove Swap/Shuffle/Bomb are all rejected
+            // unspent DURING Quench (r3 scenario: Bomb starting
+            // during Quench hid its Cancel; Package L fixed the
+            // code but only checked the Bomb-targeting half).
+            quenchVM.mergeScene(quenchScene, didMerge: .tier(.ruby))
+            quenchVM.mergeScene(quenchScene, didMerge: .tier(.star))
+            quenchVM.mergeScene(quenchScene, didMerge: .supernova)
+            checks["tool_modes_exclusive_during_quench"] = quenchVM.quenchActive
+                && quenchVM.useTool(.swap) == false
+                && quenchVM.useTool(.shuffle) == false
+                && quenchVM.useTool(.bomb) == false
+                && !quenchVM.isBombTargeting
+                && quenchVM.usedTools.isEmpty
+            // Package M (r4 P1): reproduce the actual persistence
+            // regression — grab and MOVE the orb, save mid-drag
+            // (the save marks the use spent and keeps the moved
+            // orb), prove a reload at that point IS spent, then
+            // cancel and prove the reload is unspent with the orb
+            // restored. Without cancel's saveRun() this fails:
+            // the mid-drag spent snapshot would survive.
+            let quenchLayout = quenchScene.playLayout
+            let quenchOrbScene = CGPoint(
+                x: (quenchLayout.left + quenchLayout.right) / 2,
+                y: quenchLayout.floor + 0.95 * (quenchLayout.mouth - quenchLayout.floor))
+            let quenchSize = CGSize(width: 393, height: 759)
+            let quenchGrabbed = quenchVM.beginQuenchDrag(
+                at: CGPoint(x: quenchOrbScene.x,
+                            y: quenchSize.height - quenchOrbScene.y),
+                in: quenchSize)
+            quenchVM.moveQuenchDrag(
+                to: CGPoint(x: quenchOrbScene.x - 70,
+                            y: quenchSize.height - quenchOrbScene.y + 90),
+                in: quenchSize)
+            quenchVM.saveRun()  // mid-drag save: spent + moved orb
+            let quenchMidDragReloaded = GameViewModel(defaults: quenchDefaults)
+            _ = quenchMidDragReloaded.scene(for: quenchSize)
+            let quenchMidDragSaveWasSpent = quenchGrabbed
+                && quenchMidDragReloaded.quenchUsed
+            quenchVM.cancelQuench()
+            let quenchCancelReloaded = GameViewModel(defaults: quenchDefaults)
+            let quenchCancelScene = quenchCancelReloaded.scene(for: quenchSize)
+            let quenchRestored = quenchCancelScene.snapshot(
+                continueUsed: false, isNewBest: false).blobs
+            checks["quench_cancel_persists_unspent"] = quenchMidDragSaveWasSpent
+                && !quenchVM.quenchActive
+                && !quenchVM.quenchUsed
+                && quenchScene.physicsWorld.speed == 1
+                && quenchCancelReloaded.quenchEarned
+                && !quenchCancelReloaded.quenchUsed
+                && quenchRestored.count == 1
+                && abs(quenchRestored[0].x - 0.5) < 0.02
+                && abs(quenchRestored[0].y - 0.95) < 0.02
+            // Bomb targeting blocks Quench entry (other half of
+            // the matrix), use unspent, then Quench works again.
+            let quenchBombEntered = quenchVM.useTool(.bomb)
+            checks["quench_blocked_during_bomb"] = quenchBombEntered
+                && quenchVM.isBombTargeting
+                && !quenchVM.quenchAvailable
+                && quenchVM.useQuench() == false
+                && !quenchVM.quenchActive
+                && !quenchVM.quenchUsed
+            quenchVM.cancelBomb()
+            // Re-enter and end by drag end — delegate marks used.
+            _ = quenchVM.useQuench()
+            quenchScene.endQuenchDrag()
+            let quenchOncePerRun = !quenchVM.quenchActive && quenchVM.quenchUsed
+                && quenchScene.physicsWorld.speed == 1
+                && !quenchVM.quenchAvailable && quenchVM.useQuench() == false
+            // Snapshot round-trip: the view model's saveRun() patches
+            // the earned/used flags into the saved snapshot, so a fresh
+            // view model on the same defaults (relaunch) restores them
+            // and cannot re-grant the Quench.
+            quenchVM.saveRun()
+            let quenchReloaded = GameViewModel(defaults: quenchDefaults)
+            _ = quenchReloaded.scene(for: CGSize(width: 393, height: 759))
+            checks["quench_view_model_gates"] = quenchUnavailableBeforePrism
+                && quenchAvailableWhenCrowded && quenchUseOk
+                && quenchCostsNoToolBudget && quenchOncePerRun
+                && quenchReloaded.quenchEarned && quenchReloaded.quenchUsed
+                && !quenchReloaded.quenchAvailable
+            checks["rescue_rush_achievements_time_based"] = Achievement.byID("rescue-3min")!.isUnlocked(AchievementStats(bestRescueTime: 0)) == false
+                && Achievement.byID("rescue-3min")!.isUnlocked(AchievementStats(bestRescueTime: 150)) == true
+                && Achievement.byID("rescue-90s")!.isUnlocked(AchievementStats(bestRescueTime: 150)) == false
+                && Achievement.byID("rescue-90s")!.isUnlocked(AchievementStats(bestRescueTime: 75)) == true
+                && Achievement.byID("rush-5000")!.isUnlocked(AchievementStats(bestRushScore: 4_999)) == false
+                && Achievement.byID("rush-5000")!.isUnlocked(AchievementStats(bestRushScore: 5_000)) == true
+            let rescueAchieveSuite = "moltenmerge.acceptance.retention.modes.rachieve.\(UUID().uuidString)"
+            let rescueAchieveDefaults = UserDefaults(suiteName: rescueAchieveSuite)!
+            defer { rescueAchieveDefaults.removePersistentDomain(forName: rescueAchieveSuite) }
+            let rescueAchieveVM = GameViewModel(defaults: rescueAchieveDefaults)
+            _ = rescueAchieveVM.scene(for: CGSize(width: 393, height: 759))
+            rescueAchieveVM.bestRescueTime = 75
+            rescueAchieveVM.checkAchievements()
+            checks["rescue_achievements_pay_on_clear"] = rescueAchieveVM.unlockedAchievements.contains("rescue-3min")
+                && rescueAchieveVM.unlockedAchievements.contains("rescue-90s")
+                && rescueAchieveVM.embers == 160 && rescueAchieveVM.forgeXP == 160
+            defaults.set(Data("broken".utf8), forKey: "moltenmerge.run.v1")
+            let recovered = GameViewModel(defaults: defaults)
+            checks["corrupt_run_keeps_best"] = recovered.score == 0 && recovered.best == 500
+            checks["first_three_gameovers_have_no_interstitial"] = (0...3).allSatisfy { !AdsManager.interstitialDue(total: $0, since: 9) }
+            checks["interstitial_cadence"] = AdsManager.interstitialDue(total: 4, since: 4) && !AdsManager.interstitialDue(total: 5, since: 1)
+            let store = StoreManager.shared
+            store.applyEntitlement(productID: StoreManager.sakuraThemeID, active: true)
+            store.selectTheme(.sakura)
+            checks["verified_theme_selectable"] = store.selectedTheme == .sakura
+            store.applyEntitlement(productID: StoreManager.sakuraThemeID, active: false)
+            checks["refund_revokes_and_returns_to_classic"] = !store.isThemeOwned(.sakura) && store.selectedTheme == .classic
+            store.applyEntitlement(productID: StoreManager.removeAdsID, active: true)
+            store.applyEntitlement(productID: StoreManager.removeAdsID, active: false)
+            checks["remove_ads_refund_revoked"] = !store.removeAds
+            let beforePurchase = store.beginEntitlementRefresh()
+            store.applyEntitlement(productID: StoreManager.removeAdsID, active: true)
+            store.applyEntitlementSnapshot(removeAds: false, themes: [], refresh: beforePurchase)
+            checks["stale_refresh_cannot_erase_new_purchase"] = store.removeAds
+            store.applyEntitlement(productID: StoreManager.sakuraThemeID, active: true)
+            let beforeRefund = store.beginEntitlementRefresh()
+            store.recordRevocation(productID: StoreManager.sakuraThemeID, transactionID: 101)
+            let afterRefund = store.beginEntitlementRefresh()
+            store.applyEntitlement(productID: StoreManager.removeAdsID, active: true)
+            store.applyEntitlementSnapshot(removeAds: false, themes: [], refresh: afterRefund)
+            checks["unrelated_purchase_does_not_block_theme_refund"] = store.removeAds && !store.isThemeOwned(.sakura)
+            store.applyEntitlementSnapshot(removeAds: false, themes: [BlobTheme.sakura.rawValue], refresh: beforeRefund)
+            checks["older_refresh_cannot_restore_refunded_theme"] = store.removeAds && !store.isThemeOwned(.sakura)
+            store.recordRevocation(productID: StoreManager.removeAdsID, transactionID: 102)
+            let beforeRepurchase = store.beginEntitlementRefresh()
+            checks["refresh_retains_all_known_revocations"] = beforeRepurchase.revokedIDs.isSuperset(of: [101, 102])
+            store.applyEntitlement(productID: StoreManager.removeAdsID, active: true)
+            store.applyEntitlementSnapshot(removeAds: false, themes: [], refresh: beforeRepurchase)
+            checks["old_refund_snapshot_cannot_erase_repurchase"] = store.removeAds
+            store.applyEntitlement(productID: StoreManager.removeAdsID, active: false)
+            store.applyVerifiedEntitlement(productID: StoreManager.removeAdsID, transactionID: 102)
+            checks["revoked_transaction_redelivery_cannot_regrant"] = !store.removeAds
+            store.applyVerifiedEntitlement(productID: StoreManager.removeAdsID, transactionID: 103)
+            checks["distinct_repurchase_transaction_can_grant"] = store.removeAds
+            store.applyEntitlement(productID: StoreManager.removeAdsID, active: false)
+
+            // Real SpriteKit contact callback: overlap two sparks in the rendered scene,
+            // allow the actual physics loop to run, and inspect its resulting tier/score.
+            liveScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .spark, x: 0.48, y: 0.4, vx: 0, vy: 0),
+                        .init(tier: .spark, x: 0.52, y: 0.4, vx: 0, vy: 0)]))
+            live.setAppActive(true)
+            // Package M: poll for the merge instead of a fixed 3s
+            // sleep — on a loaded CI runner the physics loop may
+            // not get 3s of wall-clock frames, and this check
+            // failed twice with every other check green. Same end
+            // state asserted; only the wait is patient.
+            var physics = liveScene.snapshot(continueUsed: false, isNewBest: false)
+            for _ in 0..<48 where !(physics.score == 30 && physics.blobs.count == 1) {
+                try? await Task.sleep(for: .milliseconds(250))
+                physics = liveScene.snapshot(continueUsed: false, isNewBest: false)
+            }
+            checks["live_physics_contact_merges_sparks"] = physics.score == 30 && physics.blobs.count == 1 && physics.blobs.first?.tier == .ember
+
+            // EXCEED 2: the merge pop is real physics, not just a visual.
+            // Two overlapping sparks merge, and the shockwave shoves a
+            // Spark standing 48pt to the right (inside 2.6x the newborn
+            // Ember's 24 radius = 62.4; the shove peaks at
+            // 70 x (1 - 48/57.2) = 11.3). The neighbour's velocity is sampled
+            // repeatedly for up to 0.5s and the largest rightward value
+            // kept: the shove is a single impulse at the merge, and its
+            // peak is what proves it. A single fixed-delay sample is a
+            // coin flip on CI timing — the 0.5s sample failed in run
+            // 48255375423 (neighbour had landed, floor friction ate
+            // the ~10 pt/s shove) and the 0.15s sample failed in run
+            // 48279206194 (the merge fired late on a loaded sim). The
+            // neighbour is a Spark, not a Ruby: a Ruby's radius would
+            // put its edge on the pair and the contact push would
+            // confound the measurement. The neighbour cannot merge with
+            // the pair first: it stands 41pt from the nearest parent
+            // (clear of the 36pt touch distance), and the pair overlaps
+            // each other, so their contact fires on the first step.
+            liveScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .spark, x: 0.48, y: 0.4, vx: 0, vy: 0),
+                        .init(tier: .spark, x: 0.52, y: 0.4, vx: 0, vy: 0),
+                        .init(tier: .spark, x: 0.63, y: 0.4, vx: 0, vy: 0)]))
+            live.setAppActive(true)
+            var maxNeighbourVx: CGFloat = 0
+            let shoveDeadline = Date().addingTimeInterval(0.5)
+            while Date() < shoveDeadline {
+                try? await Task.sleep(for: .milliseconds(25))
+                let probe = liveScene.snapshot(continueUsed: false, isNewBest: false)
+                if let vx = probe.blobs.first(where: { $0.tier == .spark })?.vx {
+                    maxNeighbourVx = max(maxNeighbourVx, vx)
+                }
+                if maxNeighbourVx > 3 { break }
+            }
+            checks["live_shockwave_shoves_neighbour_right"] = maxNeighbourVx > 3
+
+            // Look fix: the single-slot notification + view-layer shake,
+            // driven on a FRESH view model so the live run's state
+            // doesn't pollute the priority sequence. Ordinary merges
+            // show no pill and no shake; a Prism shows "PRISM!" + one
+            // shake; a Supernova replaces it with the top-priority pill
+            // + a second shake; a lower-priority Prism after that
+            // cannot replace the Supernova pill; with Reduce Motion on,
+            // a Supernova still shows its pill but does not shake.
+            // The reduced_motion_no_shake name is kept — the check
+            // moved here from the scene (the scene no longer shakes
+            // anything; see lookfix_shake_is_view_layer_only).
+            let lookfixSuite = "moltenmerge.acceptance.lookfix.\(UUID().uuidString)"
+            let lookfixDefaults = UserDefaults(suiteName: lookfixSuite)!
+            defer { lookfixDefaults.removePersistentDomain(forName: lookfixSuite) }
+            let lookfixVM = GameViewModel(defaults: lookfixDefaults)
+            let shakeBefore = lookfixVM.shakeNonce
+            lookfixVM.mergeScene(liveScene, didMerge: .tier(.ember))
+            checks["lookfix_ordinary_merge_shows_no_notification_or_shake"] =
+                lookfixVM.activeNotification == nil && lookfixVM.shakeNonce == shakeBefore
+            lookfixVM.mergeScene(liveScene, didReachMilestone: .firstPrism)
+            checks["lookfix_prism_shows_notification_and_shake"] =
+                (lookfixVM.activeNotification ?? "").hasPrefix("PRISM!") && lookfixVM.shakeNonce == shakeBefore + 1
+            lookfixVM.mergeScene(liveScene, didMerge: .supernova)
+            checks["lookfix_supernova_replaces_prism_notification"] =
+                (lookfixVM.activeNotification ?? "").contains("SUPERNOVA") && lookfixVM.shakeNonce == shakeBefore + 2
+            lookfixVM.mergeScene(liveScene, didReachMilestone: .firstPrism)
+            checks["lookfix_lower_priority_notification_does_not_replace_supernova"] =
+                (lookfixVM.activeNotification ?? "").contains("SUPERNOVA")
+            // shakeBefore + 3, not + 2: the Prism in the step above still
+            // shakes even though its pill was suppressed — the priority
+            // system governs the single notification SLOT, not the juice:
+            // a real Prism creation is an exceptional event and shakes
+            // whether or not its pill won the slot. What Reduce Motion
+            // must block is the shake itself, which the next step pins.
+            lookfixVM.reduceMotion = true
+            lookfixVM.mergeScene(liveScene, didMerge: .supernova)
+            checks["reduced_motion_no_shake"] =
+                lookfixVM.shakeNonce == shakeBefore + 3 && (lookfixVM.activeNotification ?? "").contains("SUPERNOVA")
+            lookfixVM.reduceMotion = false
+
+            // Look fix, end to end: a real Prism merge on the live scene
+            // fires the Supernova through the normal contact path — the
+            // live view model shakes once (the delegate wiring), the
+            // score pays 2500, and the world holds no big label (only
+            // the small "+2500" popup). The pill itself is proven by the
+            // VM-level checks above: it auto-clears after 1.6s, so a 3s
+            // live wait would read it expired.
+            liveScene.restore(RunSnapshot(score: 0, current: .spark, next: .ember,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .prism, x: 0.42, y: 0.4, vx: 0, vy: 0),
+                        .init(tier: .prism, x: 0.55, y: 0.4, vx: 0, vy: 0)]))
+            let liveShakeBefore = live.shakeNonce
+            live.setAppActive(true)
+            try? await Task.sleep(for: .seconds(3))
+            let nova = liveScene.snapshot(continueUsed: false, isNewBest: false)
+            checks["lookfix_live_supernova_shows_pill_not_banner"] =
+                nova.score == 2500
+                && live.shakeNonce == liveShakeBefore + 1
+                && liveScene.worldLabels().allSatisfy { $0.fontSize <= 24 }
+
+            // Representative stable pile for screenshot and separate-process recovery.
+            liveScene.restore(RunSnapshot(score: 2500, current: .flame, next: .ruby,
+                gameOver: false, continueUsed: true, isNewBest: true,
+                blobs: [.init(tier: .prism, x: 0.23, y: 0.12, vx: 0, vy: 0),
+                        .init(tier: .star, x: 0.72, y: 0.11, vx: 0, vy: 0),
+                        .init(tier: .ruby, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
+            live.continueUsed = true
+            live.isNewBest = true
+            live.saveRun()
+        }
+        if ProcessInfo.processInfo.arguments.contains("--show-settings") { live.showSettings = true }
+        if ProcessInfo.processInfo.arguments.contains("--show-forge") {
+            // The Forge sheet shows the Reforge offer: restore the Forge
+            // through the real purchase path (Rank 7, 5000 Embers), then
+            // Reforge once through the real method — Masterwork I in the
+            // collection, next cost 2000, one Masterwork Supernova pending.
+            // (The pending Masterwork is what the --show-fired-forge
+            // launch's Supernova becomes, and the --show-codex launch
+            // then shows its gold pattern.)
+            live.forgeXP = 2100
+            live.embers = 5000
+            for piece in ForgePiece.all { _ = live.buyForgePiece(piece) }
+            _ = live.reforgeMasterwork()
+            live.showForge = true
+        }
+        if ProcessInfo.processInfo.arguments.contains("--show-modes") {
+            // Mode select lives at the top of the Forge sheet.
+            live.showForge = true
+        }
+        if ProcessInfo.processInfo.arguments.contains("--show-rush") {
+            // A Rush run in progress: an untimed Rush run (Package F —
+            // the 120s clock is gone), a pile, Rush HUD.
+            // The live best is 2,500 from the representative pile above,
+            // which already clears the 1,000 Rush unlock.
+            if !live.startMode(.rush) {
+                // The best bump only lands in Classic mode: a Rush/Rescue
+                // score never overwrites the Classic best, and the mode
+                // persists across screenshot launches (the --show-rush
+                // launch before this one left mode=rush), so switch back
+                // to Classic first or the bump is a no-op and this stays
+                // locked — exactly what happened to --show-rescue in the
+                // first Package D run (rescue.png caught a Rush run).
+                live.startClassicRun()
+                live.mergeScene(liveScene, didChangeScore: 12_000)
+                _ = live.startMode(.rush)
+            }
+            liveScene.restore(RunSnapshot(score: 2500, current: .flame, next: .ruby,
+                gameOver: false, continueUsed: true, isNewBest: true,
+                blobs: [.init(tier: .prism, x: 0.23, y: 0.12, vx: 0, vy: 0),
+                        .init(tier: .star, x: 0.72, y: 0.11, vx: 0, vy: 0),
+                        .init(tier: .ruby, x: 0.50, y: 0.36, vx: 0, vy: 0)]))
+        }
+        if ProcessInfo.processInfo.arguments.contains("--show-rescue") {
+            // A Rescue run in progress: the deterministic pre-packed jar.
+            if !live.startMode(.rescue) {
+                // See --show-rush: the best bump only lands in Classic
+                // mode, and the mode persists across screenshot launches.
+                live.startClassicRun()
+                live.mergeScene(liveScene, didChangeScore: 12_000)
+                _ = live.startMode(.rescue)
+            }
+        }
+        if ProcessInfo.processInfo.arguments.contains("--show-gameover") {
+            var ended = liveScene.snapshot(continueUsed: false, isNewBest: true)
+            ended.gameOver = true
+            liveScene.restore(ended)
+            live.continueUsed = false
+            live.isGameOver = true
+        }
+        if ProcessInfo.processInfo.arguments.contains("--show-fired-forge")
+            || ProcessInfo.processInfo.arguments.contains("--show-fired-forge-gold")
+            || ProcessInfo.processInfo.arguments.contains("--show-fired-forge-frost") {
+            // Package H2, review D4: the -gold / -frost variants stage
+            // the SAME fired-forge pile in the moltenGold / frostbite
+            // theme, so the theme values are verified by screenshot,
+            // not by table alone. The theme is unlocked + selected
+            // through the real Ember-earned path, so the tier strip
+            // and NEXT preview match the pile. They run AFTER --show-
+            // codex in the harness, so the persisted theme cannot
+            // leak into the chain / codex shots.
+            let forgeTheme: BlobTheme
+            if ProcessInfo.processInfo.arguments.contains("--show-fired-forge-gold") {
+                forgeTheme = .moltenGold
+            } else if ProcessInfo.processInfo.arguments.contains("--show-fired-forge-frost") {
+                forgeTheme = .frostbite
+            } else {
+                forgeTheme = .classic
+            }
+            if forgeTheme != .classic {
+                StoreManager.shared.unlockEmberTheme(forgeTheme)
+                StoreManager.shared.selectTheme(forgeTheme)
+                liveScene.applyTheme(forgeTheme)
+            }
+            // Package F (review §4B): a dense, colorful mid-run jar —
+            // the 18-piece review fixture — plus a touching Prism pair
+            // in mid-air above it, so real physics merges them into a
+            // real Supernova — the Forge fires, the jar glows hotter,
+            // the HUD shows the SUPERNOVA pill in its slot. The pair
+            // sits at y 0.70, 117pt above the fixture top: the closest
+            // fixture orb (the topmost Ruby) is ~132pt from the pair
+            // midpoint — just inside the Supernova shockwave radius
+            // (2.6 x 55 = 143pt), but the shove there is only ~5 pt/s
+            // (70 x (1 - 132/143)), a negligible nudge that cannot
+            // displace a Ruby. The cascade risk is the Supernova +
+            // chain heat, not the shockwave — the old heap cascaded
+            // 23 -> 11 even though the shockwave did not reach it.
+            // The pair overlaps DEEPLY (57pt apart, the same 1.1 x r
+            // spacing debugAddTouchingPair uses — the spacing the live
+            // Supernova check proves fires didBegin reliably). A
+            // barely-touching pair (99–102pt apart) did NOT merge in CI
+            // 48303676107: no didBegin fired, the Forge never fired
+            // (status stayed "TARGET FIRST PRISM", score 8,450 -> 10,180
+            // with no Supernova bonus), and the two heavy Prisms fell
+            // 148pt onto the heap and caused ~6 merges landing on it.
+            // They merge on contact in the first frame and never fall.
+            // Their centers sit at 0.70, below the danger line at ~0.79
+            // (only their tops cross it, and they are gone in the first
+            // physics step), so the danger countdown never starts.
+            // Verified numerically for 393x759 and 402x874. The pair
+            // lives in the hook, not in the fixture: two r55 Prisms
+            // cannot touch on the fixture's surface (the nestled cap
+            // positions there are 110+pt apart).
+            // The fixture is ABSOLUTE scene positions from
+            // reviewFixturePositions() — fractions of play height do NOT
+            // preserve nestled geometry (play height varies 493pt at
+            // 393x759 to 592pt at 402x874, so a fraction-exact pile at
+            // one size floats ~6pt per row at the other and cascades:
+            // CI 48305271594, 48308699478, 48311039398, no matter the
+            // raise or spacing). So the hook converts absolute ->
+            // fractions for the LIVE scene via playLayout, exactly as
+            // the chain staging below does — never hardcoded constants.
+            // Classic first: a previous screenshot launch may have left
+            // Rush/Rescue selected, and the mode persists.
+            live.startClassicRun()
+            let layout = liveScene.playLayout
+            let jarSpan = layout.right - layout.left
+            let jarHeight = layout.mouth - layout.floor
+            liveScene.restore(RunSnapshot(score: 8450, current: .flame, next: .ruby,
+                gameOver: false, continueUsed: false, isNewBest: true,
+                blobs: liveScene.reviewFixturePositions().map {
+                    .init(tier: $0.tier, x: Double(($0.position.x - layout.left) / jarSpan), y: Double(($0.position.y - layout.floor) / jarHeight), vx: 0, vy: 0)
+                } + [
+                    .init(tier: .prism, x: 0.423, y: 0.70, vx: 0, vy: 0),
+                    .init(tier: .prism, x: 0.577, y: 0.70, vx: 0, vy: 0),
+                ]))
+            live.setAppActive(true)
+            try? await Task.sleep(for: .seconds(3))
+        }
+        if ProcessInfo.processInfo.arguments.contains("--show-density-gate-gold")
+            || ProcessInfo.processInfo.arguments.contains("--show-density-gate-frost")
+            || ProcessInfo.processInfo.arguments.contains("--show-density-gate-classic")
+            || ProcessInfo.processInfo.arguments.contains("--show-near-danger") {
+            // PACKAGE K GATE — derivation written down (other-guys r2:
+            // thresholds must constrain, not chase measurements).
+            //
+            // Design target, in one sentence: a crowded-but-readable
+            // settled pile filling about half the jar height with the
+            // payoff orb present and real headroom below the danger
+            // line — the approved mock's composition (~55% pile).
+            //
+            // Fill derivation: fill = sum(pi r^2) / (interiorW x
+            // (danger-floor)). A settled pile packs at ~0.78 disk
+            // area per occupied rectangle, so fill 0.50 = pile
+            // occupying 0.50/0.78 = 64% of the danger region, which
+            // is 79.2% of jar height => pile ~51% of jar height.
+            // Gate fill >= 0.50; the generator stops at 0.53 so the
+            // check has margin instead of threading the threshold.
+            //
+            // Count derivation: at fill 0.50-0.58 the region
+            // (~318 x ~477 = ~152k pt2 on 402pt phones) holds
+            // 76-88k pt2 of disks. Settled mean disk area for this
+            // ladder/mix is ~2,800-3,800 pt2 (Package N tier areas
+            // 616 / 1,134 / 2,124 / 4,072 / 8,495 / 17,203 — top
+            // tiers 104/148), giving ~20-31 orbs; the band stays
+            // 18...34 to allow Prism-heavy
+            // (fewer, bigger) and Spark-heavy (more, smaller)
+            // boards. Package L: the band SCALES with region area
+            // per device (band = 18...34 x region/151,420, derived
+            // in code below) — SE's region is 27% smaller and the
+            // unscaled band failed there while CI stayed green
+            // (r3 review). Selection honesty: the generator retries
+            // up to 5 fixed seeds and selects the first board
+            // meeting the composition criteria — that IS selection
+            // for the screenshot, stated plainly. Every attempt
+            // (seed, count, fill, accepted, pass) is reported,
+            // including failures; the gate proves a board in band
+            // is reachable within the fixed seed set, not that
+            // ordinary play lands there. Pacing evidence is the
+            // ungated merging-player run.
+            //
+            // Distribution: production mix 22/28/26/24 via
+            // BlobTier.dropWeights, seeded for reproducibility.
+            // (Package J's gate sampled SeededRNG's private
+            // 36/28/20/16 — fixed in Package K; the seeded and
+            // random paths now share one table, asserted by
+            // drop_mix_single_source.)
+            //
+            // Bot, stated plainly: perfect valley-packer, merge-
+            // seeking until a Prism exists or 14 orbs (Package N
+            // 104/148: merge-seeking to 20 made 3-Prism piles
+            // below the count band), match-avoiding after
+            // (merge-seeking late cascades into Supernovas that
+            // clear the pile — observed fill 0.53 -> 0.11).
+            // It generates the composition; it does not model a
+            // player. The merging-player run below (always
+            // merge-seeking) is the pacing evidence, reported
+            // separately and NOT gated — a merging player fills
+            // slower because lower-tier merges drain area (top
+            // tiers are area-positive since Package N).
+            let nearDanger = ProcessInfo.processInfo.arguments
+                .contains("--show-near-danger")
+            let gateTheme: BlobTheme = ProcessInfo.processInfo.arguments
+                .contains("--show-density-gate-gold") ? .moltenGold
+                : (ProcessInfo.processInfo.arguments
+                    .contains("--show-density-gate-classic") ? .classic : .frostbite)
+            StoreManager.shared.unlockEmberTheme(gateTheme)
+            StoreManager.shared.selectTheme(gateTheme)
+            liveScene.applyTheme(gateTheme)
+            live.startClassicRun()
+            liveScene.setDailySeed(20261210)
+            liveScene.reset()
+            live.setAppActive(true)
+
+            // Merging-player run-shape: 60 drops, always seeking
+            // matches, snapshots at 10/30/60 accepted drops (taken
+            // before the next drop, ~450ms after the previous one).
+            var mergingSnapshots: [String: Any] = [:]
+            // Merging-player evidence once (gold launch); repeating
+            // it per theme/device only burns CI time.
+            if !nearDanger && gateTheme == .moltenGold
+                && !ProcessInfo.processInfo.arguments.contains("--skip-merging-player") {
+                var mAccepted = 0
+                var mDrops = 0
+                while mDrops < 90 && mAccepted < 60 {
+                    if [10, 30].contains(mAccepted),
+                       mergingSnapshots["drop\(mAccepted)"] == nil {
+                        let s = liveScene.densityGateMetrics()
+                        mergingSnapshots["drop\(mAccepted)"] = [
+                            "count": s.count, "fill": Double(s.fill),
+                            "top": Double(s.top)]
+                    }
+                    if liveScene.densityGateCombo >= 4 {
+                        try? await Task.sleep(for: .seconds(1.6))
+                    }
+                    if liveScene.dropBlob(atX: liveScene.densityGateAimX(matchBiasOverride: 220)) {
+                        mAccepted += 1
+                    }
+                    mDrops += 1
+                    try? await Task.sleep(for: .milliseconds(320))
+                }
+                // Package L: drop60 snapshot taken here — inside the
+                // loop it was unreachable (loop exits at 60).
+                if mergingSnapshots["drop60"] == nil {
+                    let s = liveScene.densityGateMetrics()
+                    mergingSnapshots["drop60"] = [
+                        "count": s.count, "fill": Double(s.fill),
+                        "top": Double(s.top)]
+                }
+                try? await Task.sleep(for: .seconds(1.5))
+                let mFinal = liveScene.densityGateMetrics()
+                mergingSnapshots["final"] = [
+                    "acceptedDrops": mAccepted, "count": mFinal.count,
+                    "fill": Double(mFinal.fill), "top": Double(mFinal.top),
+                    "tierCounts": mFinal.tierCounts,
+                    "gameOver": live.isGameOver]
+                // Fresh board for the composition gate.
+                live.startClassicRun()
+                liveScene.setDailySeed(20261210)
+                liveScene.reset()
+                live.setAppActive(true)
+            }
+
+            // Composition gate (or near-danger staging): drop until
+            // the target state, bounded so a failure is a failure.
+            // Physics timing makes any single seeded run a coin
+            // flip (observed: fill 0.53 in 53 drops and fill 0.30
+            // in 110 drops on the same seed), so the generator
+            // retries with the next seed, up to 5 attempts, and
+            // reports how many it took. It is a composition
+            // generator, not a pacing claim — pacing is the
+            // merging-player run above, single attempt, ungated.
+            var drops = 0
+            var accepted = 0
+            var snapshots: [String: Any] = [:]
+            var attempts = 0
+            var attemptReports: [[String: Any]] = []
+            var seedUsed = 20261210
+            // Package N (r5): read the seed back from the scene
+            // each attempt — the reported sequence alone cannot
+            // catch setDailySeed drifting to a constant.
+            var seedsVerified = true
+            var settled = liveScene.densityGateMetrics()
+            var preSettle = settled
+            var layout = liveScene.playLayout
+            for attempt in 0..<5 {
+                attempts = attempt + 1
+                seedUsed = 20261210 + attempt
+                if attempt > 0 {
+                    live.startClassicRun()
+                    liveScene.setDailySeed(UInt64(20261210 + attempt))
+                    liveScene.reset()
+                    live.setAppActive(true)
+                    snapshots = [:]
+                }
+                seedsVerified = seedsVerified
+                    && liveScene.dailySeed == UInt64(seedUsed)
+                drops = 0
+                accepted = 0
+                while drops < 160 {
+                    let m = liveScene.densityGateMetrics()
+                    let layoutNow = liveScene.playLayout
+                    if nearDanger {
+                        // maxSpeed guard: a just-dropped orb is still
+                        // falling through the band at 320ms cadence.
+                        if m.top >= layoutNow.danger - 60 && m.maxSpeed < 80 { break }
+                    } else if m.fill >= 0.53
+                                && (m.tierCounts[BlobTier.prism.name] ?? 0) >= 1 {
+                        // Stop on fill+Prism only. An earlier
+                        // Package N draft also required count >=
+                        // bandLow here, which made the band's
+                        // lower bound tautological (r6 Claude
+                        // blocking #2 — same expression as the
+                        // assertion). The count fix is the bot's
+                        // match avoidance after Prism, not the
+                        // stop condition; the band stays an
+                        // independent assertion.
+                        break
+                    }
+                    if accepted >= 110 && !nearDanger { break }
+                    if [10, 30, 60].contains(accepted),
+                       snapshots["drop\(accepted)"] == nil {
+                        snapshots["drop\(accepted)"] = ["count": m.count,
+                            "fill": Double(m.fill), "top": Double(m.top)]
+                    }
+                    if liveScene.densityGateCombo >= 4 {
+                        try? await Task.sleep(for: .seconds(1.6))
+                    }
+                    if liveScene.dropBlob(atX: liveScene.densityGateAimX()) {
+                        accepted += 1
+                    }
+                    drops += 1
+                    try? await Task.sleep(for: .milliseconds(320))
+                }
+                try? await Task.sleep(for: .seconds(3))
+                preSettle = liveScene.densityGateMetrics()
+                try? await Task.sleep(for: .seconds(1.5))
+                settled = liveScene.densityGateMetrics()
+                layout = liveScene.playLayout
+                // Per-device count band: 18...34 derived at region
+                // 151,420pt2 (402pt phone), scaled by this device's
+                // region area. SE (110,500) -> 13...25; Max scales up.
+                let regionArea = Double(layout.right - layout.left)
+                    * Double(layout.danger - layout.floor)
+                let bandScale = regionArea / 151_420
+                let bandLow = max(8, Int((18 * bandScale).rounded(.down)))
+                let bandHigh = Int((34 * bandScale).rounded(.up))
+                // Attempt pass must include settled stability —
+                // otherwise a passing attempt can still fail the
+                // settled_stable check with no retry left in the
+                // loop (CI 48904559139: near-danger maxSpeed
+                // 13.87 > 12 on its "passed" attempt; r6 Codex
+                // residual, now blocking).
+                let settledStable = settled.maxSpeed < 12
+                    && settled.count == preSettle.count
+                let attemptPassed = nearDanger
+                    ? (settled.top >= layout.danger - 80
+                        && settled.top <= layout.danger + 15
+                        && settledStable
+                        && !live.isGameOver)
+                    : ((bandLow...bandHigh).contains(settled.count)
+                        && settled.fill >= 0.50
+                        && settled.top <= layout.danger - 40
+                        && accepted < 110
+                        && settledStable
+                        && (settled.tierCounts[BlobTier.prism.name] ?? 0) >= 1
+                        && !live.isGameOver)
+                attemptReports.append([
+                    "attempt": attempts, "seed": seedUsed,
+                    "count": settled.count, "fill": Double(settled.fill),
+                    "top": Double(settled.top), "acceptedDrops": accepted,
+                    "attemptedDrops": drops,
+                    "maxSpeed": Double(settled.maxSpeed),
+                    "countBand": [bandLow, bandHigh],
+                    "passed": attemptPassed])
+                if attemptPassed { break }
+            }
+            checks["hud_status_text_fits_all_widths"] = hudStatusTextFitsAllWidths()
+            // Package M (r4 D2): stage BEST for BOTH branches —
+            // it used to sit in the density else-branch, so the
+            // near-danger selling shot inherited harness state
+            // (BEST 651,390 vs SCORE 27,780 = 23x).
+            live.best = max(100, Int((Double(live.score) * 1.15 / 100).rounded()) * 100)
+            // Shared attempt-report integrity (Package N): seed
+            // sequence + numbering + scene seed read-back.
+            let attemptsReported =
+                attempts >= 1 && attempts <= 5
+                && attemptReports.count == attempts
+                && attemptReports.enumerated().allSatisfy { index, report in
+                    (report["seed"] as? Int) == 20261210 + index
+                        && (report["attempt"] as? Int) == index + 1
+                }
+                && seedUsed == 20261210 + attempts - 1
+                && seedsVerified
+            if nearDanger {
+                checks["near_danger_top_in_band"] =
+                    settled.top >= layout.danger - 80
+                    && settled.top <= layout.danger + 15
+                checks["near_danger_not_game_over"] = !live.isGameOver
+                // Package N: near-danger was the least-gated
+                // screen (2 checks vs density's 8, r5). Same
+                // stability + attempt integrity as density.
+                checks["near_danger_settled_stable"] =
+                    settled.maxSpeed < 12 && settled.count == preSettle.count
+                checks["near_danger_all_attempts_reported"] = attemptsReported
+            } else {
+                let regionArea = Double(layout.right - layout.left)
+                    * Double(layout.danger - layout.floor)
+                let bandScale = regionArea / 151_420
+                let bandLow = max(8, Int((18 * bandScale).rounded(.down)))
+                let bandHigh = Int((34 * bandScale).rounded(.up))
+                checks["density_gate_count_in_derived_band"] =
+                    (bandLow...bandHigh).contains(settled.count)
+                checks["density_gate_fill_at_least_050"] = settled.fill >= 0.50
+                checks["density_gate_headroom_at_least_40"] =
+                    settled.top <= layout.danger - 40
+                // Package L: strictly < 110 — hitting the drop cap
+                // is a failure, so this check can actually fail
+                // (was <= 110 against a loop that breaks at 110:
+                // tautological, r3 review).
+                checks["density_gate_drops_under_110"] = accepted < 110
+                // Package M (r4 D6) + N (r5): seed sequence,
+                // attempt numbering, AND scene seed read-back.
+                checks["density_gate_all_attempts_reported"] = attemptsReported
+                checks["density_gate_settled_stable"] =
+                    settled.maxSpeed < 12 && settled.count == preSettle.count
+                checks["density_gate_not_game_over"] = !live.isGameOver
+                checks["density_gate_prism_present"] =
+                    (settled.tierCounts[BlobTier.prism.name] ?? 0) >= 1
+            }
+            densityGateReport = ["count": settled.count, "fill": Double(settled.fill),
+                                 "top": Double(settled.top), "drops": drops,
+                                 "acceptedDrops": accepted, "attempts": attempts,
+                                 "maxSpeed": Double(settled.maxSpeed),
+                                 "tierCounts": settled.tierCounts,
+                                 "snapshots": snapshots,
+                                 "mergingPlayer": mergingSnapshots,
+                                 "botStrategy": "valley-packer; matchBias +220 until Prism present or 14 orbs, -220 (avoid matches) after; mergingPlayer always +220",
+                                 "dropMix": "22/28/26/24 production (BlobTier.dropWeights), seed \(seedUsed)",
+                                 "seedUsed": seedUsed,
+                                 "attemptReports": attemptReports,
+                                 "gatePassed": attemptReports.last?["passed"] as? Bool ?? false,
+                                 "score": live.score, "best": live.best,
+                                 "danger": Double(layout.danger),
+                                 "safeBottom": Double(liveScene.safeBottom),
+                                 "safeTop": Double(liveScene.safeTop),
+                                 "orbs": liveScene.densityGateOrbs(),
+                                 "jarFootY": Double(liveScene.jarFootY),
+                                 "footMarginScreen": Double(liveScene.safeBottom + liveScene.jarFootY),
+                                 "footAboveFooter": Double(liveScene.jarFootY - 78),
+                                 "toolsClearance": Double(layout.floor - 78),
+                                 "layout": ["left": Double(layout.left),
+                                            "right": Double(layout.right),
+                                            "floor": Double(layout.floor),
+                                            "mouth": Double(layout.mouth),
+                                            "danger": Double(layout.danger),
+                                            "sceneW": Double(liveScene.size.width),
+                                            "sceneH": Double(liveScene.size.height)]]
+        }
+        if ProcessInfo.processInfo.arguments.contains("--show-codex") {
+            // The Orb Codex, pushed from the Forge sheet by ForgeView's
+            // DEBUG --show-codex hook. Runs after --show-fired-forge in
+            // the harness, so the live run's Supernova (a Masterwork one,
+            // via the --show-forge Reforge) is recorded with its gold
+            // shard pattern by the time this shot is taken.
+            live.showForge = true
+        }
+        var report: [String: Any] = ["passed": checks.values.allSatisfy { $0 },
+            "checks": checks, "count": checks.count, "phase": relaunch ? "relaunch" : "integration",
+            "scope": "native integration and simulator physics; excludes live ads, real purchases and device acceptance"]
+        if let densityGateReport { report["density_gate"] = densityGateReport }
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let name = relaunch ? "acceptance-relaunch.json" : "acceptance.json"
+        do {
+            let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: folder.appendingPathComponent(name), options: .atomic)
+        } catch {
+            assertionFailure("Acceptance report could not be written: \(error)")
+        }
+        // EXCEED 2: post-report chain staging. The harness screenshots
+        // ~4s after this report is rewritten, so a chain built before the
+        // write would be dead on arrival (1.4s window). The cascade is
+        // therefore built AFTER the write, on the live scene, with real
+        // merges at controlled times: a dense mid-run pile, then one
+        // touching pair every 0.7s via debugAddTouchingPair (real contact
+        // path — real score, real chain step, real shockwave, real heat;
+        // only the TIMING is staged). --show-chain lands at x3-4 (low
+        // chain: flame + chip, no heat); --show-chain-hot lands at x5-6
+        // (heat ignites: red shimmer, lowered danger line, HOT chip,
+        // taller flame). Same class as the other --show-* hooks — DEBUG-
+        // only staging of real gameplay, not a mock. The pairs sit above
+        // the pile (y 0.62) so their shockwaves push DOWN into it, never
+        // up toward the danger line; the pile top is at y ~0.45, the line
+        // at 0.76. TIMING (from the write — the first TWO green runs both
+        // missed the chain: run 48257436136's pairs landed ~3.6-3.9s and
+        // the chain was dead by the shot; run 48260693528's pairs landed
+        // ~1.65-5.15s and the chain was STILL dead — and the danger line
+        // in both chain-hot shots measured at the NORMAL height (y 1050
+        // in all three shots), which proves the heat had decayed too,
+        // i.e. the simctl screenshot lands ~10s after the write, not the
+        // ~4.5-6s the harness's 4s sleep suggests. The staging therefore
+        // has to COVER a ~10s capture: the hot screen runs pairs
+        // continuously until the harness terminates the app (the
+        // simctl screenshot's latency varies run to run — run
+        // 48264356831 caught the chain live at ~9.5s, run 48266766919
+        // missed it past ~14.5s — so no fixed end time covers it);
+        // the low screen cycles 3 pairs + a 1.8s gap until
+        // termination, on an all-spark pile (the rich pile's bloom
+        // and star let newborns chain to x5+ inside one cycle, so
+        // the low pile has nothing a newborn can merge with), so a
+        // low chain x2-3 is live at most capture times and the gaps
+        // (longer than the 1.4s window) keep it from ever reaching
+        // x5/heat on staged merges alone.
+        if ProcessInfo.processInfo.arguments.contains("--show-chain")
+            || ProcessInfo.processInfo.arguments.contains("--show-chain-hot") {
+            let hot = ProcessInfo.processInfo.arguments.contains("--show-chain-hot")
+            Task { @MainActor in
+                live.setAppActive(true)
+                try? await Task.sleep(for: .milliseconds(300))
+                // Classic first: a previous screenshot launch may have
+                // left Rush/Rescue selected, and the mode persists.
+                live.startClassicRun()
+                // The pile differs by screen. Hot keeps the rich pile
+                // (bloom + star in it is what lets a star newborn fire
+                // a Supernova — real gameplay). Low uses an all-spark
+                // pile: the low screen kept igniting heat (x6 in run
+                // 48264356831, x7 in run 48269803754) because the rich
+                // pile's bloom (0.72) and star (0.55) sit in the path
+                // of the orb pair's newborns — bloom newborn merges
+                // with the pile bloom, the star newborn with the pile
+                // star, and the chain walks to x5+ inside one cycle no
+                // matter how long the gap is. A spark pile has nothing
+                // an ember/flame/ruby newborn can merge with, so the
+                // low chain is exactly the staged count. The pile
+                // still colours up: the pairs' newborns accumulate on
+                // it (ember orange-red, flame orange-red, ruby magenta). Spark
+                // spacing: diameter 36pt, the closest pair here is
+                // 52pt apart, so the pile never self-merges at restore.
+                let pile: [RunSnapshot.Blob] = hot ? [
+                    .init(tier: .spark, x: 0.10, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .ember, x: 0.24, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.38, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .flame, x: 0.56, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .ember, x: 0.78, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.92, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .ember, x: 0.16, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .flame, x: 0.36, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .ruby, x: 0.72, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.91, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .flame, x: 0.20, y: 0.3636, vx: 0, vy: 0),
+                    .init(tier: .star, x: 0.55, y: 0.3636, vx: 0, vy: 0),
+                ] : [
+                    .init(tier: .spark, x: 0.10, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.24, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.38, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.56, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.78, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.92, y: 0.0606, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.16, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.36, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.72, y: 0.2020, vx: 0, vy: 0),
+                    .init(tier: .spark, x: 0.91, y: 0.2020, vx: 0, vy: 0),
+                ]
+                liveScene.restore(RunSnapshot(score: 4000, current: .flame, next: .ruby,
+                    gameOver: false, continueUsed: false, isNewBest: true,
+                    blobs: pile))
+                // Jar geometry from the scene's playLayout — never
+                // hardcoded constants, so a layout change never silently
+                // de-syncs the staging: the pairs are placed in scene
+                // points from normalized fractions, not hardcoded to
+                // the 393x759 screenshot scene.
+                let layout = liveScene.playLayout
+                let jarLeft = layout.left
+                let jarSpan = layout.right - layout.left
+                let floorY = layout.floor
+                let jarHeight = layout.mouth - layout.floor
+                // (tier, x, seconds to sleep after adding the pair).
+                // The sequence LOOPS until the harness terminates the
+                // app after the shot — a fixed-length sequence cannot
+                // cover the simctl screenshot's latency: run
+                // 48266766919's capture landed past ~14.5s, after the
+                // old 14-pair hot sequence had ended and the chain had
+                // expired (no chip, no flame, only decaying heat). The
+                // counts below are just bounds; the harness kills the
+                // Task with the app, ~1-2s after the screenshot.
+                var pairs: [(BlobTier, CGFloat, Double)] = []
+                if hot {
+                    // Thirty pairs, one every 0.7s from ~1.2s: the chain
+                    // climbs continuously and is live at ANY capture
+                    // time; heat ignites at the 5th pair and stays on
+                    // (each further merge at x5+ refreshes it). A star
+                    // newborn may roll into the pile Violet and fire a
+                    // Supernova — that is real gameplay too, not a
+                    // staging artefact (run 48266766919 did exactly
+                    // that: FORGE FIRED · x2, score 203,940). The pile
+                    // stays stable: each pair nets one orb and the
+                    // spontaneous cascades consume them (that run's hot
+                    // pile held 11 orbs after 14 pairs).
+                    let tiers: [BlobTier] = [.spark, .ember, .flame, .ruby, .star]
+                    let xs: [CGFloat] = [0.25, 0.40, 0.55, 0.70, 0.85, 0.12]
+                    for i in 0..<30 {
+                        pairs.append((tiers[i % tiers.count], xs[i % xs.count], 0.7))
+                    }
+                } else {
+                    // Eight cycles of three pairs (max x3 staged — no
+                    // heat) + a 1.8s gap after each cycle's 3rd pair.
+                    // The three pairs in a cycle sit FAR apart and the
+                    // triplets rotate: run 48274107618's low screen hit
+                    // x9 HOT because the old cycles put the pairs 0.05
+                    // apart, so each pair's orbs touched the previous
+                    // pair's newborn of the same tier — three orbs, one
+                    // merge, one leftover — and the leftovers kept
+                    // merging, walking the chain past x5 inside the
+                    // cycle. Far-apart pairs (0.30+ between pair
+                    // positions) merge cleanly, 2 -> 1 with no third
+                    // orb and no leftover, and each tier's newborn
+                    // slots are >1 diameter apart across the first
+                    // three cycles, so no newborn lands on its
+                    // predecessor (the bloom slot repeats at cycle 3,
+                    // one safe stacking merge to x4; the full repeat
+                    // only comes at cycle 4, past the usual capture).
+                    // The all-spark pile still guarantees the pile
+                    // itself contributes no merge. The gap is longer
+                    // than the 1.4s chain window, so the chain resets
+                    // between cycles.
+                    let triplets: [(CGFloat, CGFloat, CGFloat)] = [
+                        (0.15, 0.45, 0.85), (0.35, 0.70, 0.25),
+                        (0.80, 0.20, 0.55), (0.55, 0.90, 0.25),
+                    ]
+                    for c in 0..<8 {
+                        let t = triplets[c % triplets.count]
+                        pairs.append((.spark, t.0, 0.7))
+                        pairs.append((.ember, t.1, 0.7))
+                        pairs.append((.flame, t.2, 1.8))
+                    }
+                }
+                try? await Task.sleep(for: .seconds(hot ? 1.2 : 1.9))
+                for step in pairs {
+                    liveScene.debugAddTouchingPair(
+                        tier: step.0,
+                        at: CGPoint(x: jarLeft + step.1 * jarSpan,
+                                    y: floorY + 0.62 * jarHeight))
+                    try? await Task.sleep(for: .seconds(step.2))
+                }
+            }
+        }
+    }
+}
+#endif

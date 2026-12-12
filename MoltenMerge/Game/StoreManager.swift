@@ -11,6 +11,10 @@ import StoreKit
 /// - app.moltenmerge.game.theme.sakura .. non-consumable $1.99 — Sakura Theme
 /// - app.moltenmerge.game.theme.nebula .. non-consumable $1.99 — Nebula Theme
 final class StoreManager: ObservableObject {
+    /// Standing constraint (Henry): purchases disabled. Global guard —
+    /// no product loading, no purchase, no restore anywhere until
+    /// Henry explicitly enables it. Entitlement reads still work.
+    static let purchasesEnabled = false
     static let shared = StoreManager()
 
     // Product IDs — these MUST match the products created in App Store Connect.
@@ -22,25 +26,42 @@ final class StoreManager: ObservableObject {
 
     @Published private(set) var removeAds = false
     @Published private(set) var ownedThemeIDs: Set<String> = []
+    /// Ember-earned themes (Molten Gold, Emberflare, Frostbite): owned by
+    /// playing, never bought. Persisted separately from IAP themes so a
+    /// refund/revocation pass can never touch them.
+    @Published private(set) var emberOwnedThemeIDs: Set<String> = []
     @Published private(set) var selectedThemeID: String = BlobTheme.classic.rawValue
     @Published private(set) var products: [Product] = []
     @Published var purchaseInProgress = false
     @Published var lastError: String?
 
     private var updateListener: Task<Void, Error>?
+    @MainActor private var entitlementRevisions: [String: UInt64] = [:]
+    @MainActor private var refreshRequest: UInt64 = 0
+    @MainActor private var revokedTransactionIDs = Set<UInt64>()
+
+    struct EntitlementRefresh {
+        let request: UInt64
+        let revisions: [String: UInt64]
+        let revokedIDs: Set<UInt64>
+    }
 
     private enum Keys {
         static let removeAds = "moltenmerge.store.removeAds"
         static let ownedThemes = "moltenmerge.store.ownedThemes"
+        static let emberThemes = "moltenmerge.store.emberThemes"
         static let selectedTheme = "moltenmerge.store.selectedTheme"
+        static let revokedTransactions = "moltenmerge.store.revokedTransactions"
     }
 
     private init() {
         let d = UserDefaults.standard
         removeAds = d.bool(forKey: Keys.removeAds)
         ownedThemeIDs = Set(d.stringArray(forKey: Keys.ownedThemes) ?? [])
+        emberOwnedThemeIDs = Set(d.stringArray(forKey: Keys.emberThemes) ?? [])
         let saved = d.string(forKey: Keys.selectedTheme) ?? BlobTheme.classic.rawValue
-        selectedThemeID = ownedThemeIDs.contains(saved) || saved == BlobTheme.classic.rawValue
+        selectedThemeID = ownedThemeIDs.contains(saved) || emberOwnedThemeIDs.contains(saved)
+            || saved == BlobTheme.classic.rawValue
             ? saved : BlobTheme.classic.rawValue
         // Listen for transactions that complete outside the app
         // (e.g. approved on another device, Ask to Buy, refunds).
@@ -49,7 +70,12 @@ final class StoreManager: ObservableObject {
                 await self?.handleUpdate(result)
             }
         }
-        Task { await refreshEntitlements() }
+        if !AcceptanceMode.enabled {
+            Task {
+                for await result in Transaction.unfinished { await handleUpdate(result) }
+            }
+            Task { await refreshEntitlements() }
+        }
     }
 
     var selectedTheme: BlobTheme {
@@ -58,6 +84,24 @@ final class StoreManager: ObservableObject {
 
     func isThemeOwned(_ theme: BlobTheme) -> Bool {
         theme == .classic || ownedThemeIDs.contains(theme.rawValue)
+            || emberOwnedThemeIDs.contains(theme.rawValue)
+    }
+
+    /// Marks an Ember-earned theme owned (shop purchase or weekly-event
+    /// reward). Only for themes with isEmberEarned; IAP themes go through
+    /// verified transactions and never use this path.
+    func unlockEmberTheme(_ theme: BlobTheme) {
+        guard theme.isEmberEarned else { return }
+        emberOwnedThemeIDs.insert(theme.rawValue)
+        UserDefaults.standard.set(Array(emberOwnedThemeIDs), forKey: Keys.emberThemes)
+    }
+
+    /// Removes an Ember-earned theme (acceptance-test cleanup). Not used
+    /// by the game itself: earned themes are never taken away.
+    func revokeEmberTheme(_ theme: BlobTheme) {
+        emberOwnedThemeIDs.remove(theme.rawValue)
+        UserDefaults.standard.set(Array(emberOwnedThemeIDs), forKey: Keys.emberThemes)
+        if !isThemeOwned(selectedTheme) { selectTheme(.classic) }
     }
 
     /// Selects an owned theme (Classic is always owned). No-op for locked themes.
@@ -71,8 +115,10 @@ final class StoreManager: ObservableObject {
 
     @MainActor
     func requestProducts() async {
+        guard Self.purchasesEnabled, !AcceptanceMode.enabled else { return }
         do {
             products = try await Product.products(for: Self.allProductIDs)
+            lastError = products.isEmpty ? "The store is unavailable right now. You can keep playing and try again later." : nil
         } catch {
             lastError = "Couldn't load store products. Check your connection and try again."
         }
@@ -93,7 +139,7 @@ final class StoreManager: ObservableObject {
 
     @MainActor
     func purchase(_ product: Product) async {
-        guard !purchaseInProgress else { return }
+        guard Self.purchasesEnabled, !purchaseInProgress else { return }
         purchaseInProgress = true
         defer { purchaseInProgress = false }
         do {
@@ -114,6 +160,10 @@ final class StoreManager: ObservableObject {
 
     @MainActor
     func restorePurchases() async {
+        guard Self.purchasesEnabled, !purchaseInProgress else { return }
+        purchaseInProgress = true
+        defer { purchaseInProgress = false }
+        lastError = nil
         do {
             try await AppStore.sync()
             await refreshEntitlements()
@@ -135,7 +185,16 @@ final class StoreManager: ObservableObject {
     private func handleVerified(_ verification: VerificationResult<Transaction>) async throws {
         switch verification {
         case .verified(let transaction):
-            await MainActor.run { self.apply(transaction) }
+            let active = transaction.revocationDate == nil && !transaction.isUpgraded
+                && (transaction.expirationDate.map { $0 > Date() } ?? true)
+            if active {
+                await applyVerifiedEntitlement(productID: transaction.productID, transactionID: transaction.id)
+            } else {
+                // A refund for an older transaction must not revoke a later repurchase.
+                // Exclude that specific transaction even if Apple's snapshot still includes it.
+                await recordRevocation(productID: transaction.productID, transactionID: transaction.id)
+                await refreshEntitlements()
+            }
             await transaction.finish()
         case .unverified:
             throw StoreError.failedVerification
@@ -143,31 +202,86 @@ final class StoreManager: ObservableObject {
     }
 
     @MainActor
-    private func apply(_ transaction: Transaction) {
-        switch transaction.productID {
+    func applyVerifiedEntitlement(productID: String, transactionID: UInt64) {
+        loadRevocationCache()
+        guard !revokedTransactionIDs.contains(transactionID) else { return }
+        applyEntitlement(productID: productID, active: true)
+    }
+
+    @MainActor
+    func applyEntitlement(productID: String, active: Bool) {
+        entitlementRevisions[productID, default: 0] += 1
+        switch productID {
         case Self.removeAdsID:
-            removeAds = true
-            UserDefaults.standard.set(true, forKey: Keys.removeAds)
+            removeAds = active
+            UserDefaults.standard.set(active, forKey: Keys.removeAds)
         case Self.sakuraThemeID:
-            ownedThemeIDs.insert(BlobTheme.sakura.rawValue)
+            if active { ownedThemeIDs.insert(BlobTheme.sakura.rawValue) }
+            else { ownedThemeIDs.remove(BlobTheme.sakura.rawValue) }
             UserDefaults.standard.set(Array(ownedThemeIDs), forKey: Keys.ownedThemes)
         case Self.nebulaThemeID:
-            ownedThemeIDs.insert(BlobTheme.nebula.rawValue)
+            if active { ownedThemeIDs.insert(BlobTheme.nebula.rawValue) }
+            else { ownedThemeIDs.remove(BlobTheme.nebula.rawValue) }
             UserDefaults.standard.set(Array(ownedThemeIDs), forKey: Keys.ownedThemes)
         default:
             break
         }
+        if !isThemeOwned(selectedTheme) { selectTheme(.classic) }
     }
 
     /// Re-reads current entitlements (covers restores and refunds).
     /// A revoked Remove Ads (refund) brings ads back; a revoked theme is
     /// un-owned and un-selected.
+    @MainActor
+    func recordRevocation(productID: String, transactionID: UInt64) {
+        loadRevocationCache()
+        revokedTransactionIDs.insert(transactionID)
+        UserDefaults.standard.set(revokedTransactionIDs.map(String.init), forKey: Keys.revokedTransactions)
+        entitlementRevisions[productID, default: 0] += 1
+    }
+
+    @MainActor
+    private func loadRevocationCache() {
+        let saved = UserDefaults.standard.stringArray(forKey: Keys.revokedTransactions) ?? []
+        revokedTransactionIDs.formUnion(saved.compactMap { UInt64($0) })
+    }
+
+    @MainActor
+    func beginEntitlementRefresh() -> EntitlementRefresh {
+        loadRevocationCache()
+        refreshRequest += 1
+        return EntitlementRefresh(request: refreshRequest, revisions: entitlementRevisions,
+                                  revokedIDs: revokedTransactionIDs)
+    }
+
+    @MainActor
+    func applyEntitlementSnapshot(removeAds: Bool, themes: Set<String>, refresh: EntitlementRefresh) {
+        // Only the most recently requested snapshot may commit. A transaction
+        // delivered while it was loading wins for its own product; unrelated
+        // products still reconcile (e.g. a theme refund during an ad purchase).
+        guard refresh.request == refreshRequest else { return }
+        for productID in Self.allProductIDs {
+            guard refresh.revisions[productID, default: 0] == entitlementRevisions[productID, default: 0] else { continue }
+            let active: Bool
+            switch productID {
+            case Self.removeAdsID: active = removeAds
+            case Self.sakuraThemeID: active = themes.contains(BlobTheme.sakura.rawValue)
+            default: active = themes.contains(BlobTheme.nebula.rawValue)
+            }
+            applyEntitlement(productID: productID, active: active)
+        }
+    }
+
+    @MainActor
     func refreshEntitlements() async {
+        let refresh = beginEntitlementRefresh()
         var entitledRemoveAds = false
         var entitledThemes = Set<String>()
         for await result in Transaction.currentEntitlements {
             if case .verified(let transaction) = result,
-               transaction.revocationDate == nil {
+               !refresh.revokedIDs.contains(transaction.id),
+               transaction.revocationDate == nil, !transaction.isUpgraded,
+               transaction.expirationDate.map({ $0 > Date() }) ?? true {
                 switch transaction.productID {
                 case Self.removeAdsID:
                     entitledRemoveAds = true
@@ -180,16 +294,7 @@ final class StoreManager: ObservableObject {
                 }
             }
         }
-        await MainActor.run {
-            self.removeAds = entitledRemoveAds
-            UserDefaults.standard.set(entitledRemoveAds, forKey: Keys.removeAds)
-            self.ownedThemeIDs = entitledThemes
-            UserDefaults.standard.set(Array(entitledThemes), forKey: Keys.ownedThemes)
-            if !self.isThemeOwned(self.selectedTheme) {
-                self.selectedThemeID = BlobTheme.classic.rawValue
-                UserDefaults.standard.set(BlobTheme.classic.rawValue, forKey: Keys.selectedTheme)
-            }
-        }
+        applyEntitlementSnapshot(removeAds: entitledRemoveAds, themes: entitledThemes, refresh: refresh)
     }
 }
 

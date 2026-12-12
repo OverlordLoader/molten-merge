@@ -9,7 +9,7 @@ struct MoltenMergeApp: App {
         // Google Mobile Ads: test IDs in DEBUG, real IDs (set by Henry) in release.
         AdsManager.shared.configure()
         // Pre-load App Store products so Settings shows live prices.
-        Task { await StoreManager.shared.requestProducts() }
+        if !AcceptanceMode.enabled { Task { await StoreManager.shared.requestProducts() } }
     }
 
     var body: some Scene {

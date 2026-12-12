@@ -26,6 +26,7 @@ SWIFT_SOURCES = [
     "MoltenMergeApp.swift",
     "ContentView.swift",
     "Game/MergeModels.swift",
+    "Game/NativeAcceptance.swift",
     "Game/Palette.swift",
     "Game/SoundManager.swift",
     "Game/Haptics.swift",
@@ -36,12 +37,32 @@ SWIFT_SOURCES = [
     "Views/GameView.swift",
     "Views/GameOverView.swift",
     "Views/SettingsView.swift",
+    # Retention layer (Package B): appended at the end so existing object
+    # IDs stay stable and the generated diff is additions-only.
+    "Game/ForgeProgression.swift",
+    "Views/ForgeView.swift",
+    "Views/CodexView.swift",
+    # Retention layer (Package C): appended at the end so existing object
+    # IDs stay stable and the generated diff is additions-only.
+    "Game/DailyChallenge.swift",
+    "Game/WeeklyEvents.swift",
+    "Game/Achievements.swift",
+    "Game/JarTools.swift",
+    "Game/Cosmetics.swift",
+    "Game/GameCenter.swift",
+    "Views/RetentionViews.swift",
+    # Retention layer (Package D): appended at the end so existing object
+    # IDs stay stable and the generated diff is additions-only.
+    "Game/GameModes.swift",
+    # Package E, EXCEED 1: appended at the end so existing object IDs stay
+    # stable and the generated diff is additions-only.
+    "Game/SupernovaForge.swift",
 ]
 RESOURCE_FILES = [
     ("Assets.xcassets", "wrapper.assetcatalog"),
     ("PrivacyInfo.xcprivacy", "text.plist.xml"),
 ]
-FRAMEWORKS = ["SpriteKit.framework", "AVFoundation.framework", "StoreKit.framework"]
+FRAMEWORKS = ["SpriteKit.framework", "AVFoundation.framework", "StoreKit.framework", "GameKit.framework"]
 
 # Swift Package Manager dependencies. Each entry becomes an
 # XCRemoteSwiftPackageReference + XCSwiftPackageProductDependency.
@@ -61,7 +82,7 @@ _counter = [0]
 def nid(name):
     if name not in _ids:
         _counter[0] += 1
-        _ids[name] = "%024X" % _counter[0]
+        _ids[name] = f"{_counter[0]:024X}"
     return _ids[name]
 
 def main():
@@ -257,6 +278,8 @@ def main():
         "TARGETED_DEVICE_FAMILY": "1",
     }
     tgt_debug = dict(tgt_common)
+    tgt_debug["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "DEBUG"
+    tgt_debug["SWIFT_OPTIMIZATION_LEVEL"] = '"-Onone"'
     tgt_release = dict(tgt_common); tgt_release["SWIFT_OPTIMIZATION_LEVEL"] = '"-O"'
     d2 = xcconfig("target:Debug", tgt_debug)
     r2 = xcconfig("target:Release", tgt_release)

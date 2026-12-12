@@ -18,8 +18,9 @@ above the dashed danger line for ~2 seconds.
 3. Merging two Prisms triggers a **SUPERNOVA** (+2500) — there is no tier 7.
 4. Chain merges quickly for **combo multipliers** ("MERGE x3").
 5. The run ends when the pile stays above the dashed red line for ~2 seconds.
-6. On game over you can **Continue** once per run (watch a rewarded ad — clears
-   the top 3 rows) or **Play Again**.
+6. On game over you can **Continue** once per run (watch an available rewarded
+   ad; Remove Ads owners skip the ad) or **Play Again**. Continue clears the
+   top 3 rows. Play Again is available offline.
 
 ## Project layout
 
@@ -98,22 +99,24 @@ Debug builds use Google's official test IDs automatically (`#if DEBUG`).
 
 ### Privacy labels
 
-`PrivacyInfo.xcprivacy` declares **Device ID** collected for **Third-Party
-Advertising**, not linked to the user, tracking = false (no IDFA, no
-AppTrackingTransparency). Mirror this in the App Store Connect privacy
-nutrition label.
+`PrivacyInfo.xcprivacy` currently declares **Device ID** collected for
+**Third-Party Advertising**, not linked to the user, tracking = false, and
+app-scoped UserDefaults access (CA92.1). Reconcile this with the actual signed
+archive, bundled SDK manifests and observed network behavior before completing
+App Store Connect privacy answers. A source declaration is not a privacy audit.
 
 ## Release process
 
-1. Henry uploads `~/workspace/your_files/moltenmerge-apple-release.yml` to the
-   repo as `.github/workflows/apple-release.yml` via the GitHub web UI
-   (the app token cannot push workflow files).
+1. Review the versioned `.github/workflows/apple-release.yml`. Signing is a
+   manual dispatch on `main`; pull-request runs execute source checks only.
 2. Create the `app-store-release-moltenmerge` environment in the repo settings
    with secrets: `APPLE_DISTRIBUTION_P12_BASE64`,
    `APPLE_DISTRIBUTION_P12_PASSWORD`, `APPLE_PROFILE_BASE64`
    (App Store provisioning profile for `app.moltenmerge.game`),
    `APP_STORE_CONNECT_KEY_BASE64`.
-3. Run `python3 scripts/apple-release-check.py` locally (also runs in CI).
+3. Run `python3 scripts/apple-release-check.py --production`. Replace the
+   sample AdMob app ID and two release ad-unit placeholders first. The workflow
+   runs this production check before accessing signing material.
 4. Trigger **workflow_dispatch** on `main` with a unique build number; set
    `upload: true` to push the validated .ipa to App Store Connect
    (validation always runs; submission for review is a manual step in
@@ -127,12 +130,13 @@ nutrition label.
 - No analytics/tracking SDK imports — the release check bans Firebase,
   AppTrackingTransparency, AdSupport, Facebook, Amplitude, Mixpanel
   (GoogleMobileAds is allow-listed as the ad network).
-- First compile is unverified on this Linux VM — the first macOS pipeline run
-  (or local Xcode build) is the compile gate.
+- Native compile and simulator checks run in `.github/workflows/ios-simulator.yml`.
+  Read the actual reports for the reviewed revision; source checks alone do
+  not establish native behavior or release readiness.
 
 
 
-## Current launch-review status (September 30, 2026)
+## Historical launch-review status (September 30, 2026)
 
 The source and manual release workflow are now versioned in this repository. Earlier instructions to create the repository or manually upload a workflow from Muse's separate workspace are superseded. Signing stays manual, upload defaults to off, and no App Store submission has occurred.
 
@@ -143,3 +147,19 @@ Privacy declarations must be reconciled with the signed archive and actual SDK/s
 The approved artwork is stored in artwork/app-icon.png (1024 x 1024, opaque RGB PNG). The AppIcon catalog includes all eight iPhone size/scale entries and the App Store marketing icon. iOS applies the rounded corners.
 
 Install Pillow and run python scripts/generate_icons.py to regenerate the icon sizes from the approved master. The generator preserves the artwork. A new app build is needed for the change to appear on devices or the App Store.
+
+## Completion verification (December 8, 2026)
+
+The current review branch adds local run recovery and pauses play while Settings or another app is active. A run is checkpointed after physics every two seconds and on background/settings/game-over transitions. Best scores and preferences remain separate; an invalid save is retained under a recovery key and the player receives a notice. A sudden process kill may lose the last two seconds. Relaunch resets combo and danger timing, not the pile or earned score.
+
+Remove Ads owners retain the same one Continue per run without watching an ad. Other players can Continue once after earning an available rewarded ad. Play Again remains available when offline or ads fail.
+
+Native verification: `python3 scripts/simulator-smoke.py` on macOS/Xcode compiles the real app, runs debug-only Swift/SpriteKit regression checks, terminates/relaunches the process, validates reports and survival, and captures the running game. It creates its own disposable simulator. Reports are in `simulator-output/`; this does not prove physical-device behavior, live ads or real purchases.
+
+Source checks: `python scripts/apple-release-check.py`. Production configuration check: `python scripts/apple-release-check.py --production`. The production check currently fails on the sample AdMob app ID and placeholder release units. The signing workflow enforces it before touching signing material. Passing source checks never establishes production readiness.
+
+The approved icon master, generator and catalog are unchanged. Current real App Store Connect products, AdMob setup, provisioning, signed-archive privacy behavior, sandbox purchase/restore/refund flows, and physical-device visual/audio/haptic acceptance still require direct verification. Earlier README references to manually uploading a workflow and an uncompiled first version are historical; both workflows are already versioned and older unsigned builds passed.
+
+The original VISION remains an endless, offline-first glass-orb puzzle. The approved revision-2 icon is preserved. A gameplay concept was not recorded as approved: HEAT, Guild, Discovery Tome, crafting, levels and boosts from generated mockups are not accepted requirements. The current native checks do not certify broader artistic polish, animated effects, largest-font layouts or physical-device play.
+
+Latest native evidence: [run 48044384723](https://github.com/OverlordLoader/molten-merge/actions/runs/48044384723), head `c20d13e`, app source `ee1760d`, built successfully and preserved all 51 integration + 4 relaunch checks as true. Its native step hit the 25-minute limit before screenshots/final evidence. Settings status wrapping and square orb-preview fixes therefore remain visually unverified. The simulator archive contains both arm64 and x86_64 slices; the latest execution used the standard Intel pool. The earlier [run 48032674407](https://github.com/OverlordLoader/molten-merge/actions/runs/48032674407) at `b51b15b` is the complete baseline with three reviewed screenshots. Neither result establishes full product or release completion.

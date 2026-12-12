@@ -8,73 +8,118 @@
 		000000000000000000000001 /* MoltenMergeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoltenMergeApp.swift; sourceTree = "<group>"; };
 		000000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		000000000000000000000003 /* Game/MergeModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/MergeModels.swift; sourceTree = "<group>"; };
-		000000000000000000000004 /* Game/Palette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/Palette.swift; sourceTree = "<group>"; };
-		000000000000000000000005 /* Game/SoundManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/SoundManager.swift; sourceTree = "<group>"; };
-		000000000000000000000006 /* Game/Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/Haptics.swift; sourceTree = "<group>"; };
-		000000000000000000000007 /* Game/AdsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/AdsManager.swift; sourceTree = "<group>"; };
-		000000000000000000000008 /* Game/StoreManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/StoreManager.swift; sourceTree = "<group>"; };
-		000000000000000000000009 /* Game/GlassRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/GlassRenderer.swift; sourceTree = "<group>"; };
-		00000000000000000000000A /* Game/MergeScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/MergeScene.swift; sourceTree = "<group>"; };
-		00000000000000000000000B /* Views/GameView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/GameView.swift; sourceTree = "<group>"; };
-		00000000000000000000000C /* Views/GameOverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/GameOverView.swift; sourceTree = "<group>"; };
-		00000000000000000000000D /* Views/SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/SettingsView.swift; sourceTree = "<group>"; };
-		00000000000000000000000E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = wrapper.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		00000000000000000000000F /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
-		000000000000000000000010 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		000000000000000000000011 /* SpriteKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SpriteKit.framework; path = System/Library/Frameworks/SpriteKit.framework; sourceTree = SDKROOT; };
-		000000000000000000000012 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
-		000000000000000000000013 /* StoreKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = StoreKit.framework; path = System/Library/Frameworks/StoreKit.framework; sourceTree = SDKROOT; };
-		000000000000000000000014 /* MoltenMerge.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MoltenMerge.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		000000000000000000000015 /* MoltenMergeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000001 /* MoltenMergeApp.swift */; };
-		000000000000000000000016 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000002 /* ContentView.swift */; };
-		000000000000000000000017 /* Game/MergeModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000003 /* Game/MergeModels.swift */; };
-		000000000000000000000018 /* Game/Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000004 /* Game/Palette.swift */; };
-		000000000000000000000019 /* Game/SoundManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000005 /* Game/SoundManager.swift */; };
-		00000000000000000000001A /* Game/Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000006 /* Game/Haptics.swift */; };
-		00000000000000000000001B /* Game/AdsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000007 /* Game/AdsManager.swift */; };
-		00000000000000000000001C /* Game/StoreManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000008 /* Game/StoreManager.swift */; };
-		00000000000000000000001D /* Game/GlassRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000009 /* Game/GlassRenderer.swift */; };
-		00000000000000000000001E /* Game/MergeScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000A /* Game/MergeScene.swift */; };
-		00000000000000000000001F /* Views/GameView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000B /* Views/GameView.swift */; };
-		000000000000000000000020 /* Views/GameOverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000C /* Views/GameOverView.swift */; };
-		000000000000000000000021 /* Views/SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000D /* Views/SettingsView.swift */; };
-		000000000000000000000022 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000E /* Assets.xcassets */; };
-		000000000000000000000023 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000F /* PrivacyInfo.xcprivacy */; };
-		000000000000000000000024 /* SpriteKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 000000000000000000000011 /* SpriteKit.framework */; };
-		000000000000000000000025 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 000000000000000000000012 /* AVFoundation.framework */; };
-		000000000000000000000026 /* StoreKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 000000000000000000000013 /* StoreKit.framework */; };
-		000000000000000000000027 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/googleads/swift-package-manager-google-mobile-ads"; requirement = {kind = upToNextMajorVersion; minimumVersion = 11.0.0; }; };
-		000000000000000000000028 /* GoogleMobileAds */ = {isa = XCSwiftPackageProductDependency; package = 000000000000000000000027 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */; productName = GoogleMobileAds; };
-		000000000000000000000029 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (
-			000000000000000000000015 /* MoltenMergeApp.swift in Sources */,
-			000000000000000000000016 /* ContentView.swift in Sources */,
-			000000000000000000000017 /* Game/MergeModels.swift in Sources */,
-			000000000000000000000018 /* Game/Palette.swift in Sources */,
-			000000000000000000000019 /* Game/SoundManager.swift in Sources */,
-			00000000000000000000001A /* Game/Haptics.swift in Sources */,
-			00000000000000000000001B /* Game/AdsManager.swift in Sources */,
-			00000000000000000000001C /* Game/StoreManager.swift in Sources */,
-			00000000000000000000001D /* Game/GlassRenderer.swift in Sources */,
-			00000000000000000000001E /* Game/MergeScene.swift in Sources */,
-			00000000000000000000001F /* Views/GameView.swift in Sources */,
-			000000000000000000000020 /* Views/GameOverView.swift in Sources */,
-			000000000000000000000021 /* Views/SettingsView.swift in Sources */,
+		000000000000000000000004 /* Game/NativeAcceptance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/NativeAcceptance.swift; sourceTree = "<group>"; };
+		000000000000000000000005 /* Game/Palette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/Palette.swift; sourceTree = "<group>"; };
+		000000000000000000000006 /* Game/SoundManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/SoundManager.swift; sourceTree = "<group>"; };
+		000000000000000000000007 /* Game/Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/Haptics.swift; sourceTree = "<group>"; };
+		000000000000000000000008 /* Game/AdsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/AdsManager.swift; sourceTree = "<group>"; };
+		000000000000000000000009 /* Game/StoreManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/StoreManager.swift; sourceTree = "<group>"; };
+		00000000000000000000000A /* Game/GlassRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/GlassRenderer.swift; sourceTree = "<group>"; };
+		00000000000000000000000B /* Game/MergeScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/MergeScene.swift; sourceTree = "<group>"; };
+		00000000000000000000000C /* Views/GameView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/GameView.swift; sourceTree = "<group>"; };
+		00000000000000000000000D /* Views/GameOverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/GameOverView.swift; sourceTree = "<group>"; };
+		00000000000000000000000E /* Views/SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/SettingsView.swift; sourceTree = "<group>"; };
+		00000000000000000000000F /* Game/ForgeProgression.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/ForgeProgression.swift; sourceTree = "<group>"; };
+		000000000000000000000010 /* Views/ForgeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/ForgeView.swift; sourceTree = "<group>"; };
+		000000000000000000000011 /* Views/CodexView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/CodexView.swift; sourceTree = "<group>"; };
+		000000000000000000000012 /* Game/DailyChallenge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/DailyChallenge.swift; sourceTree = "<group>"; };
+		000000000000000000000013 /* Game/WeeklyEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/WeeklyEvents.swift; sourceTree = "<group>"; };
+		000000000000000000000014 /* Game/Achievements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/Achievements.swift; sourceTree = "<group>"; };
+		000000000000000000000015 /* Game/JarTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/JarTools.swift; sourceTree = "<group>"; };
+		000000000000000000000016 /* Game/Cosmetics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/Cosmetics.swift; sourceTree = "<group>"; };
+		000000000000000000000017 /* Game/GameCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/GameCenter.swift; sourceTree = "<group>"; };
+		000000000000000000000018 /* Views/RetentionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/RetentionViews.swift; sourceTree = "<group>"; };
+		000000000000000000000019 /* Game/GameModes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/GameModes.swift; sourceTree = "<group>"; };
+		00000000000000000000001A /* Game/SupernovaForge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/SupernovaForge.swift; sourceTree = "<group>"; };
+		00000000000000000000001B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = wrapper.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		00000000000000000000001C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		00000000000000000000001D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		00000000000000000000001E /* SpriteKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SpriteKit.framework; path = System/Library/Frameworks/SpriteKit.framework; sourceTree = SDKROOT; };
+		00000000000000000000001F /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
+		000000000000000000000020 /* StoreKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = StoreKit.framework; path = System/Library/Frameworks/StoreKit.framework; sourceTree = SDKROOT; };
+		000000000000000000000021 /* GameKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GameKit.framework; path = System/Library/Frameworks/GameKit.framework; sourceTree = SDKROOT; };
+		000000000000000000000022 /* MoltenMerge.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MoltenMerge.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000023 /* MoltenMergeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000001 /* MoltenMergeApp.swift */; };
+		000000000000000000000024 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000002 /* ContentView.swift */; };
+		000000000000000000000025 /* Game/MergeModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000003 /* Game/MergeModels.swift */; };
+		000000000000000000000026 /* Game/NativeAcceptance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000004 /* Game/NativeAcceptance.swift */; };
+		000000000000000000000027 /* Game/Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000005 /* Game/Palette.swift */; };
+		000000000000000000000028 /* Game/SoundManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000006 /* Game/SoundManager.swift */; };
+		000000000000000000000029 /* Game/Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000007 /* Game/Haptics.swift */; };
+		00000000000000000000002A /* Game/AdsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000008 /* Game/AdsManager.swift */; };
+		00000000000000000000002B /* Game/StoreManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000009 /* Game/StoreManager.swift */; };
+		00000000000000000000002C /* Game/GlassRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000A /* Game/GlassRenderer.swift */; };
+		00000000000000000000002D /* Game/MergeScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000B /* Game/MergeScene.swift */; };
+		00000000000000000000002E /* Views/GameView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000C /* Views/GameView.swift */; };
+		00000000000000000000002F /* Views/GameOverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000D /* Views/GameOverView.swift */; };
+		000000000000000000000030 /* Views/SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000E /* Views/SettingsView.swift */; };
+		000000000000000000000031 /* Game/ForgeProgression.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000F /* Game/ForgeProgression.swift */; };
+		000000000000000000000032 /* Views/ForgeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000010 /* Views/ForgeView.swift */; };
+		000000000000000000000033 /* Views/CodexView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000011 /* Views/CodexView.swift */; };
+		000000000000000000000034 /* Game/DailyChallenge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000012 /* Game/DailyChallenge.swift */; };
+		000000000000000000000035 /* Game/WeeklyEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000013 /* Game/WeeklyEvents.swift */; };
+		000000000000000000000036 /* Game/Achievements.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000014 /* Game/Achievements.swift */; };
+		000000000000000000000037 /* Game/JarTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000015 /* Game/JarTools.swift */; };
+		000000000000000000000038 /* Game/Cosmetics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000016 /* Game/Cosmetics.swift */; };
+		000000000000000000000039 /* Game/GameCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000017 /* Game/GameCenter.swift */; };
+		00000000000000000000003A /* Views/RetentionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000018 /* Views/RetentionViews.swift */; };
+		00000000000000000000003B /* Game/GameModes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000019 /* Game/GameModes.swift */; };
+		00000000000000000000003C /* Game/SupernovaForge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001A /* Game/SupernovaForge.swift */; };
+		00000000000000000000003D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001B /* Assets.xcassets */; };
+		00000000000000000000003E /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001C /* PrivacyInfo.xcprivacy */; };
+		00000000000000000000003F /* SpriteKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001E /* SpriteKit.framework */; };
+		000000000000000000000040 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001F /* AVFoundation.framework */; };
+		000000000000000000000041 /* StoreKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 000000000000000000000020 /* StoreKit.framework */; };
+		000000000000000000000042 /* GameKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 000000000000000000000021 /* GameKit.framework */; };
+		000000000000000000000043 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/googleads/swift-package-manager-google-mobile-ads"; requirement = {kind = upToNextMajorVersion; minimumVersion = 11.0.0; }; };
+		000000000000000000000044 /* GoogleMobileAds */ = {isa = XCSwiftPackageProductDependency; package = 000000000000000000000043 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */; productName = GoogleMobileAds; };
+		000000000000000000000045 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (
+			000000000000000000000023 /* MoltenMergeApp.swift in Sources */,
+			000000000000000000000024 /* ContentView.swift in Sources */,
+			000000000000000000000025 /* Game/MergeModels.swift in Sources */,
+			000000000000000000000026 /* Game/NativeAcceptance.swift in Sources */,
+			000000000000000000000027 /* Game/Palette.swift in Sources */,
+			000000000000000000000028 /* Game/SoundManager.swift in Sources */,
+			000000000000000000000029 /* Game/Haptics.swift in Sources */,
+			00000000000000000000002A /* Game/AdsManager.swift in Sources */,
+			00000000000000000000002B /* Game/StoreManager.swift in Sources */,
+			00000000000000000000002C /* Game/GlassRenderer.swift in Sources */,
+			00000000000000000000002D /* Game/MergeScene.swift in Sources */,
+			00000000000000000000002E /* Views/GameView.swift in Sources */,
+			00000000000000000000002F /* Views/GameOverView.swift in Sources */,
+			000000000000000000000030 /* Views/SettingsView.swift in Sources */,
+			000000000000000000000031 /* Game/ForgeProgression.swift in Sources */,
+			000000000000000000000032 /* Views/ForgeView.swift in Sources */,
+			000000000000000000000033 /* Views/CodexView.swift in Sources */,
+			000000000000000000000034 /* Game/DailyChallenge.swift in Sources */,
+			000000000000000000000035 /* Game/WeeklyEvents.swift in Sources */,
+			000000000000000000000036 /* Game/Achievements.swift in Sources */,
+			000000000000000000000037 /* Game/JarTools.swift in Sources */,
+			000000000000000000000038 /* Game/Cosmetics.swift in Sources */,
+			000000000000000000000039 /* Game/GameCenter.swift in Sources */,
+			00000000000000000000003A /* Views/RetentionViews.swift in Sources */,
+			00000000000000000000003B /* Game/GameModes.swift in Sources */,
+			00000000000000000000003C /* Game/SupernovaForge.swift in Sources */,
 		); runOnlyForDeploymentPostprocessing = 0; };
-		00000000000000000000002A /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (
-			000000000000000000000024 /* SpriteKit.framework in Frameworks */,
-			000000000000000000000025 /* AVFoundation.framework in Frameworks */,
-			000000000000000000000026 /* StoreKit.framework in Frameworks */,
+		000000000000000000000046 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (
+			00000000000000000000003F /* SpriteKit.framework in Frameworks */,
+			000000000000000000000040 /* AVFoundation.framework in Frameworks */,
+			000000000000000000000041 /* StoreKit.framework in Frameworks */,
+			000000000000000000000042 /* GameKit.framework in Frameworks */,
 		); runOnlyForDeploymentPostprocessing = 0; };
-		00000000000000000000002B /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (
-			000000000000000000000022 /* Assets.xcassets in Resources */,
-			000000000000000000000023 /* PrivacyInfo.xcprivacy in Resources */,
+		000000000000000000000047 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (
+			00000000000000000000003D /* Assets.xcassets in Resources */,
+			00000000000000000000003E /* PrivacyInfo.xcprivacy in Resources */,
 		); runOnlyForDeploymentPostprocessing = 0; };
-		00000000000000000000002D /* Views */ = {isa = PBXGroup; children = (
-			00000000000000000000000B,
+		000000000000000000000049 /* Views */ = {isa = PBXGroup; children = (
 			00000000000000000000000C,
 			00000000000000000000000D,
+			00000000000000000000000E,
+			000000000000000000000010,
+			000000000000000000000011,
+			000000000000000000000018,
 		); sourceTree = "<group>"; };
-		00000000000000000000002C /* Game */ = {isa = PBXGroup; children = (
+		000000000000000000000048 /* Game */ = {isa = PBXGroup; children = (
 			000000000000000000000003,
 			000000000000000000000004,
 			000000000000000000000005,
@@ -83,52 +128,62 @@
 			000000000000000000000008,
 			000000000000000000000009,
 			00000000000000000000000A,
+			00000000000000000000000B,
+			00000000000000000000000F,
+			000000000000000000000012,
+			000000000000000000000013,
+			000000000000000000000014,
+			000000000000000000000015,
+			000000000000000000000016,
+			000000000000000000000017,
+			000000000000000000000019,
+			00000000000000000000001A,
 		); sourceTree = "<group>"; };
-		00000000000000000000002E /* MoltenMerge */ = {isa = PBXGroup; children = (
+		00000000000000000000004A /* MoltenMerge */ = {isa = PBXGroup; children = (
 			000000000000000000000001,
 			000000000000000000000002,
-			000000000000000000000010,
-			00000000000000000000000E,
-			00000000000000000000000F,
-			00000000000000000000002C,
-			00000000000000000000002D,
+			00000000000000000000001D,
+			00000000000000000000001B,
+			00000000000000000000001C,
+			000000000000000000000048,
+			000000000000000000000049,
 		); path = MoltenMerge; sourceTree = "<group>"; };
-		00000000000000000000002F /* Products */ = {isa = PBXGroup; children = (
-			000000000000000000000014,
+		00000000000000000000004B /* Products */ = {isa = PBXGroup; children = (
+			000000000000000000000022,
 		); sourceTree = "<group>"; };
-		000000000000000000000030 = {isa = PBXGroup; children = (
-			00000000000000000000002E,
-			00000000000000000000002F,
+		00000000000000000000004C = {isa = PBXGroup; children = (
+			00000000000000000000004A,
+			00000000000000000000004B,
 		); sourceTree = "<group>"; };
-		000000000000000000000031 /* MoltenMerge */ = {isa = PBXNativeTarget; buildConfigurationList = 000000000000000000000032 /* Build configuration list for PBXNativeTarget "MoltenMerge" */; buildPhases = (
-			000000000000000000000029 /* Sources */,
-			00000000000000000000002A /* Frameworks */,
-			00000000000000000000002B /* Resources */,
+		00000000000000000000004D /* MoltenMerge */ = {isa = PBXNativeTarget; buildConfigurationList = 00000000000000000000004E /* Build configuration list for PBXNativeTarget "MoltenMerge" */; buildPhases = (
+			000000000000000000000045 /* Sources */,
+			000000000000000000000046 /* Frameworks */,
+			000000000000000000000047 /* Resources */,
 		); buildRules = (
 		); dependencies = (
 		); name = MoltenMerge;
 			packageProductDependencies = (
-				000000000000000000000028 /* GoogleMobileAds */,
+				000000000000000000000044 /* GoogleMobileAds */,
 			);
-		productName = MoltenMerge; productReference = 000000000000000000000014 /* MoltenMerge.app */; productType = "com.apple.product-type.application"; };
-		000000000000000000000033 /* Project object */ = {
+		productName = MoltenMerge; productReference = 000000000000000000000022 /* MoltenMerge.app */; productType = "com.apple.product-type.application"; };
+		00000000000000000000004F /* Project object */ = {
 			isa = PBXProject;
-			buildConfigurationList = 000000000000000000000034 /* Build configuration list for PBXProject */;
+			buildConfigurationList = 000000000000000000000050 /* Build configuration list for PBXProject */;
 			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			packageReferences = (
-				000000000000000000000027 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */,
+				000000000000000000000043 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */,
 			);
-			mainGroup = 000000000000000000000030;
-			productRefGroup = 00000000000000000000002F /* Products */;
+			mainGroup = 00000000000000000000004C;
+			productRefGroup = 00000000000000000000004B /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				000000000000000000000031 /* MoltenMerge */,
+				00000000000000000000004D /* MoltenMerge */,
 			);
 		};
-		000000000000000000000035 /* project:Debug */ = {isa = XCBuildConfiguration; buildSettings = {
+		000000000000000000000051 /* project:Debug */ = {isa = XCBuildConfiguration; buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -152,7 +207,7 @@
 			};
 			name = Debug;
 			};
-		000000000000000000000036 /* project:Release */ = {isa = XCBuildConfiguration; buildSettings = {
+		000000000000000000000052 /* project:Release */ = {isa = XCBuildConfiguration; buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -177,8 +232,8 @@
 			};
 			name = Release;
 			};
-		000000000000000000000034 /* Build configuration list for PBXProject */ = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000035 /* Debug */, 000000000000000000000036 /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		000000000000000000000037 /* target:Debug */ = {isa = XCBuildConfiguration; buildSettings = {
+		000000000000000000000050 /* Build configuration list for PBXProject */ = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000051 /* Debug */, 000000000000000000000052 /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		000000000000000000000053 /* target:Debug */ = {isa = XCBuildConfiguration; buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
@@ -193,10 +248,12 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
 			name = Debug;
 			};
-		000000000000000000000038 /* target:Release */ = {isa = XCBuildConfiguration; buildSettings = {
+		000000000000000000000054 /* target:Release */ = {isa = XCBuildConfiguration; buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
@@ -215,7 +272,7 @@
 			};
 			name = Release;
 			};
-		000000000000000000000032 /* Build configuration list for PBXNativeTarget "MoltenMerge" */ = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000037 /* Debug */, 000000000000000000000038 /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		00000000000000000000004E /* Build configuration list for PBXNativeTarget "MoltenMerge" */ = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000053 /* Debug */, 000000000000000000000054 /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 	};
-	rootObject = 000000000000000000000033 /* Project object */;
+	rootObject = 00000000000000000000004F /* Project object */;
 }
