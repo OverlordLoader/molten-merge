@@ -476,38 +476,38 @@ enum GlassRenderer {
             ? UIColor(red: 0.30, green: 0.42, blue: 0.60, alpha: 1)
             : UIColor(red: 0.45, green: 0.33, blue: 0.13, alpha: 1)
         let obsidian = UIColor(white: 0.13, alpha: 1)
-        let displayRadius = radius * 0.72
-        let hubY = displayRadius + 10
+        let displayRadius = radius * 0.88
+        let hubY = displayRadius + 16
         // Held orb, at 0.72 scale — art in Classic, procedural elsewhere.
         let held = mergeBlobNode(radius: radius, tier: tier, theme: theme)
-        held.setScale(0.72)
+        held.setScale(0.88)
         held.name = "heldOrb"
         root.addChild(held)
         // Stem: hub up to the mount bar.
-        let stem = SKShapeNode(rectOf: CGSize(width: 6, height: 8))
-        stem.position = CGPoint(x: 0, y: hubY + 4)
+        let stem = SKShapeNode(rectOf: CGSize(width: 9, height: 14))
+        stem.position = CGPoint(x: 0, y: hubY + 7)
         stem.fillColor = obsidian
         stem.strokeColor = .clear
         stem.zPosition = 2
         root.addChild(stem)
         // Mount bar: brass, spans the prongs. At hubY + 12 so the whole
         // assembly tops out inside the dropper zone (see layoutJar).
-        let mount = SKShapeNode(rectOf: CGSize(width: 36, height: 7), cornerRadius: 3)
-        mount.position = CGPoint(x: 0, y: hubY + 12)
+        let mount = SKShapeNode(rectOf: CGSize(width: 58, height: 10), cornerRadius: 5)
+        mount.position = CGPoint(x: 0, y: hubY + 18)
         mount.fillColor = brass
         mount.strokeColor = brassDark
         mount.lineWidth = 1
         mount.zPosition = 2
         root.addChild(mount)
         // Hub: brass disc with an ember gem.
-        let hub = SKShapeNode(circleOfRadius: 9)
+        let hub = SKShapeNode(circleOfRadius: 14)
         hub.position = CGPoint(x: 0, y: hubY)
         hub.fillColor = brass
         hub.strokeColor = brassDark
         hub.lineWidth = 1.5
         hub.zPosition = 2
         root.addChild(hub)
-        let gem = SKShapeNode(circleOfRadius: 4)
+        let gem = SKShapeNode(circleOfRadius: 6)
         gem.position = CGPoint(x: 0, y: hubY)
         gem.fillColor = UIColor(red: 1.0, green: 0.45, blue: 0.1, alpha: 1)
         gem.strokeColor = .clear
@@ -521,14 +521,14 @@ enum GlassRenderer {
         let prongPath = { (side: CGFloat) -> UIBezierPath in
             let path = UIBezierPath()
             path.move(to: .zero)
-            path.addQuadCurve(to: CGPoint(x: side * 33, y: -17), controlPoint: CGPoint(x: side * 38, y: -3))
-            path.addQuadCurve(to: CGPoint(x: side * 25, y: -40), controlPoint: CGPoint(x: side * 33, y: -28))
+            path.addQuadCurve(to: CGPoint(x: side * 50, y: -24), controlPoint: CGPoint(x: side * 56, y: -4))
+            path.addQuadCurve(to: CGPoint(x: side * 38, y: -58), controlPoint: CGPoint(x: side * 50, y: -40))
             return path
         }
         let prongL = SKShapeNode(path: prongPath(-1).cgPath)
         prongL.position = CGPoint(x: 0, y: hubY)
         prongL.strokeColor = brass
-        prongL.lineWidth = 5
+        prongL.lineWidth = 8
         prongL.lineCap = .round
         prongL.lineJoin = .round
         prongL.name = "prongL"
@@ -537,7 +537,7 @@ enum GlassRenderer {
         let prongR = SKShapeNode(path: prongPath(1).cgPath)
         prongR.position = CGPoint(x: 0, y: hubY)
         prongR.strokeColor = brass
-        prongR.lineWidth = 5
+        prongR.lineWidth = 8
         prongR.lineCap = .round
         prongR.lineJoin = .round
         prongR.name = "prongR"

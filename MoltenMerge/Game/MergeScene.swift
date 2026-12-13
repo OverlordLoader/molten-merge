@@ -129,7 +129,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// Claw prong half-width in points (prong path max |x| 38 +
     /// stroke 5/2, rounded up). Aim/drop clamp by this so the
     /// prongs never cross the jar walls at edge aim.
-    static let clawHalfWidth: CGFloat = 41
+    static let clawHalfWidth: CGFloat = 58
     /// Safe-area insets (points) from the SwiftUI host. The scene is
     /// full-screen (the SpriteView ignores safe areas), so the layout
     /// must reserve them explicitly — the review's §4A formula is
@@ -233,7 +233,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // would push the outer orbs through the walls).
         let xScale = interiorWidth / 342
         return reviewFixture.map { item in
-            (x: (item.x - 24) * xScale, y: 719 - item.y, tier: item.tier)
+            // Package P squat jar: compress fixture staging vertically
+            // (0.70) so the 18-orb pile sits below the new danger line;
+            // same-tier clearance verified except intentional Spark pair.
+            (x: (item.x - 24) * xScale, y: (719 - item.y) * 0.70, tier: item.tier)
         }
     }
 
@@ -437,16 +440,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// shelf instead of running underneath the chrome (r3 review:
     /// TIERS strip overlapped the jar foot in every capture). The
     /// base band crops (does not squash) to fit; see bandedJar.
-    var jarMinBaseY: CGFloat { 80 }
+    var jarMinBaseY: CGFloat { 106 }
 
     /// Actual jar foot Y in scene points (base band bottom), for
     /// the density report's screen-margin assertion.
     var jarFootY: CGFloat {
-        let jarW = jarRight - jarLeft
-        let scale = (jarW / 0.63) / 1024
-        let botBandTop = floorY + 0.005 * 1280 * scale
-        let botH = min(0.19 * 1280 * scale, max(8, botBandTop - jarMinBaseY))
-        return botBandTop - botH
+        // Package P: locked v17 foot band (135 art px) at interior scale.
+        let scale = (jarRight - jarLeft) / 709
+        return floorY - 135 * scale
     }
     private var backgroundStyle: ForgeBackgroundStyle = .classic
     private var forgeGlowLevel = 0
@@ -618,25 +619,29 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // double-counted safeBottom padding that pushed the tools
         // row 18pt into the playfield) + 14pt clearance, so a
         // floor-resting Spark is fully above the tools row.
-        let header: CGFloat = 84
-        let footer: CGFloat = 92
-        // Package J (Dec 11, Henry: "the jars look cut off"): the old
-        // 3% margin put the physics walls at the screen edge and the
-        // jar ART (whose vessel spans image x 0.13...0.87) ran ~31pt
-        // past both edges — the vessel never read as one object. The
-        // interior now takes ~79% of the width so the whole vessel
-        // sits inside the frame with margin, like the approved mock;
-        // the narrower interior also lifts Prism to ~40% of the
-        // interior width on the Package J size curve.
-        let sideMargin = max(38, size.width * 0.105)
+        // Package P (Henry Dec 12): restore the agreed locked v17
+        // composition instead of stretching its squat jar into a tall
+        // tube. Locked interior is 709 art px wide; rim-top to floor
+        // is 851 px (H/W 1.20), foot extends another 135 px, claw
+        // hangs ABOVE the rim, and chrome owns the top/bottom bands.
+        // Physics follows the art: wider interior, squat height,
+        // danger just below rim, drop point above rim. Separate
+        // functional parts (rear glass / live orbs / front glass /
+        // claw / HUD / tools) keep their own layers and hit areas.
+        let footer: CGFloat = 104
+        let sideMargin = max(30, size.width * 0.084)
         jarLeft = sideMargin
         jarRight = size.width - sideMargin
-        let available = size.height - header - footer
-        let jarHeight = available
-        mouthY = size.height - header
-        floorY = mouthY - jarHeight
-        dangerY = mouthY - (mouthY - floorY) * 0.208
-        dropY = mouthY - 49
+        let interiorW = jarRight - jarLeft
+        let artScale = interiorW / 709
+        floorY = footer + 135 * artScale + 4
+        let squatHeight = interiorW * 1.22
+        // Reserve HUD (82) + big claw zone above rim; on short
+        // scenes the jar compresses slightly rather than hiding
+        // the claw under chrome.
+        mouthY = min(floorY + squatHeight, size.height - 168)
+        dangerY = mouthY - 54
+        dropY = mouthY + 58
 
         let jarW = jarRight - jarLeft
         let midX = (jarLeft + jarRight) / 2
@@ -763,7 +768,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // §4E layer table — claw/headspace 45, front glass 40).
         let dropper = SKNode()
         dropper.name = "dropper"
-        dropper.position = CGPoint(x: aimX, y: mouthY - 49)
+        dropper.position = CGPoint(x: aimX, y: dropY)
         dropper.zPosition = ZLayer.claw
         addChild(dropper)
         dropperNode = dropper
@@ -1828,7 +1833,7 @@ extension MergeScene {
         scene.size = CGSize(width: 375, height: 667)
         scene.resizePreservingRun(to: scene.size)
         checks["spriteview_resize_rebuilds_jar"] =
-            abs(scene.jarRight - (375 - max(38, 375 * 0.105))) < 0.001 && scene.layoutSize == scene.size
+            abs(scene.jarRight - (375 - max(30, 375 * 0.084))) < 0.001 && scene.layoutSize == scene.size
         // Package F (review §4A): the jar is the screen — outer width
         // 90–95% of the scene, playable height 70–75% of it. At 375x667
         // the margins are 11.25 and the jar is 352.5 wide (94%) by
@@ -1841,8 +1846,9 @@ extension MergeScene {
         // so the whole vessel (outer ~93% of the width) sits inside
         // the frame with margin. Height band unchanged.
         checks["review_jar_is_wide_and_tall"] =
-            jarW / scene.size.width >= 0.76 && jarW / scene.size.width <= 0.85
-            && jarH / scene.size.height >= 0.70 && jarH / scene.size.height <= 0.86
+            jarW / scene.size.width >= 0.80 && jarW / scene.size.width <= 0.86
+            && jarH / jarW >= 1.05 && jarH / jarW <= 1.30
+            && scene.jarFootY >= 104
         // Package H (review A2-4; Package H1 raises the floor 72 →
         // 80): the header is max(80, 0.10*H - safeTop), not a fixed
         // 86pt. On a notched phone (safeTop 47) the mouth sits at
@@ -1854,8 +1860,9 @@ extension MergeScene {
         // Package J: scene space is already inside the safe area;
         // mouth = H - 84 header, jar = H - 84 - 92 (no double reserve).
         checks["header_is_80pt_floor_on_notched_phone"] =
-            headerScene.playLayout.mouth == 759 - 84
-            && headerJarH == 759 - 84 - 92
+            headerScene.playLayout.mouth <= 759 - 168
+            && headerJarH / (headerScene.playLayout.right - headerScene.playLayout.left) >= 1.15
+            && headerJarH / (headerScene.playLayout.right - headerScene.playLayout.left) <= 1.30
         // Package H1: the retention strip's five cells must read in
         // full. Package H's one-line cells truncated mid-word ("QUEST
         // 3/5 me…", "STRE…", "NEXT…") because label + value on one

@@ -1620,13 +1620,13 @@ struct GameView: View {
                                             Image(systemName: used ? "checkmark.circle.fill" : (earned ? tool.systemImage : "lock.fill"))
                                             Text(tool.name)
                                         }
-                                        .font(.subheadline.weight(.bold))
+                                        .font(.headline.weight(.bold))
                                         Text(used ? "USED" : (earned ? "READY" : "LOCKED"))
                                             .font(.system(size: 9, weight: .black))
                                             .foregroundColor(.white.opacity(0.65))
                                     }
                                     .foregroundColor(.white.opacity(earned ? 0.95 : 0.45))
-                                    .frame(width: toolWidth, height: 44)
+                                    .frame(width: toolWidth, height: 52)
                                     .background(ready ? (store.selectedTheme == .frostbite
                                         ? Color(red: 0.10, green: 0.28, blue: 0.48)
                                         : Color(red: 0.32, green: 0.22, blue: 0.08))
@@ -1656,7 +1656,7 @@ struct GameView: View {
                             .foregroundColor(.white.opacity(0.55))
                         ForEach(BlobTier.allCases) { tier in
                             BlobPreviewView(tier: tier, theme: store.selectedTheme,
-                                            size: 24, proportionalAnchor: .prism).equatable()
+                                            size: 32, proportionalAnchor: .prism).equatable()
                             if tier != .prism {
                                 Image(systemName: "chevron.right")
                                     .font(.caption2.weight(.bold))
