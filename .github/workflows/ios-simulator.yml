@@ -15,7 +15,6 @@ concurrency:
   cancel-in-progress: false
 jobs:
   simulator:
-    if: github.event.repository.private == false
     runs-on: macos-15
     timeout-minutes: 25
     steps:
