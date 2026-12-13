@@ -129,7 +129,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// Claw prong half-width in points (prong path max |x| 38 +
     /// stroke 5/2, rounded up). Aim/drop clamp by this so the
     /// prongs never cross the jar walls at edge aim.
-    static let clawHalfWidth: CGFloat = 58
+    static let clawHalfWidth: CGFloat = 44
     /// Safe-area insets (points) from the SwiftUI host. The scene is
     /// full-screen (the SpriteView ignores safe areas), so the layout
     /// must reserve them explicitly — the review's §4A formula is
@@ -236,7 +236,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             // Package P squat jar: compress fixture staging vertically
             // (0.70) so the 18-orb pile sits below the new danger line;
             // same-tier clearance verified except intentional Spark pair.
-            (x: (item.x - 24) * xScale, y: (719 - item.y) * 0.70, tier: item.tier)
+            (x: (item.x - 24) * xScale, y: (719 - item.y) * 0.62, tier: item.tier)
         }
     }
 
@@ -639,9 +639,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // Reserve HUD (82) + big claw zone above rim; on short
         // scenes the jar compresses slightly rather than hiding
         // the claw under chrome.
-        mouthY = min(floorY + squatHeight, size.height - 168)
+        mouthY = min(floorY + squatHeight, size.height - 190)
         dangerY = mouthY - 54
-        dropY = mouthY + 58
+        dropY = mouthY + 36
 
         let jarW = jarRight - jarLeft
         let midX = (jarLeft + jarRight) / 2
@@ -822,7 +822,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             } else {
                 centerX = min(max(aimX - 92, 60), size.width - 60)
             }
-            pill.position = CGPoint(x: centerX, y: dropY + 6)
+            pill.position = CGPoint(x: 62, y: dropY + 18)
         } else {
             pill.isHidden = true
         }
@@ -886,7 +886,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             let blob = BlobNode(tier: spec.tier, theme: theme)
             blob.position = CGPoint(
                 x: jarLeft + CGFloat(spec.x) * (jarRight - jarLeft),
-                y: floorY + CGFloat(spec.lift))
+                y: floorY + CGFloat(spec.lift) * 0.85)
             world.addChild(blob)
         }
     }
@@ -1860,7 +1860,7 @@ extension MergeScene {
         // Package J: scene space is already inside the safe area;
         // mouth = H - 84 header, jar = H - 84 - 92 (no double reserve).
         checks["header_is_80pt_floor_on_notched_phone"] =
-            headerScene.playLayout.mouth <= 759 - 168
+            headerScene.playLayout.mouth <= 759 - 190
             && headerJarH / (headerScene.playLayout.right - headerScene.playLayout.left) >= 1.15
             && headerJarH / (headerScene.playLayout.right - headerScene.playLayout.left) <= 1.30
         // Package H1: the retention strip's five cells must read in

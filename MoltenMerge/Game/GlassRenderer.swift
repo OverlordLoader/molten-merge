@@ -477,7 +477,7 @@ enum GlassRenderer {
             : UIColor(red: 0.45, green: 0.33, blue: 0.13, alpha: 1)
         let obsidian = UIColor(white: 0.13, alpha: 1)
         let displayRadius = radius * 0.88
-        let hubY = displayRadius + 16
+        let hubY = displayRadius + 8
         // Held orb, at 0.72 scale — art in Classic, procedural elsewhere.
         let held = mergeBlobNode(radius: radius, tier: tier, theme: theme)
         held.setScale(0.88)
@@ -493,7 +493,7 @@ enum GlassRenderer {
         // Mount bar: brass, spans the prongs. At hubY + 12 so the whole
         // assembly tops out inside the dropper zone (see layoutJar).
         let mount = SKShapeNode(rectOf: CGSize(width: 58, height: 10), cornerRadius: 5)
-        mount.position = CGPoint(x: 0, y: hubY + 18)
+        mount.position = CGPoint(x: 0, y: hubY + 13)
         mount.fillColor = brass
         mount.strokeColor = brassDark
         mount.lineWidth = 1
