@@ -11,8 +11,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ios-simulator-${{ github.repository }}
-  cancel-in-progress: false
+  group: ios-simulator-${{ github.head_ref }}
+  cancel-in-progress: true
 jobs:
   simulator:
     runs-on: macos-15
