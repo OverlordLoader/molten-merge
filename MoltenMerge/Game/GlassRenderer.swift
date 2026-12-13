@@ -459,14 +459,16 @@ enum GlassRenderer {
     /// that grip the held orb. Built procedurally (shapes, not a sprite):
     /// no dropper art was supplied, and a mechanism should read as one.
     ///
-    /// The prongs are sized once, for the largest droppable orb (Ruby,
-    /// radius 37) — the claw is a fixed mechanism that holds any tier,
-    /// so only the held orb swaps when the current tier changes. The
-    /// caller rebuilds the "heldOrb" child; the prongs and mount stay.
-    /// Local origin is the held orb's centre. Prong nodes are named
-    /// "prongL"/"prongR" and pivot at the hub, so the release animation
-    /// rotates them open around the hub point. `radius` is the tier's
-    /// physics radius; the held orb shows at 0.72 scale.
+    /// The prongs are sized once, for the largest droppable orb
+    /// (Ruby, radius 36) — the claw is a fixed mechanism that holds
+    /// any tier, so only the held orb swaps when the tier changes.
+    /// Package P r20: span shrank 120 -> 88pt (prong max |x| 40 +
+    /// stroke) to match locked v17's claw (~83pt at 393pt width;
+    /// the 120pt claw was 45% wider than the lock). Local origin
+    /// is the held orb's centre. Prong nodes are named
+    /// "prongL"/"prongR" and pivot at the hub, so the release
+    /// animation rotates them open around the hub point. `radius`
+    /// is the tier's physics radius; held orb shows at 0.88 scale.
     static func dropperContents(radius: CGFloat, tier: BlobTier, theme: BlobTheme) -> SKNode {
         let root = SKNode()
         let brass = theme == .frostbite
@@ -478,7 +480,7 @@ enum GlassRenderer {
         let obsidian = UIColor(white: 0.13, alpha: 1)
         let displayRadius = radius * 0.88
         let hubY = displayRadius + 8
-        // Held orb, at 0.72 scale — art in Classic, procedural elsewhere.
+        // Held orb, at 0.88 scale — art in Classic, procedural elsewhere.
         let held = mergeBlobNode(radius: radius, tier: tier, theme: theme)
         held.setScale(0.88)
         held.name = "heldOrb"
@@ -490,9 +492,9 @@ enum GlassRenderer {
         stem.strokeColor = .clear
         stem.zPosition = 2
         root.addChild(stem)
-        // Mount bar: brass, spans the prongs. At hubY + 12 so the whole
-        // assembly tops out inside the dropper zone (see layoutJar).
-        let mount = SKShapeNode(rectOf: CGSize(width: 58, height: 10), cornerRadius: 5)
+        // Mount bar: brass, spans the hub. Top = hubY + 18; whole
+        // assembly tops out at dropY + 0.88r + 26 (see layoutJar).
+        let mount = SKShapeNode(rectOf: CGSize(width: 48, height: 10), cornerRadius: 5)
         mount.position = CGPoint(x: 0, y: hubY + 13)
         mount.fillColor = brass
         mount.strokeColor = brassDark
@@ -500,14 +502,14 @@ enum GlassRenderer {
         mount.zPosition = 2
         root.addChild(mount)
         // Hub: brass disc with an ember gem.
-        let hub = SKShapeNode(circleOfRadius: 14)
+        let hub = SKShapeNode(circleOfRadius: 12)
         hub.position = CGPoint(x: 0, y: hubY)
         hub.fillColor = brass
         hub.strokeColor = brassDark
         hub.lineWidth = 1.5
         hub.zPosition = 2
         root.addChild(hub)
-        let gem = SKShapeNode(circleOfRadius: 6)
+        let gem = SKShapeNode(circleOfRadius: 5)
         gem.position = CGPoint(x: 0, y: hubY)
         gem.fillColor = UIColor(red: 1.0, green: 0.45, blue: 0.1, alpha: 1)
         gem.strokeColor = .clear
@@ -516,19 +518,20 @@ enum GlassRenderer {
         // Prongs: from the hub, curving out then in to grip the orb's
         // upper half. Paths are drawn relative to the prong node's
         // position (the hub), so a rotation opens the claw around it.
-        // Sized for Ruby (radius 37, display 27): the tip lands just
-        // below the equator of a Ruby orb, higher on smaller tiers.
+        // Sized for Ruby (radius 36, display 31.7): tip at hubY - 52
+        // lands below a Ruby orb's equator, higher on smaller tiers
+        // (Spark tip = mouth + 4.3, above the rim).
         let prongPath = { (side: CGFloat) -> UIBezierPath in
             let path = UIBezierPath()
             path.move(to: .zero)
-            path.addQuadCurve(to: CGPoint(x: side * 50, y: -24), controlPoint: CGPoint(x: side * 56, y: -4))
-            path.addQuadCurve(to: CGPoint(x: side * 38, y: -58), controlPoint: CGPoint(x: side * 50, y: -40))
+            path.addQuadCurve(to: CGPoint(x: side * 36, y: -20), controlPoint: CGPoint(x: side * 40, y: -3))
+            path.addQuadCurve(to: CGPoint(x: side * 27, y: -52), controlPoint: CGPoint(x: side * 36, y: -36))
             return path
         }
         let prongL = SKShapeNode(path: prongPath(-1).cgPath)
         prongL.position = CGPoint(x: 0, y: hubY)
         prongL.strokeColor = brass
-        prongL.lineWidth = 8
+        prongL.lineWidth = 7
         prongL.lineCap = .round
         prongL.lineJoin = .round
         prongL.name = "prongL"
@@ -537,7 +540,7 @@ enum GlassRenderer {
         let prongR = SKShapeNode(path: prongPath(1).cgPath)
         prongR.position = CGPoint(x: 0, y: hubY)
         prongR.strokeColor = brass
-        prongR.lineWidth = 8
+        prongR.lineWidth = 7
         prongR.lineCap = .round
         prongR.lineJoin = .round
         prongR.name = "prongR"

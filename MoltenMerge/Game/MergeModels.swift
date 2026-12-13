@@ -379,8 +379,12 @@ enum MergeGame {
     static let hotGravityScale: CGFloat = 1.2
     /// While hot, the danger line drops this many points: the line
     /// visibly tightens for as long as the heat lasts. The grace timer
-    /// itself is untouched — the tension IS the game.
-    static let hotDangerInset: CGFloat = 28
+    /// itself is untouched — the tension IS the game. Package P r20
+    /// retune 28 -> 20: in the squat jar danger sits 54 below the
+    /// rim, so 28 ate 52% of rim headroom (8.1% of danger height
+    /// vs 5.9% in the tall jar); 20 scales with danger height
+    /// (28 * 345/477 = 20.2) and eats 37% of headroom.
+    static let hotDangerInset: CGFloat = 20
     /// Merge-pop shockwave (code breakdown S1): radius is this multiple
     /// of the newborn orb's radius, linear falloff, applied as a velocity
     /// impulse to neighbours — never a teleport, never a pile rebuild.

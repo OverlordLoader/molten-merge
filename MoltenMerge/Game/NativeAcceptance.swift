@@ -1459,24 +1459,28 @@ enum NativeAcceptance {
             // Fill derivation: fill = sum(pi r^2) / (interiorW x
             // (danger-floor)). A settled pile packs at ~0.78 disk
             // area per occupied rectangle, so fill 0.50 = pile
-            // occupying 0.50/0.78 = 64% of the danger region, which
-            // is 79.2% of jar height => pile ~51% of jar height.
-            // Gate fill >= 0.50; the generator stops at 0.53 so the
-            // check has margin instead of threading the threshold.
+            // occupying 0.50/0.78 = 64% of the danger region.
+            // Package P squat jar (393pt): danger region
+            // 327 x 345 = 112,722pt2, jar height 399, so fill
+            // 0.50 => pile ~221pt = 55% of jar height, matching
+            // the locked mock's composition. Gate fill >= 0.50;
+            // the generator stops at 0.53 so the check has margin
+            // instead of threading the threshold. (Henry's Dec 10
+            // 20-40 / fill>=0.65 gate was re-derived in Package
+            // J/K after the framing fix; this is the governing
+            // gate, and P-geometry evidence is still owed — CI
+            // skipped on the private repo, no run on squat jar.)
             //
-            // Count derivation: at fill 0.50-0.58 the region
-            // (~318 x ~477 = ~152k pt2 on 402pt phones) holds
-            // 76-88k pt2 of disks. Settled mean disk area for this
-            // ladder/mix is ~2,800-3,800 pt2 (Package N tier areas
-            // 616 / 1,134 / 2,124 / 4,072 / 8,495 / 17,203 — top
-            // tiers 104/148), giving ~20-31 orbs; the band stays
-            // 18...34 to allow Prism-heavy
-            // (fewer, bigger) and Spark-heavy (more, smaller)
-            // boards. Package L: the band SCALES with region area
-            // per device (band = 18...34 x region/151,420, derived
-            // in code below) — SE's region is 27% smaller and the
-            // unscaled band failed there while CI stayed green
-            // (r3 review). Selection honesty: the generator retries
+            // Count derivation: at fill 0.50-0.58 the P region
+            // (112,722pt2 at 393pt) holds 56-65k pt2 of disks.
+            // Settled mean disk area for this ladder/mix is
+            // ~2,800-3,800 pt2 (Package N tier areas 616 / 1,134 /
+            // 2,124 / 4,072 / 8,495 / 17,203 — top tiers 104/148),
+            // giving ~15-23 orbs. The band SCALES with region
+            // area per device (band = 18...34 x region/151,420,
+            // derived in code below): 13...26 at 393pt, 8...17
+            // at 375x647 (region 73,505). Selection honesty: the
+            // generator retries
             // up to 5 fixed seeds and selects the first board
             // meeting the composition criteria — that IS selection
             // for the screenshot, stated plainly. Every attempt
@@ -1645,8 +1649,10 @@ enum NativeAcceptance {
                 settled = liveScene.densityGateMetrics()
                 layout = liveScene.playLayout
                 // Per-device count band: 18...34 derived at region
-                // 151,420pt2 (402pt phone), scaled by this device's
-                // region area. SE (110,500) -> 13...25; Max scales up.
+                // 151,420pt2 (pre-P tall jar), scaled by this
+                // device's region area. P squat: 393pt region
+                // 112,722 -> 13...26; 375x647 region 73,505 ->
+                // 8...17; Max region 136,831 -> 16...31.
                 let regionArea = Double(layout.right - layout.left)
                     * Double(layout.danger - layout.floor)
                 let bandScale = regionArea / 151_420
@@ -1735,6 +1741,14 @@ enum NativeAcceptance {
                 checks["density_gate_prism_present"] =
                     (settled.tierCounts[BlobTier.prism.name] ?? 0) >= 1
             }
+            // r20: foot/tools clearance asserted, not only
+            // reported (r19). Foot bottom must clear the actual
+            // 94pt SwiftUI footer by >= 10pt; floor must clear
+            // the 104pt reserve by >= 50pt.
+            checks["jar_foot_clears_footer"] =
+                liveScene.jarFootY - MergeScene.footerActualHeight >= 10
+            checks["floor_clears_footer_reserve"] =
+                layout.floor - MergeScene.footerReserve >= 50
             densityGateReport = ["count": settled.count, "fill": Double(settled.fill),
                                  "top": Double(settled.top), "drops": drops,
                                  "acceptedDrops": accepted, "attempts": attempts,

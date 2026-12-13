@@ -126,10 +126,30 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private var dangerLabelNode: SKLabelNode?
     private var guideLine: SKSpriteNode?
     private var aimX: CGFloat = 0
-    /// Claw prong half-width in points (prong path max |x| 38 +
-    /// stroke 5/2, rounded up). Aim/drop clamp by this so the
-    /// prongs never cross the jar walls at edge aim.
+    /// Claw prong visual half-width in points (prong path max
+    /// |x| 40 + stroke 7/2, rounded up; Package P r20 shrank the
+    /// claw span 120 -> 88pt to match locked v17's ~83pt claw at
+    /// 393pt width). Aim/drop do NOT clamp by this: the clamp is
+    /// orb radius + 8 (see aimClamp), so corners stay feedable
+    /// (8pt dead zone per tier) and the prongs overhang the rim
+    /// at edge aim, as the locked art shows. Prongs stay
+    /// on-screen: jarLeft >= 30, aim min jarLeft + 22 (Spark),
+    /// prong reach 44 -> leftmost prong x >= 8.
     static let clawHalfWidth: CGFloat = 44
+    /// HUD height below the safe area (42 + gap 2 + 36 + top
+    /// padding 2, GameView HUDView) and the footer reserve the
+    /// scene keeps below the jar foot (actual SwiftUI footer is
+    /// 94pt: tools 52 + 2 + spacing 2 + tier strip 34 + bottom
+    /// 4; reserve 104 leaves the foot 14pt clear of the tools).
+    static let hudHeight: CGFloat = 82
+    static let footerReserve: CGFloat = 104
+    static let footerActualHeight: CGFloat = 94
+    /// Aim/drop clamp inset from each jar wall for a tier:
+    /// orb radius + 8pt, so every droppable tier keeps an 8pt
+    /// corner dead zone instead of the old claw-width clamp's
+    /// 30pt (Spark) / 8pt (Ruby). Aim range at 393pt interior
+    /// 327: Spark 86.5%, Ruby 73.1% of interior.
+    static func aimClamp(radius: CGFloat) -> CGFloat { radius + 8 }
     /// Safe-area insets (points) from the SwiftUI host. The scene is
     /// full-screen (the SpriteView ignores safe areas), so the layout
     /// must reserve them explicitly — the review's §4A formula is
@@ -137,9 +157,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// harness creates scenes directly and leaves these at 0.
     var safeTop: CGFloat = 0
     var safeBottom: CGFloat = 0
-    /// The brass/obsidian dropper claw holding the current orb, hanging
-    /// INSIDE the jar headspace (center 49pt below the mouth, review
-    /// §4A) and tracking the aim.
+    /// The brass/obsidian dropper claw holding the current orb,
+    /// above the rim (center dropY = mouthY + 36, Package P) and
+    /// tracking the aim.
     private var dropperNode: SKNode?
     /// Foreground glass: the jar frame orbs render beneath (z 5).
     private var jarForegroundNode: SKNode?
@@ -170,8 +190,8 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// playable bounds in scene points. The staging code in
     /// NativeAcceptance must read these, never its own constants, so a
     /// layout change never silently de-syncs the test pile.
-    var playLayout: (left: CGFloat, right: CGFloat, floor: CGFloat, mouth: CGFloat, danger: CGFloat) {
-        (jarLeft, jarRight, floorY, mouthY, dangerY)
+    var playLayout: (left: CGFloat, right: CGFloat, floor: CGFloat, mouth: CGFloat, danger: CGFloat, drop: CGFloat) {
+        (jarLeft, jarRight, floorY, mouthY, dangerY, dropY)
     }
 
     /// The review's 18-piece visual regression fixture (ChatGPT review
@@ -217,10 +237,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     static let reviewFixture: [(tier: BlobTier, x: CGFloat, y: CGFloat)] = [
         (.prism, 79.0, 664.0), (.prism, 262.0, 664.0), (.star, 313.0, 674.0),
         (.ruby, 277.5, 599.0), (.star, 202.5, 563.4), (.flame, 337.0, 568.2),
-        (.flame, 68.6, 580.1), (.ember, 145.0, 622.4), (.star, 93.2, 509.8),
+        (.flame, 68.6, 580.1), (.ember, 145.0, 622.4), (.star, 85.0, 509.8),
         (.ruby, 172.7, 485.9), (.ruby, 329.0, 501.7), (.flame, 123.0, 441.0),
         (.ember, 261.4, 529.4), (.spark, 295.6, 548.1), (.ember, 344.0, 443.6),
-        (.ruby, 329.0, 385.5), (.spark, 40.0, 478.9), (.spark, 40.6, 454.9),
+        (.ruby, 270.0, 410.0), (.spark, 40.0, 478.9), (.spark, 40.6, 430.9),
     ]
 
     /// Absolute offsets from (jarLeft, floorY) for the review fixture,
@@ -234,8 +254,15 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let xScale = interiorWidth / 342
         return reviewFixture.map { item in
             // Package P squat jar: compress fixture staging vertically
-            // (0.70) so the 18-orb pile sits below the new danger line;
-            // same-tier clearance verified except intentional Spark pair.
+            // (0.62) so the 18-orb pile sits below the new danger line.
+            // r20 restage: top Ruby (329,385.5)->(270,410), left Star
+            // x 93.2->85, lower Spark y 454.9->430.9 — at 0.62 the old
+            // staging had ruby-ruby gap 0.0, star-star 1.1 (375pt),
+            // spark pair interpenetrating -13.1, and pile top 242.8
+            // above the SE danger height 235.6. Now: min non-pair
+            // same-tier gap 4.5 (375pt), spark pair gap 1.8 (touching
+            // by design), pile top 227.6 above floor — below danger
+            // on every size incl. 375x647 (235.6).
             (x: (item.x - 24) * xScale, y: (719 - item.y) * 0.62, tier: item.tier)
         }
     }
@@ -322,7 +349,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     func densityGateAimX(matchBiasOverride: CGFloat? = nil) -> CGFloat {
         let blobs = world.children.compactMap { $0 as? BlobNode }
         let r = currentTier.radius
-        let lo = jarLeft + r, hi = jarRight - r
+        // r20: bot clamps exactly like a player (radius + 8), so
+        // density reachability is not overstated vs the real aim.
+        let clamp = MergeScene.aimClamp(radius: r)
+        let lo = jarLeft + clamp, hi = jarRight - clamp
         guard hi > lo else { return (jarLeft + jarRight) / 2 }
         // Lower ladder steps are below sqrt(2), so early merging
         // drains area (top steps cross sqrt(2) since Package N);
@@ -573,62 +603,35 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     private func layoutJar() {
         layoutSize = size
-        // Package F layout (ChatGPT review §4A). Reference canvas
-        // 390x844: jar outer 372x600 (71.1% of screen height), interior
-        // 342 wide, floor y=719, danger y=254, claw center y=181 (49
-        // below the mouth). For any portrait display:
-        //   available = H - safeTop - safeBottom - header - footer
-        //   jarHeight = min(0.75*H, available), aim >= 0.70*H
-        // Header = max(80, 0.10 * H - safeTop) (Package H, review
-        // A2-4; Package H1 raises the floor 72 → 80): the old fixed
-        // 86pt below safeTop ate 11–18% of the screen instead of the
-        // review's 8–10%. The HUD content below the safe area is 82pt
-        // (score 42 + gap 2 + row-2 36 + top padding 2 — the strip is
-        // two lines again, Package H1, so its five cells read in full),
-        // so the 80pt floor tucks the mouth 2pt under the HUD —
-        // negligible, and the mouth never sits under the HUD.
-        // (The 8–10% band itself is unreachable on notched phones:
-        // safeTop 47–59pt + 82pt of HUD content already exceeds 10% of
-        // the screen height. 80pt is the floor that keeps the jar at
-        // 70–75%.) Footer 78 reserves the SwiftUI footer below the
-        // jar: tools 44 + gap 4 + stack 2 + tier 22 + bottom 4 = 76,
-        // so the floor sits 2pt above the tools row.
-        // (Count-gate fix: the old comment said 78 = tools 44 + gap 8
-        // + tier 22 + 4, but the real SwiftUI footer was 92 — the
-        // default 8pt VStack spacing + 8pt paddings were uncounted —
-        // so the tools row sat 14pt above the floor and clipped the
-        // bottom of floor-resting large orbs. GameView now trims the
-        // dead spacing instead of growing the reserve, so the jar
-        // height is untouched.) The claw hangs INSIDE the jar (center
-        // 49 below the mouth) — the old claw-above-the-mouth put the
-        // mount in the HUD zone. Danger line at 0.208 of the play
-        // height below the mouth (review: 122/587 = 0.208; the old
-        // 0.24 sat too low and shrank the pile). The floor is
-        // safeBottom + footer above the screen bottom, so the lowest
-        // orb never meets the tools (review geometry: floor 20pt
-        // above the tools top).
-        // 393x759 (safe 0): playable 569 (75.0%). 402x874 (safe 59/34):
-        // playable 623 (71.3%).
-        // Package J P0 (other-guys review): the scene already lives
-        // inside the safe area (GeometryReader size), so subtracting
-        // safeTop/safeBottom again reserved it twice and stole ~99pt
-        // of jar (524pt playable, 60% of screen, vs the documented
-        // 623pt/71%). Header 84 clears the 82pt HUD; footer 92 =
-        // 78pt SwiftUI footer (tools 44 + tier strip 26 + spacing/
-        // padding 8, inside the safe area — Package K removed the
-        // double-counted safeBottom padding that pushed the tools
-        // row 18pt into the playfield) + 14pt clearance, so a
-        // floor-resting Spark is fully above the tools row.
-        // Package P (Henry Dec 12): restore the agreed locked v17
-        // composition instead of stretching its squat jar into a tall
-        // tube. Locked interior is 709 art px wide; rim-top to floor
-        // is 851 px (H/W 1.20), foot extends another 135 px, claw
-        // hangs ABOVE the rim, and chrome owns the top/bottom bands.
-        // Physics follows the art: wider interior, squat height,
-        // danger just below rim, drop point above rim. Separate
-        // functional parts (rear glass / live orbs / front glass /
-        // claw / HUD / tools) keep their own layers and hit areas.
-        let footer: CGFloat = 104
+        // Package P (Henry Dec 12): restore the locked v17 squat
+        // composition instead of stretching its jar into a tall
+        // tube (Package O). Locked art: interior 709px wide,
+        // rim-top to floor 851px (H/W 1.20), foot another 135px
+        // below the floor, claw above the rim, chrome owning the
+        // top/bottom bands. Physics follows the art. Scene space
+        // is inside the safe area (GeometryReader), so safe
+        // insets are NOT reserved again (Package J).
+        //   sideMargin = max(30, 8.4% W); interior = W - 2*margin
+        //     (393pt: margin 33, interior 327 = 83% of width;
+        //     jar outer art spans ~full width as in the lock)
+        //   floor = footerReserve 104 + foot 135*scale + 4
+        //     (393pt: floor 170, foot bottom 108, 14pt clear of
+        //     the actual 94pt SwiftUI footer)
+        //   mouth = min(floor + 1.22*interior, H - 190)
+        //     190 = HUD 82 + claw zone 108. Claw top (Ruby mount)
+        //     = mouth + 93.7, so clearance to HUD bottom is
+        //     >= 14.3pt on every size (r20, asserted in checks).
+        //     393x759: mouth 569, H/W 1.22. 430x841: H/W 1.22.
+        //     SHORT-SCENE DEVIATION, named: 375x647 caps at
+        //     mouth 457, H/W 0.928 — squatter than the lock
+        //     because HUD + claw + footer leave no room for
+        //     1.22 at that height. Gameplay staging (Rescue top
+        //     230, fixture top 227.6) still fits under its
+        //     danger height 235.6; asserted, not hidden.
+        //   danger = mouth - 54 (just below rim, locked pile
+        //     headroom); drop = mouth + 36 (held Ruby bottom
+        //     mouth + 4.3, Spark prong tips mouth + 4.3).
+        let footer = Self.footerReserve
         let sideMargin = max(30, size.width * 0.084)
         jarLeft = sideMargin
         jarRight = size.width - sideMargin
@@ -636,10 +639,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let artScale = interiorW / 709
         floorY = footer + 135 * artScale + 4
         let squatHeight = interiorW * 1.22
-        // Reserve HUD (82) + big claw zone above rim; on short
-        // scenes the jar compresses slightly rather than hiding
-        // the claw under chrome.
-        mouthY = min(floorY + squatHeight, size.height - 190)
+        mouthY = min(floorY + squatHeight, size.height - (Self.hudHeight + 108))
         dangerY = mouthY - 54
         dropY = mouthY + 36
 
@@ -758,14 +758,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         addChild(guide)
         guideLine = guide
 
-        // Dropper claw: brass/obsidian, hanging INSIDE the jar headspace
-        // and holding the current orb at 0.72 scale. The node sits at
-        // (aimX, mouthY - 49) — the orb spawns exactly where the claw
-        // held it (dropY is the same point). The mount bar tops out
-        // ~mouthY - 3 even for the largest held orb (Orb, r29: hubY 31,
-        // mount top 46 above the claw center), so the claw never pokes
-        // into the HUD. z 45: the claw is above the front glass (review
-        // §4E layer table — claw/headspace 45, front glass 40).
+        // Dropper claw: brass/obsidian above the rim, holding the
+        // current orb at 0.88 scale. Node at (aimX, dropY =
+        // mouthY + 36); the orb spawns where the claw held it.
+        // Mount top = dropY + 0.88r + 26 (Ruby: mouthY + 93.7),
+        // clear of the HUD bottom by >= 14.3pt on all sizes.
+        // z 45: above the front glass (40).
         let dropper = SKNode()
         dropper.name = "dropper"
         dropper.position = CGPoint(x: aimX, y: dropY)
@@ -802,27 +800,23 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         updateChainBadge()
     }
 
-    /// Moves the chain badge with the aim and shows/hides it with the
-    /// combo. Left of the claw (right edge ~40pt left of the aim column
-    /// so it never overlaps the guide), clamped on screen, at the
-    /// claw's height (review §4A: badges at y 177–200, claw center 181).
-    /// Package H (review A3-13): when the aim is near the left edge
-    /// (aimX < 152) the pill goes RIGHT of the claw instead — the old
-    /// left placement clamped on top of the claw.
+    /// Moves the chain badge with the aim and shows/hides it with
+    /// the combo. Pill is 104x26 at dropY + 18 (locked v17 badge
+    /// sits left of the claw at claw height). r20: centre offset
+    /// 102pt from the aim column (52 pill half + 44 prong reach
+    /// + 6 clear), on the left when that fits on screen
+    /// (aim - 102 >= 60), otherwise on the right — the r19 pin
+    /// at x=62 overlapped the prongs for 38-42% of the aim range.
     private func updateChainBadge() {
         guard let pill = chainBadgeNode, let label = chainBadgeLabel else { return }
         if comboCount >= 2 {
             label.text = "CHAIN ×\(comboCount)"
             pill.isHidden = false
-            // Pill is 104 wide; keep its near edge 40pt from the aim
-            // column and its far edge on screen.
-            let centerX: CGFloat
-            if aimX < 152 {
-                centerX = min(aimX + 92, size.width - 60)
-            } else {
-                centerX = min(max(aimX - 92, 60), size.width - 60)
-            }
-            pill.position = CGPoint(x: 62, y: dropY + 18)
+            let leftCenter = aimX - 102
+            let centerX = leftCenter >= 60
+                ? leftCenter
+                : min(aimX + 102, size.width - 60)
+            pill.position = CGPoint(x: centerX, y: dropY + 18)
         } else {
             pill.isHidden = true
         }
@@ -864,12 +858,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// follows the aim too (it sits left of the claw).
     func setAimX(_ x: CGFloat) {
         guard prepared, !gameOver else { return }
-        // Package L: clamp by the claw's prong half-width (~41pt:
-        // prong path reaches x=38 + lineWidth/2), not the orb
-        // radius — at edge aim the prongs used to overlap the jar
-        // rim/neck (r3 review). The drop clamp matches, so the
-        // orb always spawns under the claw centre.
-        let r = max(currentTier.radius, Self.clawHalfWidth)
+        // r20: clamp by orb radius + 8 (8pt corner dead zone
+        // every tier); prongs overhang the rim at edge aim like
+        // the locked art. Drop clamp matches, so the orb spawns
+        // under the claw centre.
+        let r = Self.aimClamp(radius: currentTier.radius)
         aimX = min(max(x, jarLeft + r), jarRight - r)
         guideLine?.position.x = aimX
         dropperNode?.position.x = aimX
@@ -877,7 +870,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         updateGuideLength()
     }
 
-    /// Deals the deterministic Rescue pile (see RescueDeal). Called after
+    /// Deals the deterministic Rescue pile (see RescueDeal), lifts
+    /// scaled 0.85 for the squat jar (top orb top = floor + 230,
+    /// below danger even on 375x647 where danger-floor = 235.6;
+    /// 5.6pt pre-settle margin, asserted in regression checks).
+    /// Called after
     /// reset() when a Rescue run starts; the pile is the run, so there is
     /// no random drop-in — the first orbs the player drops land on it.
     func dealRescuePile() {
@@ -931,7 +928,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             updateChainBadge()
         }
 
-        let r = max(currentTier.radius, Self.clawHalfWidth)
+        let r = Self.aimClamp(radius: currentTier.radius)
         let cx = min(max(x, jarLeft + r), jarRight - r)
         aimX = cx
         guideLine?.position.x = aimX
@@ -1834,31 +1831,58 @@ extension MergeScene {
         scene.resizePreservingRun(to: scene.size)
         checks["spriteview_resize_rebuilds_jar"] =
             abs(scene.jarRight - (375 - max(30, 375 * 0.084))) < 0.001 && scene.layoutSize == scene.size
-        // Package F (review §4A): the jar is the screen — outer width
-        // 90–95% of the scene, playable height 70–75% of it. At 375x667
-        // the margins are 11.25 and the jar is 352.5 wide (94%) by
-        // 500.25 tall (75.0%, capped by the 0.75 rule); at 393x759 it
-        // is 75.0% too. The old look-fix band was 64–72%.
-        let jarW = scene.jarRight - scene.jarLeft
-        let jarH = scene.mouthY - scene.floorY
-        // Package J (Henry Dec 11, "jars look cut off") supersedes the
-        // review's 90-95% interior: the interior is ~79% of the width
-        // so the whole vessel (outer ~93% of the width) sits inside
-        // the frame with margin. Height band unchanged.
+        // Package P r20 layout contract, asserted with literals
+        // per size (r19: the old band check arithmetically FAILED
+        // at 375x667, H/W 0.992 < 1.05, and the foot clause was
+        // true by construction). Reference + Max keep the locked
+        // squat H/W 1.22; SE is the named short-scene deviation
+        // (0.928) with claw/HUD clearance and staging tops still
+        // asserted. Claw top = drop + 0.88*36 + 26 (Ruby mount);
+        // HUD bottom = H - 82.
+        func layoutContract(_ w: CGFloat, _ h: CGFloat)
+            -> (hw: CGFloat, clawClear: CGFloat, interiorFrac: CGFloat,
+                footClear: CGFloat, dangerH: CGFloat, fixtureTop: CGFloat) {
+            let sc = MergeScene(size: CGSize(width: w, height: h))
+            sc.prepareIfNeeded()
+            let l = sc.playLayout
+            let iw = l.right - l.left
+            let fixtureTop = sc.reviewFixturePositions()
+                .map { $0.position.y + $0.tier.radius }.max() ?? 0
+            return ((l.mouth - l.floor) / iw,
+                    (h - MergeScene.hudHeight) - (l.drop + 0.88 * 36 + 26),
+                    iw / w,
+                    sc.jarFootY - MergeScene.footerActualHeight,
+                    l.danger - l.floor,
+                    fixtureTop - l.floor)
+        }
+        let refLayout = layoutContract(393, 759)
+        let maxLayout = layoutContract(430, 841)
+        let seLayout = layoutContract(375, 647)
         checks["review_jar_is_wide_and_tall"] =
-            jarW / scene.size.width >= 0.80 && jarW / scene.size.width <= 0.86
-            && jarH / jarW >= 1.05 && jarH / jarW <= 1.30
-            && scene.jarFootY >= 104
-        // Package H (review A2-4; Package H1 raises the floor 72 →
-        // 80): the header is max(80, 0.10*H - safeTop), not a fixed
-        // 86pt. On a notched phone (safeTop 47) the mouth sits at
-        // H - 47 - 80 and the jar still spans 70–75% of the height.
+            refLayout.hw >= 1.19 && refLayout.hw <= 1.25
+            && maxLayout.hw >= 1.19 && maxLayout.hw <= 1.25
+            && refLayout.interiorFrac >= 0.80 && refLayout.interiorFrac <= 0.86
+            && refLayout.footClear >= 10 && maxLayout.footClear >= 10
+        checks["claw_clears_hud_all_sizes"] =
+            refLayout.clawClear >= 10 && maxLayout.clawClear >= 10
+            && seLayout.clawClear >= 10
+        // Named deviation: SE squashes to H/W ~0.93 (locked 1.20);
+        // Rescue top (floor + 240*0.85 + 26 = +230) and fixture
+        // top (+227.6) must still sit below its danger line.
+        checks["short_scene_squash_named_and_staging_fits"] =
+            seLayout.hw >= 0.90 && seLayout.hw < 1.0
+            && 230 < seLayout.dangerH
+            && seLayout.fixtureTop < seLayout.dangerH
+            && refLayout.fixtureTop < refLayout.dangerH
+        // Aim reach: 8pt dead zone per tier (r20 clamp radius+8).
+        let aimInterior = scene.jarRight - scene.jarLeft
+        checks["aim_range_corner_feeding"] =
+            (aimInterior - 2 * MergeScene.aimClamp(radius: BlobTier.spark.radius)) / aimInterior >= 0.80
+            && (aimInterior - 2 * MergeScene.aimClamp(radius: BlobTier.ruby.radius)) / aimInterior >= 0.65
         let headerScene = MergeScene(size: CGSize(width: 393, height: 759))
         headerScene.safeTop = 47
         headerScene.prepareIfNeeded()
         let headerJarH = headerScene.playLayout.mouth - headerScene.playLayout.floor
-        // Package J: scene space is already inside the safe area;
-        // mouth = H - 84 header, jar = H - 84 - 92 (no double reserve).
         checks["header_is_80pt_floor_on_notched_phone"] =
             headerScene.playLayout.mouth <= 759 - 190
             && headerJarH / (headerScene.playLayout.right - headerScene.playLayout.left) >= 1.15
@@ -1902,12 +1926,11 @@ extension MergeScene {
             }
         scene.dropBlob(atX: -1000)
         let first = scene.world.children.compactMap { $0 as? BlobNode }.first!
-        // Package M (r4 D3): assert the CLAW clamp (41pt), not the
-        // orb radius (14pt) — the old assertion passed even if the
-        // claw clamp was reverted.
+        // r20: assert the literal aim clamp for the dropped tier
+        // (Spark radius 14 + 8 = 22 from the wall), not the
+        // clawHalfWidth constant the code no longer clamps by.
         checks["drop_clamped_to_jar"] =
-            first.position.x >= scene.jarLeft + MergeScene.clawHalfWidth - 0.5
-            && first.position.x <= scene.jarLeft + MergeScene.clawHalfWidth + 0.5
+            abs(first.position.x - (scene.jarLeft + 22)) < 0.5
         scene.dropBlob(atX: 1000)
         checks["drop_cooldown"] = scene.world.children.compactMap { $0 as? BlobNode }.count == 1
         testTime += MergeGame.dropCooldown
@@ -1916,15 +1939,20 @@ extension MergeScene {
         scene.setAimX(120)
         checks["drop_guide_follows_aim"] = scene.guideLine?.position.x == 120
         scene.setAimX(-1000)
+        // Current tier here is Spark (reset in merge loop above
+        // leaves tier state; aim clamp = radius + 8, asserted
+        // against the tier the scene actually holds via guide x
+        // being jarLeft + clamp and symmetric on the right).
+        let aimClampNow = MergeScene.aimClamp(radius: scene.currentTier.radius)
         checks["drop_guide_clamped_to_jar"] =
             abs((scene.guideLine?.position.x ?? 0)
-                - (scene.jarLeft + MergeScene.clawHalfWidth)) < 0.5
+                - (scene.jarLeft + aimClampNow)) < 0.5
             && abs((dropper?.position.x ?? 0)
-                - (scene.jarLeft + MergeScene.clawHalfWidth)) < 0.5
+                - (scene.jarLeft + aimClampNow)) < 0.5
         scene.setAimX(1000)
         checks["claw_clamped_right_wall"] =
             abs((dropper?.position.x ?? 0)
-                - (scene.jarRight - MergeScene.clawHalfWidth)) < 0.5
+                - (scene.jarRight - aimClampNow)) < 0.5
         // Prong lookup guard: the release animation searches
         // "//prongL/R" (grandchildren); if the names/structure
         // change, this fails instead of the animation silently
@@ -2075,7 +2103,7 @@ extension MergeScene {
         scene.update(20)
         checks["chain_heat_triggers_at_five"] = scene.chainHeat > 0.9
             && scene.physicsWorld.gravity.dy < MergeGame.baseGravity * 1.1
-            && scene.effectiveDangerY < scene.dangerY - 20
+            && scene.effectiveDangerY < scene.dangerY - 15
             && (scene.chainHeatGlowNode?.alpha ?? 0) > 0
         for i in 1...45 { scene.update(20 + Double(i) * 0.1) }
         checks["chain_heat_cools_and_releases"] = scene.chainHeat == 0
@@ -2087,21 +2115,26 @@ extension MergeScene {
         checks["chain_heat_resets_on_restart"] = scene.chainHeat == 0
             && scene.physicsWorld.gravity.dy == MergeGame.baseGravity
             && (scene.chainHeatGlowNode?.alpha ?? 1) == 0
-        // Package H (review A3-13): the chain badge goes RIGHT of the
-        // claw when the aim is near the left edge — the old placement
-        // clamped on top of the claw. Two quick merges put the chain
-        // at 2; the badge must sit right of the aim at aimX 30 and
-        // left of it at aimX 300.
+        // r20 badge contract: pill (104 wide) clears the prong
+        // reach (44) by >= 4pt on whichever side it sits, at left
+        // aim, centre aim, and right aim — the r19 x=62 pin
+        // overlapped prongs for 38-42% of the aim range and the
+        // old check passed anyway (62 > 30 and 62 < 300).
         scene.reset()
         scene.setAimX(30)
         for _ in 0..<2 { mergeSparks() }
-        let badgeAtLeftEdge = scene.chainBadgeNode?.position.x ?? 0
+        let badgeLeftAim = scene.chainBadgeNode?.position.x ?? 0
+        let aimLeftClamped = scene.jarLeft
+            + MergeScene.aimClamp(radius: scene.currentTier.radius)
         scene.reset()
         scene.setAimX(300)
         for _ in 0..<2 { mergeSparks() }
-        let badgeAtRight = scene.chainBadgeNode?.position.x ?? 0
+        let badgeRightAim = scene.chainBadgeNode?.position.x ?? 0
         checks["chain_badge_goes_right_of_claw_at_left_edge"] =
-            badgeAtLeftEdge > 30 && badgeAtRight < 300
+            badgeLeftAim - 52 >= aimLeftClamped + MergeScene.clawHalfWidth + 4
+            && badgeRightAim + 52 <= 300 - MergeScene.clawHalfWidth - 4
+            && badgeLeftAim + 52 <= scene.size.width
+            && badgeRightAim - 52 >= 0
         // Look fix: the score popup is the small "+points" label only
         // (22pt) — the old 34pt CHAIN/MERGE banners are gone, so the
         // clamp is now measured on the "+100" label at the 1.15 pop
@@ -2215,8 +2248,8 @@ extension MergeScene {
         checks["density_fixture_denser_than_gate"] = fixtureArea / gateRegion > 0.50
         let gateAim = scene.densityGateAimX()
         checks["density_gate_aim_inside_jar"] =
-            gateAim >= scene.jarLeft + BlobTier.spark.radius
-            && gateAim <= scene.jarRight - BlobTier.spark.radius
+            gateAim >= scene.jarLeft + MergeScene.aimClamp(radius: BlobTier.spark.radius)
+            && gateAim <= scene.jarRight - MergeScene.aimClamp(radius: BlobTier.spark.radius)
         // Batch 1 art wiring: the forge backdrop, glass jar, six tier
         // orbs, burst shards, and drop guide are the shipped art, not the
         // procedural renderer. The art must load; the Classic orbs must

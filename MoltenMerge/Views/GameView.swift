@@ -1568,24 +1568,18 @@ struct GameView: View {
                 // The chain lives in the headspace badge (scene, left of
                 // the claw) and the status line; the flame column's job
                 // is done by those two, without covering the pile.
-                // Package H (review A2-2): the Bomb bar and Quench
-                // button lived here and grew the footer upward into
-                // the jar (the scene reserves only 78pt). They now
-                // live in the HUD row-2 notification slot, so the
-                // footer is ALWAYS tools 44 + gap 4 + stack 2 + tier
-                // 22 + bottom 4 = 76pt + safeBottom, 2pt clear of the
-                // floor, and no conditional row can cover physics.
-                // (Count-gate fix, Package G: the old footer was 92pt
-                // + safeBottom — the default 8pt VStack spacing + 8pt
-                // paddings were uncounted — so the tools row sat 14pt
-                // above the physics floor and clipped floor-resting
-                // large orbs. Spacing 2 + the trims below fixed it.)
+                // The Bomb bar and Quench button live in the HUD
+                // row-2 notification slot, never here, so no
+                // conditional row can grow the footer into the jar.
+                // Footer is ALWAYS 94pt (Package P: tools 52 +
+                // bottom 2 + spacing 2 + tier strip 34 + bottom 4);
+                // the scene reserves 104pt below the jar foot, so
+                // the foot sits 14pt clear of the tools row.
                 VStack(spacing: 2) {
                     Spacer()
-                    // Jar tools (review §4A): all three, always visible
-                    // during a run — never covering physics, below the
-                    // jar. Each 120x44 at the 390 reference (proportional
-                    // here: (width - 30) / 3). A locked tool is dimmed
+                    // Jar tools: all three, always visible during a
+                    // run — never covering physics, below the jar.
+                    // Each (width - 30) / 3 x 52pt. A locked tool is dimmed
                     // with a lock; tapping it explains its earning rule
                     // in the notification slot (review §4D). A ready
                     // tool is highlighted; a used one shows a checkmark.
@@ -1644,12 +1638,9 @@ struct GameView: View {
                         .padding(.bottom, 2)
                     }
                     // Tier strip: the miniature progression ladder.
-                    // Package K: bottom padding is 4, NOT safeBottom+4
-                    // — the GeometryReader already sits inside the
-                    // safe area, so adding the inset again pushed the
-                    // tools row 18pt into the playfield and sliced
-                    // floor orbs. Footer is now 78pt from the safe-
-                    // area bottom; scene floor reserve is 92.
+                    // Bottom padding is 4, NOT safeBottom+4 — the
+                    // GeometryReader already sits inside the safe
+                    // area. Footer total 94pt; scene reserve 104pt.
                     HStack(spacing: 4) {
                         Text("TIERS")
                             .font(.caption2.weight(.black))
