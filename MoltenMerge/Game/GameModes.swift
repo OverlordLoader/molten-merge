@@ -132,7 +132,7 @@ enum RescueDeal {
 
     static let orbs: [Orb] = [
         // Bottom row (lift 60): Violet, Spark, Ember, Flame, Spark.
-        Orb(tier: .star, x: 0.157, lift: 60),
+        Orb(tier: .star, x: 0.175, lift: 60) // r20: was 0.157, 3pt through left wall at 375,
         Orb(tier: .spark, x: 0.394, lift: 60),
         Orb(tier: .ember, x: 0.554, lift: 60),
         Orb(tier: .flame, x: 0.757, lift: 60),
@@ -141,7 +141,7 @@ enum RescueDeal {
         Orb(tier: .ember, x: 0.078, lift: 150),
         Orb(tier: .flame, x: 0.281, lift: 150),
         Orb(tier: .ruby, x: 0.533, lift: 150),
-        Orb(tier: .star, x: 0.841, lift: 150),
+        Orb(tier: .star, x: 0.825, lift: 150) // r20: was 0.841, 2.4pt through right wall at 375,
         // Top row (lift 240): Flame, Spark, Flame, Spark. Small orbs only,
         // so the top stays below the danger line on the shortest scene.
         Orb(tier: .flame, x: 0.101, lift: 240),

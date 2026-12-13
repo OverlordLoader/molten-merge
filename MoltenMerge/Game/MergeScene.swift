@@ -464,12 +464,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
     }
 
-    /// Lowest scene Y the jar foot may reach (Package L): 80pt
-    /// from the scene bottom — 2pt above the 78pt SwiftUI footer
-    /// (tools + TIERS strip), so the vessel ends on the footer
-    /// shelf instead of running underneath the chrome (r3 review:
-    /// TIERS strip overlapped the jar foot in every capture). The
-    /// base band crops (does not squash) to fit; see bandedJar.
+    /// Lowest scene Y the jar foot may reach: 106pt from the
+    /// scene bottom — 12pt above the actual 94pt SwiftUI footer
+    /// (tools + TIERS strip), inside the 104pt reserve, so the
+    /// vessel ends on the footer shelf instead of running
+    /// underneath the chrome. Base band crops, never squashes.
     var jarMinBaseY: CGFloat { 106 }
 
     /// Actual jar foot Y in scene points (base band bottom), for
