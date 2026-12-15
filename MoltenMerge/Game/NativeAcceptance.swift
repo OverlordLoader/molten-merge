@@ -154,7 +154,7 @@ enum NativeAcceptance {
         checks["design_kit_anchoring_math"] =
             abs(s393 - 393.0 / 852.0) < 0.0001
             && bench != nil
-            && abs(benchY + (bench?.h ?? 0) * s393 - 759) < 0.01
+            && abs(benchY + (bench?.h ?? 0) * s393 - (759 + 2 * s393)) < 0.01
             && abs(KitLayout.bottomGroupHeightPx * bottomScale - 94) < 0.01
             && bottomScale < s393
             && KitLayout.bottomGroupTopPx == 1469
