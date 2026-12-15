@@ -1,0 +1,45 @@
+{
+  "id": "ladder-13",
+  "name": "Ladder 13 \u00b7 Frost Deep",
+  "theme": "frostbite",
+  "eventBanner": false,
+  "bannerText": "MOLTEN\nFORGE",
+  "modeLabel": "RUSH",
+  "target": {
+    "type": "score",
+    "value": 100000
+  },
+  "dropWeights": {
+    "spark": 0.12,
+    "ember": 0.18,
+    "flame": 0.32,
+    "ruby": 0.38
+  },
+  "tools": {
+    "shuffle": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    },
+    "swap": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    },
+    "bomb": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    }
+  },
+  "timer": {
+    "mode": "countdown",
+    "seconds": 240
+  },
+  "chain": {
+    "comboWindowSeconds": 1.1,
+    "heatThreshold": 7,
+    "maxMultiplier": null
+  },
+  "furnaceIntensity": 0.8
+}

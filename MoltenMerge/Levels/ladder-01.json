@@ -1,0 +1,44 @@
+{
+  "id": "ladder-01",
+  "name": "Ladder 01 \u00b7 First Sparks",
+  "theme": "classic",
+  "eventBanner": false,
+  "bannerText": "MOLTEN\nFORGE",
+  "modeLabel": "RUSH",
+  "target": {
+    "type": "score",
+    "value": 3000
+  },
+  "dropWeights": {
+    "spark": 0.3,
+    "ember": 0.3,
+    "flame": 0.22,
+    "ruby": 0.18
+  },
+  "tools": {
+    "shuffle": {
+      "available": true,
+      "startingCount": 1,
+      "maxUses": 2
+    },
+    "swap": {
+      "available": true,
+      "startingCount": 1,
+      "maxUses": 2
+    },
+    "bomb": {
+      "available": true,
+      "startingCount": 1,
+      "maxUses": 2
+    }
+  },
+  "timer": {
+    "mode": "untimed"
+  },
+  "chain": {
+    "comboWindowSeconds": 1.6,
+    "heatThreshold": 3,
+    "maxMultiplier": null
+  },
+  "furnaceIntensity": 0.8
+}

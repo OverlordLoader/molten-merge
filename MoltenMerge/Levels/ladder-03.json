@@ -1,0 +1,44 @@
+{
+  "id": "ladder-03",
+  "name": "Ladder 03 \u00b7 Chain Novice",
+  "theme": "classic",
+  "eventBanner": false,
+  "bannerText": "MOLTEN\nFORGE",
+  "modeLabel": "RUSH",
+  "target": {
+    "type": "chain",
+    "value": 4
+  },
+  "dropWeights": {
+    "spark": 0.26,
+    "ember": 0.3,
+    "flame": 0.26,
+    "ruby": 0.18
+  },
+  "tools": {
+    "shuffle": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    },
+    "swap": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    },
+    "bomb": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    }
+  },
+  "timer": {
+    "mode": "untimed"
+  },
+  "chain": {
+    "comboWindowSeconds": 1.7,
+    "heatThreshold": 3,
+    "maxMultiplier": null
+  },
+  "furnaceIntensity": 0.8
+}

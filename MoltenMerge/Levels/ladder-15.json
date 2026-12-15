@@ -1,0 +1,44 @@
+{
+  "id": "ladder-15",
+  "name": "Ladder 15 \u00b7 Bare Hands",
+  "theme": "classic",
+  "eventBanner": false,
+  "bannerText": "MOLTEN\nFORGE",
+  "modeLabel": "RUSH",
+  "target": {
+    "type": "score",
+    "value": 150000
+  },
+  "dropWeights": {
+    "spark": 0.1,
+    "ember": 0.16,
+    "flame": 0.34,
+    "ruby": 0.4
+  },
+  "tools": {
+    "shuffle": {
+      "available": false,
+      "startingCount": 0,
+      "maxUses": 0
+    },
+    "swap": {
+      "available": false,
+      "startingCount": 0,
+      "maxUses": 0
+    },
+    "bomb": {
+      "available": false,
+      "startingCount": 0,
+      "maxUses": 0
+    }
+  },
+  "timer": {
+    "mode": "untimed"
+  },
+  "chain": {
+    "comboWindowSeconds": 1.0,
+    "heatThreshold": 8,
+    "maxMultiplier": null
+  },
+  "furnaceIntensity": 0.8
+}

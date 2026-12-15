@@ -1,0 +1,45 @@
+{
+  "id": "ladder-16",
+  "name": "Ladder 16 \u00b7 Master Trial",
+  "theme": "moltenGold",
+  "eventBanner": false,
+  "bannerText": "MOLTEN\nFORGE",
+  "modeLabel": "RUSH",
+  "target": {
+    "type": "score",
+    "value": 250000
+  },
+  "dropWeights": {
+    "spark": 0.08,
+    "ember": 0.16,
+    "flame": 0.34,
+    "ruby": 0.42
+  },
+  "tools": {
+    "shuffle": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    },
+    "swap": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    },
+    "bomb": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    }
+  },
+  "timer": {
+    "mode": "countdown",
+    "seconds": 180
+  },
+  "chain": {
+    "comboWindowSeconds": 0.9,
+    "heatThreshold": 8,
+    "maxMultiplier": 16
+  },
+  "furnaceIntensity": 0.8
+}

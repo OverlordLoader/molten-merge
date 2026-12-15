@@ -1,0 +1,44 @@
+{
+  "id": "ladder-02",
+  "name": "Ladder 02 \u00b7 Ember Steps",
+  "theme": "classic",
+  "eventBanner": false,
+  "bannerText": "MOLTEN\nFORGE",
+  "modeLabel": "RUSH",
+  "target": {
+    "type": "score",
+    "value": 6000
+  },
+  "dropWeights": {
+    "spark": 0.28,
+    "ember": 0.3,
+    "flame": 0.24,
+    "ruby": 0.18
+  },
+  "tools": {
+    "shuffle": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    },
+    "swap": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    },
+    "bomb": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    }
+  },
+  "timer": {
+    "mode": "untimed"
+  },
+  "chain": {
+    "comboWindowSeconds": 1.6,
+    "heatThreshold": 3,
+    "maxMultiplier": null
+  },
+  "furnaceIntensity": 0.8
+}

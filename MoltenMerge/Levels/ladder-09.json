@@ -1,0 +1,45 @@
+{
+  "id": "ladder-09",
+  "name": "Ladder 09 \u00b7 Star Forge",
+  "theme": "classic",
+  "eventBanner": false,
+  "bannerText": "MOLTEN\nFORGE",
+  "modeLabel": "RUSH",
+  "target": {
+    "type": "tier",
+    "tier": "star"
+  },
+  "dropWeights": {
+    "spark": 0.16,
+    "ember": 0.24,
+    "flame": 0.3,
+    "ruby": 0.3
+  },
+  "tools": {
+    "shuffle": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    },
+    "swap": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    },
+    "bomb": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    }
+  },
+  "timer": {
+    "mode": "countdown",
+    "seconds": 270
+  },
+  "chain": {
+    "comboWindowSeconds": 1.3,
+    "heatThreshold": 5,
+    "maxMultiplier": null
+  },
+  "furnaceIntensity": 0.8
+}

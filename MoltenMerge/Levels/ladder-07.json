@@ -1,0 +1,45 @@
+{
+  "id": "ladder-07",
+  "name": "Ladder 07 \u00b7 Frost Crossing",
+  "theme": "frostbite",
+  "eventBanner": false,
+  "bannerText": "MOLTEN\nFORGE",
+  "modeLabel": "RUSH",
+  "target": {
+    "type": "score",
+    "value": 40000
+  },
+  "dropWeights": {
+    "spark": 0.18,
+    "ember": 0.26,
+    "flame": 0.28,
+    "ruby": 0.28
+  },
+  "tools": {
+    "shuffle": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    },
+    "swap": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    },
+    "bomb": {
+      "available": true,
+      "startingCount": 0,
+      "maxUses": 1
+    }
+  },
+  "timer": {
+    "mode": "countdown",
+    "seconds": 300
+  },
+  "chain": {
+    "comboWindowSeconds": 1.4,
+    "heatThreshold": 5,
+    "maxMultiplier": null
+  },
+  "furnaceIntensity": 0.8
+}
