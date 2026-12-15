@@ -308,11 +308,49 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private(set) var animAimSamples: [Double] = []
     private var animStartBlobCount = 0
 
+    // MARK: Merge pop/glow sequence timeline (r28 item 2)
+    //
+    // The r23 anim proof captured frames 0.35s apart starting
+    // ~4s after launch — long after the 0.21s pop and 0.28s
+    // glow had decayed, so it proved travel/merge counts but
+    // never the merge MOMENT. The demo now runs on a fixed
+    // 3.0s cycle (pair spawns, falls together, merges, pop/glow
+    // decays, newborn settles, cycle restarts) and the scene
+    // records a timestamped timeline sample every ~0.05s of
+    // the CURRENT cycle: pair distance before contact, the
+    // merge instant, the newborn's pop scale, and the live
+    // mergeGlow node's alpha. The smoke harness timestamps its
+    // own screenshots against the same cycle clock and selects
+    // pre-merge / merge / glow-peak / decay frames for the
+    // contact sheet — phases are asserted from this timeline,
+    // not eyeballed from a late screenshot.
+    static let animCycleLength: TimeInterval = 3.0
+    private(set) var animMergeCycleTimes: [Double] = []
+    private var animCycleStart: TimeInterval = 0
+    private var animLastSampleAt: TimeInterval = -1
+    struct AnimTimelineSample {
+        var t: Double            // seconds into the current cycle
+        var blobCount: Int
+        var pairDistance: Double // staged Ember pair centres; -1 once merged
+        var newbornScale: Double // Flame newborn visual scale; -1 when absent
+        var glowAlpha: Double    // live mergeGlow alpha; 0 when absent
+    }
+    private(set) var animTimeline: [AnimTimelineSample] = []
+
     func stageAnimDemo() {
         guard prepared else { return }
         animDemoActive = true
         animDemoStart = 0
         animAimSamples = []
+        animMergeCycleTimes = []
+        animTimeline = []
+        animCycleStart = 0
+        animLastSampleAt = -1
+        spawnAnimPair()
+        animStartBlobCount = blobCount()
+    }
+
+    private func spawnAnimPair() {
         let midX = (jarLeft + jarRight) / 2
         // Spacing 40pt < the 52.6pt physics contact distance
         // (2 x 28pt radius x 0.94 body scale) plus a small
@@ -328,20 +366,78 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
                 dx: dx < 0 ? 25 : -25, dy: 0)
             world.addChild(blob)
         }
-        animStartBlobCount = blobCount()
+    }
+
+    /// One timeline sample from live scene state (called from
+    /// update() while the demo runs, and directly by the
+    /// acceptance suite to prove the pre-merge -> merge ->
+    /// glow-peak phases without a presented scene).
+    func recordAnimSample(cycleTime t: Double) {
+        let blobs = world.children.compactMap { $0 as? BlobNode }
+        let embers = blobs.filter { $0.tier == .ember }
+        let pairDistance: Double = embers.count == 2
+            ? Double(hypot(embers[0].position.x - embers[1].position.x,
+                           embers[0].position.y - embers[1].position.y))
+            : -1
+        let newborn = blobs.first { $0.tier == .flame }
+        let newbornScale: Double = newborn
+            .flatMap { $0.childNode(withName: "visual") }
+            .map { Double($0.xScale) } ?? -1
+        let glowAlpha = Double(
+            world.childNode(withName: "mergeGlow")?.alpha ?? 0)
+        animTimeline.append(AnimTimelineSample(
+            t: t, blobCount: blobs.count,
+            pairDistance: pairDistance,
+            newbornScale: newbornScale, glowAlpha: glowAlpha))
+    }
+
+    /// Phase assertions over the recorded timeline: a sample
+    /// BEFORE the merge with the pair still separate, a sample
+    /// within 0.15s AFTER a merge carrying glow, the glow peak,
+    /// and a decayed sample (glow gone, pop scale settled)
+    /// at least 0.45s after the merge.
+    var animSequencePhases: [String: Bool] {
+        guard let mergeT = animMergeCycleTimes.last else {
+            return ["preMerge": false, "mergeFrame": false,
+                    "glowPeak": false, "decay": false]
+        }
+        let pre = animTimeline.contains {
+            $0.t < mergeT && $0.pairDistance > 30 && $0.blobCount >= 2
+        }
+        let mergeFrame = animTimeline.contains {
+            $0.t >= mergeT && $0.t <= mergeT + 0.15 && $0.glowAlpha > 0.10
+        }
+        let peak = (animTimeline.map(\.glowAlpha).max() ?? 0) >= 0.25
+        let decay = animTimeline.contains {
+            $0.t >= mergeT + 0.45 && $0.glowAlpha < 0.05
+                && $0.newbornScale >= 0.92 && $0.newbornScale <= 1.08
+        }
+        return ["preMerge": pre, "mergeFrame": mergeFrame,
+                "glowPeak": peak, "decay": decay]
     }
 
     /// Motion report for the smoke harness: sampled aim
     /// positions (must vary — a frozen claw fails), the staged
-    /// pair's merge (count drops), written by the post-report
-    /// staging hook.
+    /// pair's merge (count drops), the merge timeline with
+    /// cycle-relative merge times and phase booleans (r28
+    /// item 2), written by the post-report staging hook.
     var animDemoReport: [String: Any] {
         ["aimSamples": animAimSamples.map { Double($0) },
          "aimTravelled": (animAimSamples.max() ?? 0)
             - (animAimSamples.min() ?? 0),
          "startBlobCount": animStartBlobCount,
          "endBlobCount": blobCount(),
-         "merged": blobCount() < animStartBlobCount]
+         "merged": blobCount() < animStartBlobCount
+            || !animMergeCycleTimes.isEmpty,
+         "cycleLength": Self.animCycleLength,
+         "mergeCycleTimes": animMergeCycleTimes,
+         "phases": animSequencePhases,
+         "timeline": animTimeline.map {
+            ["t": $0.t, "count": $0.blobCount,
+             "pairDistance": $0.pairDistance,
+             "newbornScale": $0.newbornScale,
+             "glowAlpha": $0.glowAlpha]
+         }]
     }
 
     /// Spawns the review fixture into the world (acceptance /
@@ -1293,6 +1389,37 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// Whether the pile is currently crowded (an orb rests above the
     /// danger line). The view model reads this for Quench availability.
     var isCrowded: Bool { dangerTime > 0 }
+    /// Grace state for acceptance/captures (r28 item 4): the
+    /// fraction of the 2.0s danger grace already burned
+    /// (0 = pile below the line, >0 = grace running). The run
+    /// ends only when this reaches 1 — a merge that drops the
+    /// pile back below the effective line resets it to 0.
+    var dangerGraceFraction: Double {
+        dangerTime / MergeGame.dangerHoldTime
+    }
+    var isInDangerGrace: Bool { dangerTime > 0 }
+
+    /// Danger-grace staging pile (DEBUG capture helper, r28
+    /// item 4): three Violet orbs stacked at centre — settled
+    /// height ~312pt against a ~308pt danger height at
+    /// 393x759 — so the pile top rests ABOVE the danger line
+    /// and the grace clock runs. Real BlobNodes, real physics.
+    func stageDangerGracePile() {
+        guard prepared else { return }
+        for blob in world.children.compactMap({ $0 as? BlobNode }) {
+            blob.removeFromParent()
+        }
+        let midX = (jarLeft + jarRight) / 2
+        let r = BlobTier.violet.radius
+        for i in 0..<3 {
+            let blob = BlobNode(tier: .violet, theme: theme)
+            blob.position = CGPoint(
+                x: midX + (i == 1 ? 6 : 0),
+                y: floorY + r + CGFloat(i) * r * 2 * 0.98)
+            blob.physicsBody?.velocity = .zero
+            world.addChild(blob)
+        }
+    }
 
     /// Starts a Quench: freezes physics until the drag ends or is
     /// cancelled (physicsWorld.speed = 0; update() returns early, so
@@ -1425,6 +1552,16 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func mergeBlobs(_ a: BlobNode, _ b: BlobNode) {
+        if animDemoActive {
+            // Cycle-relative merge instant for the item-2
+            // timeline (animCycleStart is set on the first
+            // update() of each cycle; in the acceptance suite,
+            // where update() may not have run, cycle time 0 is
+            // still a valid ordered stamp).
+            let base = animCycleStart > 0 ? animCycleStart
+                : (animDemoStart > 0 ? animDemoStart : clock())
+            animMergeCycleTimes.append(clock() - base)
+        }
         let tier = a.tier
         let mid = CGPoint(x: (a.position.x + b.position.x) / 2,
                           y: (a.position.y + b.position.y) / 2)
@@ -1706,12 +1843,36 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // the jar on the production easing path and sample the
         // DISPLAYED aim every ~0.3s for the motion report.
         if animDemoActive {
-            if animDemoStart == 0 { animDemoStart = currentTime }
+            if animDemoStart == 0 {
+                animDemoStart = currentTime
+                animCycleStart = currentTime
+            }
             let t = currentTime - animDemoStart
             let midX = (jarLeft + jarRight) / 2
             setAimX(midX + CGFloat(sin(t * 1.1)) * 95)
             if animAimSamples.count <= Int(t / 0.3) {
                 animAimSamples.append(Double(aimX))
+            }
+            // Item-2 cycle: restart every cycleLength so a
+            // harness arriving at any moment is at most one
+            // cycle from a full contact -> merge -> pop/glow
+            // -> decay sequence; sample the timeline at ~20Hz.
+            let cycleT = currentTime - animCycleStart
+            if cycleT >= Self.animCycleLength {
+                for blob in world.children.compactMap({ $0 as? BlobNode }) {
+                    blob.removeFromParent()
+                }
+                world.childNode(withName: "mergeGlow")?.removeFromParent()
+                animTimeline = []
+                animMergeCycleTimes = []
+                animLastSampleAt = -1
+                animCycleStart = currentTime
+                spawnAnimPair()
+                animStartBlobCount = blobCount()
+            } else if cycleT - animLastSampleAt >= 0.05
+                        || animLastSampleAt < 0 {
+                animLastSampleAt = cycleT
+                recordAnimSample(cycleTime: cycleT)
             }
         }
 
@@ -1844,6 +2005,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         updateChainBadge()
         dangerTime = 0
         gameOver = false
+        animDemoActive = false
+        animTimeline = []
+        animMergeCycleTimes = []
         lastDropAt = -10
         lastMergeAt = -10
         // EXCEED 1: a fresh run starts with a cold Forge. The fired state
@@ -2856,6 +3020,81 @@ extension MergeScene {
         checks["danger_ends_run"] = scene.gameOver && scene.isPaused
         scene.resumeByClearingTopRows()
         checks["continue_clears_and_resumes"] = !scene.gameOver && !scene.isPaused && scene.world.children.compactMap { $0 as? BlobNode }.isEmpty && scene.comboCount == 0
+        scene.reset()
+        // r28 item 4: danger-crossing grace/hot-chain, explicit.
+        // The behaviour already ships (2.0s grace in update(),
+        // chain heat lowers the effective line); these checks
+        // name each transition the capture shows.
+        checks["danger_line_and_label_visible_z41"] =
+            scene.dangerLine != nil
+            && scene.dangerLine?.zPosition == ZLayer.dangerLine
+            && scene.dangerLabelNode?.text == "DANGER"
+            && !(scene.dangerLabelNode?.isHidden ?? true)
+            && abs((scene.dangerLabelNode?.position.y ?? 0)
+                   - (scene.dangerY + 6)) < 0.001
+        let graceBlob = BlobNode(tier: .ruby, theme: .classic)
+        graceBlob.position = CGPoint(x: 200, y: scene.dangerY + 10)
+        scene.world.addChild(graceBlob)
+        scene.update(5)
+        for i in 1...9 { scene.update(5 + Double(i) * 0.1) }
+        checks["danger_grace_starts_on_crossing"] =
+            scene.isInDangerGrace
+            && scene.dangerGraceFraction > 0.3
+            && scene.dangerGraceFraction < 0.75
+            && !scene.gameOver
+        checks["danger_grace_warning_pulse_active"] =
+            scene.isInDangerGrace
+            && (scene.dangerLine?.alpha ?? 0) >= 0.55
+            && (scene.dangerLine?.alpha ?? 0) <= 1.0
+        // Pile drops back below the line mid-grace: the grace
+        // clock resets and the run continues (a merge that
+        // clears the pile is the in-play way this happens).
+        graceBlob.position.y = scene.playLayout.floor + 20
+        scene.update(6)
+        checks["danger_clears_when_pile_drops_below_line"] =
+            !scene.isInDangerGrace
+            && scene.dangerGraceFraction == 0
+            && !scene.gameOver
+        // Hot chain: at chain x5+ the effective line drops
+        // ~20pt, so a pile that was safe under the cold line
+        // can cross the HOT line and start the same grace.
+        scene.reset()
+        for _ in 0..<5 { mergeSparks() }
+        let hotLine = scene.effectiveDangerY
+        let hotBlob = BlobNode(tier: .ruby, theme: .classic)
+        hotBlob.position = CGPoint(
+            x: 200, y: (hotLine + scene.dangerY) / 2)
+        scene.world.addChild(hotBlob)
+        scene.update(7)
+        for i in 1...5 { scene.update(7 + Double(i) * 0.1) }
+        checks["danger_hot_chain_lowers_line_and_starts_grace"] =
+            hotLine < scene.dangerY - 15
+            && scene.chainHeat > 0
+            && scene.isInDangerGrace
+            && !scene.gameOver
+        scene.reset()
+        // r28 item 2: merge pop/glow timeline phases, driven
+        // through the production merge path. Pre-merge sample
+        // (pair separate), then the merge, then a sample inside
+        // the glow window. Decay is asserted live by the smoke
+        // harness (SKActions need a presented scene).
+        scene.stageAnimDemo()
+        scene.recordAnimSample(cycleTime: -0.2)
+        let animEmbers = scene.world.children
+            .compactMap { $0 as? BlobNode }
+            .filter { $0.tier == .ember }
+        if animEmbers.count == 2 {
+            scene.mergeIfEligible(animEmbers[0], animEmbers[1])
+        }
+        scene.recordAnimSample(cycleTime: 0.05)
+        let animPhases = scene.animSequencePhases
+        checks["anim_merge_sequence_pre_merge_frame"] =
+            animPhases["preMerge"] == true
+            && scene.animStartBlobCount >= 2
+        checks["anim_merge_sequence_merge_frame_and_glow_peak"] =
+            animPhases["mergeFrame"] == true
+            && animPhases["glowPeak"] == true
+            && (scene.animDemoReport["merged"] as? Bool) == true
         scene.reset()
         // Package F (review §4E): Rush is untimed — there is no clock
         // in the scene at all, so advancing 130 simulated seconds (past
