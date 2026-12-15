@@ -297,6 +297,17 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// helpers measure the live board; the --show-density-gate-*
     /// hooks in NativeAcceptance fill it drop by drop and assert the
     /// gate on the settled result.
+    /// Spawns the review fixture into the world (acceptance /
+    /// staging helper; positions stay single-sourced in
+    /// reviewFixturePositions()).
+    func stageReviewFixture() {
+        for item in reviewFixturePositions() {
+            let blob = BlobNode(tier: item.tier, theme: theme)
+            blob.position = item.position
+            world.addChild(blob)
+        }
+    }
+
     struct DensityGateMetrics {
         var count: Int
         var fill: CGFloat
