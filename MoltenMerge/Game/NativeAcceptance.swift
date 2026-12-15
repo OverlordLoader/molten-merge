@@ -2392,6 +2392,21 @@ enum NativeAcceptance {
         // clobber the captured state. DEBUG staging only; the
         // production routes are DesignKit.gripStagingTier /
         // demoRequested / levelStagingID / chainLeftRequested.
+        // Theme isolation for the phase C hooks below: the
+        // design-kit variant launches persist their theme
+        // selection (frost from --show-design-kit-frost), and
+        // the grip/demo/chain-left captures inherited it in CI
+        // 49552690012 — frost claw/jar in what should be the
+        // classic grip proof. Reset to classic first, the same
+        // pattern the density-gate hooks use.
+        if DesignKit.gripStagingTier != nil
+            || DesignKit.demoRequested
+            || DesignKit.levelStagingID != nil
+            || DesignKit.chainLeftRequested {
+            StoreManager.shared.selectTheme(.classic)
+            liveScene.applyTheme(.classic)
+            live.startClassicRun()
+        }
         if let gripTier = DesignKit.gripStagingTier {
             live.showSettings = false
             live.showForge = false
