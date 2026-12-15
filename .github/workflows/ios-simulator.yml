@@ -35,7 +35,12 @@ jobs:
     # written). Reverted to ARM — capacity is intermittent (2 of
     # the day's first 3 ARM dispatches ran green to the app).
     runs-on: macos-15
-    timeout-minutes: 45
+    # r23 phase C: raised 45 -> 60 — run 49587604231 completed
+    # every substantive step (smoke status native_regressions_
+    # passed, evidence summary verified, artifact uploaded) but
+    # the 45m cap cancelled the job during post-run cleanup, so
+    # the run could not conclude SUCCESS.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
