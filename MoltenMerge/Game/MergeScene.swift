@@ -149,7 +149,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// orb radius + 8pt, so every droppable tier keeps an 8pt
     /// corner dead zone instead of the old claw-width clamp's
     /// 30pt (Spark) / 8pt (Ruby). Aim range at 393pt interior
-    /// 327: Spark 86.5%, Ruby 73.1% of interior.
+    /// 317: Spark 86.1%, Ruby 72.3% of interior.
     static func aimClamp(radius: CGFloat) -> CGFloat { radius + 8 }
     /// Safe-area insets (points) from the SwiftUI host. The scene is
     /// full-screen (the SpriteView ignores safe areas), so the layout
@@ -611,28 +611,30 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // top/bottom bands. Physics follows the art. Scene space
         // is inside the safe area (GeometryReader), so safe
         // insets are NOT reserved again (Package J).
-        //   sideMargin = max(30, 8.4% W); interior = W - 2*margin
-        //     (393pt: margin 33, interior 327 = 83% of width;
-        //     jar outer art spans ~full width as in the lock)
+        //   sideMargin = max(30, 9.65% W); interior = W - 2*margin
+        //     (393pt: margin 38, interior 317 = 81% of width;
+        //     jar outer art 852px canvas maps to ~97% of width,
+        //     inside the screen like the lock — at 8.4% margin
+        //     the art overshot both edges, capture-proven Dec 14)
         //   floor = footerReserve 104 + foot 135*scale + 4
-        //     (393pt: floor 170, foot bottom 108, 14pt clear of
+        //     (393pt: floor 168, foot bottom 108, 14pt clear of
         //     the actual 94pt SwiftUI footer)
         //   mouth = min(floor + 1.22*interior, H - 190)
         //     190 = HUD 82 + claw zone 108. Claw top (Ruby mount)
         //     = mouth + 93.7, so clearance to HUD bottom is
         //     >= 14.3pt on every size (r20, asserted in checks).
-        //     393x759: mouth 569, H/W 1.22. 430x841: H/W 1.22.
+        //     393x759: mouth 555, H/W 1.22. 430x841: H/W 1.22.
         //     SHORT-SCENE DEVIATION, named: 375x647 caps at
-        //     mouth 457, H/W 0.928 — squatter than the lock
+        //     mouth 457, H/W 0.963 — squatter than the lock
         //     because HUD + claw + footer leave no room for
         //     1.22 at that height. Gameplay staging (Rescue top
         //     230, fixture top 227.6) still fits under its
-        //     danger height 235.6; asserted, not hidden.
+        //     danger height 237.4; asserted, not hidden.
         //   danger = mouth - 54 (just below rim, locked pile
         //     headroom); drop = mouth + 36 (held Ruby bottom
         //     mouth + 4.3, Spark prong tips mouth + 4.3).
         let footer = Self.footerReserve
-        let sideMargin = max(30, size.width * 0.084)
+        let sideMargin = max(30, size.width * 0.0965)
         jarLeft = sideMargin
         jarRight = size.width - sideMargin
         let interiorW = jarRight - jarLeft
@@ -1830,13 +1832,13 @@ extension MergeScene {
         scene.size = CGSize(width: 375, height: 667)
         scene.resizePreservingRun(to: scene.size)
         checks["spriteview_resize_rebuilds_jar"] =
-            abs(scene.jarRight - (375 - max(30, 375 * 0.084))) < 0.001 && scene.layoutSize == scene.size
+            abs(scene.jarRight - (375 - max(30, 375 * 0.0965))) < 0.001 && scene.layoutSize == scene.size
         // Package P r20 layout contract, asserted with literals
         // per size (r19: the old band check arithmetically FAILED
         // at 375x667, H/W 0.992 < 1.05, and the foot clause was
         // true by construction). Reference + Max keep the locked
         // squat H/W 1.22; SE is the named short-scene deviation
-        // (0.928) with claw/HUD clearance and staging tops still
+        // (0.963) with claw/HUD clearance and staging tops still
         // asserted. Claw top = drop + 0.88*36 + 26 (Ruby mount);
         // HUD bottom = H - 82.
         func layoutContract(_ w: CGFloat, _ h: CGFloat)

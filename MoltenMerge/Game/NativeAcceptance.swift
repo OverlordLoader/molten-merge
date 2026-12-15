@@ -1461,8 +1461,8 @@ enum NativeAcceptance {
             // area per occupied rectangle, so fill 0.50 = pile
             // occupying 0.50/0.78 = 64% of the danger region.
             // Package P squat jar (393pt): danger region
-            // 327 x 345 = 112,722pt2, jar height 399, so fill
-            // 0.50 => pile ~221pt = 55% of jar height, matching
+            // 317 x 333 = 105,561pt2, jar height 387, so fill
+            // 0.50 => pile ~213pt = 55% of jar height, matching
             // the locked mock's composition. Gate fill >= 0.50;
             // the generator stops at 0.53 so the check has margin
             // instead of threading the threshold. (Henry's Dec 10
@@ -1472,14 +1472,14 @@ enum NativeAcceptance {
             // skipped on the private repo, no run on squat jar.)
             //
             // Count derivation: at fill 0.50-0.58 the P region
-            // (112,722pt2 at 393pt) holds 56-65k pt2 of disks.
+            // (105,561pt2 at 393pt) holds 53-61k pt2 of disks.
             // Settled mean disk area for this ladder/mix is
             // ~2,800-3,800 pt2 (Package N tier areas 616 / 1,134 /
             // 2,124 / 4,072 / 8,495 / 17,203 — top tiers 104/148),
             // giving ~15-23 orbs. The band SCALES with region
             // area per device (band = 18...34 x region/151,420,
-            // derived in code below): 13...26 at 393pt, 8...17
-            // at 375x647 (region 73,505). Selection honesty: the
+            // derived in code below): 12...23 at 393pt, 8...16
+            // at 375x647 (region ~71,900). Selection honesty: the
             // generator retries
             // up to 5 fixed seeds and selects the first board
             // meeting the composition criteria — that IS selection
