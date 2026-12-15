@@ -473,15 +473,20 @@ struct DesignBottomChromeView: View {
                     colorOverride: toolState == .locked ? 0xB6B3B7 : nil)
                     .opacity(toolState == .used ? 0.55 : 1)
                 Text(stateCaption(toolState, tool: tool))
+                    // Caption sits INSIDE the plate's bottom
+                    // edge (physical plate 1492..1619 frame px;
+                    // name ink centre 1579). At y=1622/24px it
+                    // straddled the plate edge in the phase C
+                    // density capture — half on the bench.
                     .font(.custom(DesignTokens.kitFontName,
-                                  size: 24 * scale))
+                                  size: 20 * scale))
                     .tracking(1)
                     .foregroundColor(Color(hex: toolState == .ready
                                            ? variant.palette.accent
                                            : variant.palette.muted))
                     .position(x: (KitLayout.toolCenterX(tool)
                                   - (spec?.x ?? 0)) * scale,
-                              y: (1622 - (spec?.y ?? 0)) * scale)
+                              y: (1604 - (spec?.y ?? 0)) * scale)
                 if toolState == .used {
                     OctagonShape(cut: 14 * scale)
                         .fill(Color.black.opacity(0.35))
