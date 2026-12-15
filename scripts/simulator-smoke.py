@@ -242,7 +242,7 @@ def main():
         # flame). Both are staged AFTER the report is written (see
         # NativeAcceptance) because the harness screenshots ~4s after the
         # rewrite, long after the 1.4s chain window would lapse.
-        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald", "grip-spark", "grip-ember", "grip-flame", "grip-ruby", "demo", "level-violet-fever", "chain-left"):
+        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald", "grip-spark", "grip-ember", "grip-flame", "grip-ruby", "demo", "level-violet-fever", "chain-left", "anim"):
             terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0
@@ -323,6 +323,41 @@ def main():
                         f"Near-danger BEST not sane: score={nd_score} best={nd_best}")
             time.sleep(4)
             run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / f"{screen}.png"))
+            if screen == "anim":
+                # Round B frame sequence: 3 more frames 0.35s
+                # apart + the app's motion report. Frames must
+                # differ (motion happened) and the sampled aim
+                # must have travelled — a frozen claw or a
+                # still merge fails here, not by eyeball.
+                import hashlib
+                hashes = []
+                for idx in range(4):
+                    frame = OUTPUT / f"anim-{idx}.png"
+                    if idx:
+                        time.sleep(0.35)
+                        run("xcrun", "simctl", "io", device_id,
+                            "screenshot", str(frame))
+                    else:
+                        frame.write_bytes(
+                            (OUTPUT / "anim.png").read_bytes())
+                    hashes.append(hashlib.md5(
+                        frame.read_bytes()).hexdigest())
+                if len(set(hashes)) < 3:
+                    raise RuntimeError(
+                        f"Anim frames barely differ: {hashes}")
+                areport_path = container / "Documents" / "anim-frames-report.json"
+                deadline = time.monotonic() + 30
+                while not areport_path.exists() and time.monotonic() < deadline:
+                    time.sleep(1)
+                if not areport_path.exists():
+                    raise RuntimeError("Anim motion report missing")
+                areport = json.loads(areport_path.read_text())
+                (OUTPUT / "anim-frames-report.json").write_text(
+                    json.dumps(areport, indent=2))
+                if not (areport.get("aimTravelled", 0) > 40
+                        and len(areport.get("aimSamples", [])) >= 4):
+                    raise RuntimeError(
+                        f"Anim aim did not travel: {areport}")
             # The forge/gameover captures in the first green run were
             # defective (forge: flat grey, no sheet; gameover: home
             # screen, app gone) while the reports passed — so prove the

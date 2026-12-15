@@ -297,6 +297,45 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// helpers measure the live board; the --show-density-gate-*
     /// hooks in NativeAcceptance fill it drop by drop and assert the
     /// gate on the settled result.
+    // MARK: - Animation proof staging (r23 round B, DEBUG)
+
+    /// True while the --show-anim demo runs: the claw sweeps
+    /// its aim across the jar (production setAimX easing) and a
+    /// staged Ember pair merges, so frame captures + the motion
+    /// report prove travel/grip/merge motion instead of stills.
+    private(set) var animDemoActive = false
+    private var animDemoStart: TimeInterval = 0
+    private(set) var animAimSamples: [Double] = []
+    private var animStartBlobCount = 0
+
+    func stageAnimDemo() {
+        guard prepared else { return }
+        animDemoActive = true
+        animDemoStart = 0
+        animAimSamples = []
+        let midX = (jarLeft + jarRight) / 2
+        for dx in [-26.0, 26.0] {
+            let blob = BlobNode(tier: .ember, theme: theme)
+            blob.position = CGPoint(x: midX + CGFloat(dx),
+                                    y: floorY + 150)
+            world.addChild(blob)
+        }
+        animStartBlobCount = blobCount()
+    }
+
+    /// Motion report for the smoke harness: sampled aim
+    /// positions (must vary — a frozen claw fails), the staged
+    /// pair's merge (count drops), written by the post-report
+    /// staging hook.
+    var animDemoReport: [String: Any] {
+        ["aimSamples": animAimSamples.map { Double($0) },
+         "aimTravelled": (animAimSamples.max() ?? 0)
+            - (animAimSamples.min() ?? 0),
+         "startBlobCount": animStartBlobCount,
+         "endBlobCount": blobCount(),
+         "merged": blobCount() < animStartBlobCount]
+    }
+
     /// Spawns the review fixture into the world (acceptance /
     /// staging helper; positions stay single-sourced in
     /// reviewFixturePositions()).
@@ -1644,6 +1683,19 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
         // Claw aim easing (one lerp; see setAimX).
         updateAimAnimation(dt: dt)
+
+        // Animation proof demo: sweep the aim target across
+        // the jar on the production easing path and sample the
+        // DISPLAYED aim every ~0.3s for the motion report.
+        if animDemoActive {
+            if animDemoStart == 0 { animDemoStart = currentTime }
+            let t = currentTime - animDemoStart
+            let midX = (jarLeft + jarRight) / 2
+            setAimX(midX + CGFloat(sin(t * 1.1)) * 95)
+            if animAimSamples.count <= Int(t / 0.3) {
+                animAimSamples.append(Double(aimX))
+            }
+        }
 
         // Authored level countdown: only levels whose JSON timer
         // says countdown tick; expiry ends the run through the

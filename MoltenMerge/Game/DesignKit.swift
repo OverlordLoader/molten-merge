@@ -1021,6 +1021,19 @@ enum DesignKit {
         #endif
     }
 
+    /// Animation-proof route (DEBUG only): --show-anim runs
+    /// the claw sweep + merge demo (MergeScene.stageAnimDemo)
+    /// so the smoke harness can capture a frame sequence and
+    /// read the motion report (r23 round B).
+    static var animRequested: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments
+            .contains("--show-anim")
+        #else
+        return false
+        #endif
+    }
+
     static var demoRequested: Bool {
         #if DEBUG
         return ProcessInfo.processInfo.arguments

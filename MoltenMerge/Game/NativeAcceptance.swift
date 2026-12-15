@@ -2566,6 +2566,7 @@ enum NativeAcceptance {
         if DesignKit.gripStagingTier != nil
             || DesignKit.demoRequested
             || DesignKit.levelStagingID != nil
+            || DesignKit.animRequested
             || DesignKit.chainLeftRequested {
             StoreManager.shared.selectTheme(.classic)
             liveScene.applyTheme(.classic)
@@ -2607,6 +2608,28 @@ enum NativeAcceptance {
             live.currentTier = .flame
             live.nextTier = .ruby
             live.setAppActive(true)
+        }
+        if DesignKit.animRequested {
+            // Frame-sequence proof: run the sweep + merge demo
+            // and write the motion report once samples exist
+            // (~2s in); the harness screenshots frames meanwhile
+            // and asserts the frames differ and aim travelled.
+            live.showSettings = false
+            live.showForge = false
+            liveScene.stageAnimDemo()
+            live.setAppActive(true)
+            let sceneRef = liveScene
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+                let folder = FileManager.default.urls(
+                    for: .documentDirectory,
+                    in: .userDomainMask)[0]
+                if let data = try? JSONSerialization.data(
+                    withJSONObject: sceneRef.animDemoReport,
+                    options: [.prettyPrinted, .sortedKeys]) {
+                    try? data.write(to: folder.appendingPathComponent(
+                        "anim-frames-report.json"))
+                }
+            }
         }
         if DesignKit.chainLeftRequested {
             // Loop until the harness terminates the app: the
