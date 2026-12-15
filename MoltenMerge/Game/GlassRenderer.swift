@@ -469,83 +469,266 @@ enum GlassRenderer {
     /// "prongL"/"prongR" and pivot at the hub, so the release
     /// animation rotates them open around the hub point. `radius`
     /// is the tier's physics radius; held orb shows at 0.88 scale.
-    static func dropperContents(radius: CGFloat, tier: BlobTier, theme: BlobTheme) -> SKNode {
+    /// Design-kit claw (Dec 15): parameterized brass mechanism —
+    /// post, collar, octagonal mount, layered hub with accent gem,
+    /// and FOUR prongs (outer pair + inner pair) gripping the held
+    /// orb, accent by theme/variant palette. Geometry invariants
+    /// are ClawParams': half-width 44, top at displayRadius + 26,
+    /// grip scale 0.88 — aim/drop/clearance contracts unchanged.
+    /// A texture-slot override (design-claw-plate) replaces the
+    /// procedural metal when art exists; the named prong nodes stay
+    /// so the release animation and checks keep working.
+    static func dropperContents(radius: CGFloat, tier: BlobTier, theme: BlobTheme,
+                                variant: LevelVariant? = nil) -> SKNode {
         let root = SKNode()
-        let brass = theme == .frostbite
-            ? UIColor(red: 0.62, green: 0.74, blue: 0.88, alpha: 1)
-            : UIColor(red: 0.72, green: 0.55, blue: 0.25, alpha: 1)
-        let brassDark = theme == .frostbite
-            ? UIColor(red: 0.30, green: 0.42, blue: 0.60, alpha: 1)
-            : UIColor(red: 0.45, green: 0.33, blue: 0.13, alpha: 1)
-        let obsidian = UIColor(white: 0.13, alpha: 1)
-        let displayRadius = radius * 0.88
-        let hubY = displayRadius + 8
+        let params = variant?.claw ?? .standard
+        let palette = (variant != nil && variant!.theme == theme)
+            ? variant!.palette
+            : DesignPalette.palette(for: DesignThemeKind(theme: theme))
+        let brass = palette.uiColor(palette.brassMid)
+        let brassLight = palette.uiColor(palette.brassLight)
+        let brassDark = palette.uiColor(palette.brassDark)
+        let obsidian = palette.uiColor(palette.ink)
+        let accent = palette.uiColor(palette.accent)
+        let displayRadius = radius * params.gripScale
+        let hubY = displayRadius + 6
         // Held orb, at 0.88 scale — art in Classic, procedural elsewhere.
         let held = mergeBlobNode(radius: radius, tier: tier, theme: theme)
-        held.setScale(0.88)
+        held.setScale(params.gripScale)
         held.name = "heldOrb"
         root.addChild(held)
-        // Stem: hub up to the mount bar.
-        let stem = SKShapeNode(rectOf: CGSize(width: 9, height: 14))
-        stem.position = CGPoint(x: 0, y: hubY + 7)
+        // Texture-slot override: painted claw plate replaces the
+        // procedural metal. Named prong pivots remain (invisible)
+        // for the release animation; held orb already added above.
+        if let plate = DesignTextureSlot.clawPlate.resolveImage() {
+            let sprite = SKSpriteNode(texture: SKTexture(image: plate))
+            sprite.size = DesignTextureSlot.clawPlate.size
+            sprite.position = CGPoint(x: 0, y: hubY - 14)
+            sprite.zPosition = 4
+            sprite.name = "clawPlateArt"
+            root.addChild(sprite)
+            for name in ["prongL", "prongR", "prongInnerL", "prongInnerR"] {
+                let pivot = SKNode()
+                pivot.name = name
+                pivot.position = CGPoint(x: 0, y: hubY)
+                root.addChild(pivot)
+            }
+            return root
+        }
+        // Post: the vertical rod the claw hangs from, with a collar.
+        // Post top = hubY + 20 = displayRadius + 26 (locked top).
+        let post = SKShapeNode(rectOf: CGSize(width: params.postWidth, height: 12),
+                               cornerRadius: 3)
+        post.position = CGPoint(x: 0, y: hubY + 14)
+        post.fillColor = brassDark
+        post.strokeColor = obsidian
+        post.lineWidth = 1
+        post.zPosition = 2
+        post.name = "clawPost"
+        root.addChild(post)
+        let postHighlight = SKShapeNode(rectOf: CGSize(width: 3, height: 11),
+                                        cornerRadius: 1.5)
+        postHighlight.position = CGPoint(x: -2, y: hubY + 14)
+        postHighlight.fillColor = brassLight
+        postHighlight.strokeColor = .clear
+        postHighlight.zPosition = 3
+        root.addChild(postHighlight)
+        let collar = SKShapeNode(rectOf: CGSize(width: 20, height: 6),
+                                 cornerRadius: 3)
+        collar.position = CGPoint(x: 0, y: hubY + 9)
+        collar.fillColor = brass
+        collar.strokeColor = brassDark
+        collar.lineWidth = 1
+        collar.zPosition = 3
+        collar.name = "clawCollar"
+        root.addChild(collar)
+        // Stem: hub up to the mount plate.
+        let stem = SKShapeNode(rectOf: CGSize(width: 9, height: 12))
+        stem.position = CGPoint(x: 0, y: hubY + 5)
         stem.fillColor = obsidian
         stem.strokeColor = .clear
         stem.zPosition = 2
         root.addChild(stem)
-        // Mount bar: brass, spans the hub. Top = hubY + 18; whole
-        // assembly tops out at dropY + 0.88r + 26 (see layoutJar).
-        let mount = SKShapeNode(rectOf: CGSize(width: 48, height: 10), cornerRadius: 5)
-        mount.position = CGPoint(x: 0, y: hubY + 13)
+        // Mount plate: octagonal brass casting spanning the hub,
+        // inner plate + rivets so it reads as machined metal, not
+        // the flat tan bar of the Dec 15 capture.
+        let mountPath = UIBezierPath()
+        let mw = params.mountWidth / 2, mh = params.mountHeight / 2
+        let cut: CGFloat = 6
+        mountPath.move(to: CGPoint(x: -mw + cut, y: -mh))
+        mountPath.addLine(to: CGPoint(x: mw - cut, y: -mh))
+        mountPath.addLine(to: CGPoint(x: mw, y: -mh + cut))
+        mountPath.addLine(to: CGPoint(x: mw, y: mh - cut))
+        mountPath.addLine(to: CGPoint(x: mw - cut, y: mh))
+        mountPath.addLine(to: CGPoint(x: -mw + cut, y: mh))
+        mountPath.addLine(to: CGPoint(x: -mw, y: mh - cut))
+        mountPath.addLine(to: CGPoint(x: -mw, y: -mh + cut))
+        mountPath.close()
+        let mount = SKShapeNode(path: mountPath.cgPath)
+        mount.position = CGPoint(x: 0, y: hubY + 11)
         mount.fillColor = brass
         mount.strokeColor = brassDark
-        mount.lineWidth = 1
+        mount.lineWidth = 1.5
         mount.zPosition = 2
+        mount.name = "clawMount"
         root.addChild(mount)
-        // Hub: brass disc with an ember gem.
-        let hub = SKShapeNode(circleOfRadius: 12)
+        let mountInner = SKShapeNode(
+            rectOf: CGSize(width: params.mountWidth - 14, height: 5),
+            cornerRadius: 2.5)
+        mountInner.position = CGPoint(x: 0, y: hubY + 11)
+        mountInner.fillColor = brassDark
+        mountInner.strokeColor = brassLight
+        mountInner.lineWidth = 0.75
+        mountInner.zPosition = 3
+        root.addChild(mountInner)
+        for side: CGFloat in [-1, 1] {
+            let rivet = SKShapeNode(circleOfRadius: 2.4)
+            rivet.position = CGPoint(x: side * (mw - 7), y: hubY + 11)
+            rivet.fillColor = brassLight
+            rivet.strokeColor = brassDark
+            rivet.lineWidth = 0.75
+            rivet.zPosition = 4
+            root.addChild(rivet)
+        }
+        // Hub: layered brass discs, obsidian core, accent gem,
+        // rivet ring — the mechanism's centre, in front of the orb.
+        let hubOuter = SKShapeNode(circleOfRadius: params.hubRadius + 2)
+        hubOuter.position = CGPoint(x: 0, y: hubY)
+        hubOuter.fillColor = brassDark
+        hubOuter.strokeColor = obsidian
+        hubOuter.lineWidth = 1
+        hubOuter.zPosition = 2
+        hubOuter.name = "clawHub"
+        root.addChild(hubOuter)
+        let hub = SKShapeNode(circleOfRadius: params.hubRadius)
         hub.position = CGPoint(x: 0, y: hubY)
         hub.fillColor = brass
-        hub.strokeColor = brassDark
-        hub.lineWidth = 1.5
-        hub.zPosition = 2
+        hub.strokeColor = brassLight
+        hub.lineWidth = 1.25
+        hub.zPosition = 3
         root.addChild(hub)
-        let gem = SKShapeNode(circleOfRadius: 5)
+        let hubCore = SKShapeNode(circleOfRadius: 7)
+        hubCore.position = CGPoint(x: 0, y: hubY)
+        hubCore.fillColor = obsidian
+        hubCore.strokeColor = brassDark
+        hubCore.lineWidth = 1
+        hubCore.zPosition = 4
+        root.addChild(hubCore)
+        let gem = SKShapeNode(circleOfRadius: 4.5)
         gem.position = CGPoint(x: 0, y: hubY)
-        gem.fillColor = UIColor(red: 1.0, green: 0.45, blue: 0.1, alpha: 1)
-        gem.strokeColor = .clear
-        gem.zPosition = 3
+        gem.fillColor = accent
+        gem.strokeColor = brassLight
+        gem.lineWidth = 0.75
+        gem.zPosition = 5
+        gem.name = "clawGem"
         root.addChild(gem)
+        for index in 0..<6 {
+            let angle = CGFloat(index) * .pi / 3
+            let rivet = SKShapeNode(circleOfRadius: 1.6)
+            rivet.position = CGPoint(
+                x: cos(angle) * (params.hubRadius - 1.5),
+                y: hubY + sin(angle) * (params.hubRadius - 1.5))
+            rivet.fillColor = brassLight
+            rivet.strokeColor = .clear
+            rivet.zPosition = 4
+            root.addChild(rivet)
+        }
         // Prongs: from the hub, curving out then in to grip the orb's
         // upper half. Paths are drawn relative to the prong node's
         // position (the hub), so a rotation opens the claw around it.
         // Sized for Ruby (radius 36, display 31.7): tip at hubY - 52
         // lands below a Ruby orb's equator, higher on smaller tiers
         // (Spark tip = mouth + 4.3, above the rim).
-        let prongPath = { (side: CGFloat) -> UIBezierPath in
+        // Four prongs: an outer pair (the locked 88pt span, max
+        // |x| 40 + stroke/2 = 44) and an inner pair gripping closer
+        // to the orb, so any droppable tier reads as held, not
+        // floating inside a Ruby-sized cage. Each prong is three
+        // layered strokes — dark outline, brass body, offset
+        // highlight — with joint discs at elbow and tip and a grip
+        // pad at the tip. Prong nodes pivot at the hub; the release
+        // animation rotates all four open around it.
+        let outerPath = { (side: CGFloat) -> UIBezierPath in
             let path = UIBezierPath()
-            path.move(to: .zero)
-            path.addQuadCurve(to: CGPoint(x: side * 36, y: -20), controlPoint: CGPoint(x: side * 40, y: -3))
-            path.addQuadCurve(to: CGPoint(x: side * 27, y: -52), controlPoint: CGPoint(x: side * 36, y: -36))
+            path.move(to: CGPoint(x: side * 6, y: -2))
+            path.addQuadCurve(to: CGPoint(x: side * 36, y: -20),
+                              controlPoint: CGPoint(x: side * 40, y: -3))
+            path.addQuadCurve(to: CGPoint(x: side * 27, y: -52),
+                              controlPoint: CGPoint(x: side * 36, y: -36))
             return path
         }
-        let prongL = SKShapeNode(path: prongPath(-1).cgPath)
-        prongL.position = CGPoint(x: 0, y: hubY)
-        prongL.strokeColor = brass
-        prongL.lineWidth = 7
-        prongL.lineCap = .round
-        prongL.lineJoin = .round
-        prongL.name = "prongL"
-        prongL.zPosition = 3
-        root.addChild(prongL)
-        let prongR = SKShapeNode(path: prongPath(1).cgPath)
-        prongR.position = CGPoint(x: 0, y: hubY)
-        prongR.strokeColor = brass
-        prongR.lineWidth = 7
-        prongR.lineCap = .round
-        prongR.lineJoin = .round
-        prongR.name = "prongR"
-        prongR.zPosition = 3
-        root.addChild(prongR)
+        let innerPath = { (side: CGFloat) -> UIBezierPath in
+            let path = UIBezierPath()
+            path.move(to: CGPoint(x: side * 4, y: -6))
+            path.addQuadCurve(to: CGPoint(x: side * 24, y: -18),
+                              controlPoint: CGPoint(x: side * 26, y: -8))
+            path.addQuadCurve(to: CGPoint(x: side * 17, y: -44),
+                              controlPoint: CGPoint(x: side * 23, y: -32))
+            return path
+        }
+        func makeProng(name: String, side: CGFloat, inner: Bool) -> SKNode {
+            let pivot = SKNode()
+            pivot.name = name
+            pivot.position = CGPoint(x: 0, y: hubY)
+            pivot.zPosition = inner ? 3 : 4
+            let path = inner ? innerPath(side) : outerPath(side)
+            let width = inner ? params.prongWidth - 1.5 : params.prongWidth
+            let outline = SKShapeNode(path: path.cgPath)
+            outline.strokeColor = brassDark
+            outline.lineWidth = width + 2
+            outline.lineCap = .round
+            outline.lineJoin = .round
+            outline.fillColor = .clear
+            pivot.addChild(outline)
+            let body = SKShapeNode(path: path.cgPath)
+            body.strokeColor = brass
+            body.lineWidth = width
+            body.lineCap = .round
+            body.lineJoin = .round
+            body.fillColor = .clear
+            pivot.addChild(body)
+            let highlight = SKShapeNode(path: path.cgPath)
+            highlight.strokeColor = brassLight
+            highlight.lineWidth = 2
+            highlight.lineCap = .round
+            highlight.lineJoin = .round
+            highlight.fillColor = .clear
+            highlight.position = CGPoint(x: -side * 1.6, y: 1.2)
+            pivot.addChild(highlight)
+            let elbow = inner ? CGPoint(x: side * 24, y: -18)
+                              : CGPoint(x: side * 36, y: -20)
+            let tip = inner ? CGPoint(x: side * 17, y: -44)
+                            : CGPoint(x: side * 27, y: -52)
+            for joint in [elbow, tip] {
+                let disc = SKShapeNode(circleOfRadius: inner ? 3.6 : 4.4)
+                disc.position = joint
+                disc.fillColor = brass
+                disc.strokeColor = brassDark
+                disc.lineWidth = 1
+                disc.zPosition = 1
+                pivot.addChild(disc)
+                let pin = SKShapeNode(circleOfRadius: 1.5)
+                pin.position = joint
+                pin.fillColor = accent
+                pin.strokeColor = .clear
+                pin.zPosition = 2
+                pivot.addChild(pin)
+            }
+            // Grip pad: dark pad just inside the tip, against the orb.
+            let pad = SKShapeNode(rectOf: CGSize(width: 5, height: 11),
+                                  cornerRadius: 2.5)
+            pad.position = CGPoint(x: tip.x - side * 4, y: tip.y + 3)
+            pad.zRotation = side * 0.35
+            pad.fillColor = obsidian
+            pad.strokeColor = brassDark
+            pad.lineWidth = 0.75
+            pad.zPosition = 1
+            pivot.addChild(pad)
+            return pivot
+        }
+        root.addChild(makeProng(name: "prongInnerL", side: -1, inner: true))
+        root.addChild(makeProng(name: "prongInnerR", side: 1, inner: true))
+        root.addChild(makeProng(name: "prongL", side: -1, inner: false))
+        root.addChild(makeProng(name: "prongR", side: 1, inner: false))
         return root
     }
 
@@ -559,9 +742,15 @@ enum GlassRenderer {
     /// the forge never disappears when a background is equipped. Falls
     /// back to the old procedural gradient + furnace glow when the
     /// asset is missing.
+    /// `includeOpaqueBackdrop` false = the SwiftUI design-kit
+    /// backdrop (DesignBackdropView) owns the base layer behind a
+    /// transparent SpriteView; the scene keeps only the vignette
+    /// and ambient embers as an overlay. True keeps the legacy
+    /// opaque forge painting for direct scene use.
     static func studioBackground(size: CGSize, glowLevel: Int = 0,
                                  style: ForgeBackgroundStyle = .classic,
-                                 theme: BlobTheme = .classic) -> SKNode {
+                                 theme: BlobTheme = .classic,
+                                 includeOpaqueBackdrop: Bool = true) -> SKNode {
         let root = SKNode()
         let level = min(max(glowLevel, 0), ForgePiece.all.count)
 
@@ -581,7 +770,7 @@ enum GlassRenderer {
             ? (frostTexture(named: "background-forge")
                ?? artTexture(named: "background-forge"))
             : artTexture(named: "background-forge")
-        if let forge = forgeTexture {
+        if includeOpaqueBackdrop, let forge = forgeTexture {
             let scale = max(size.width / 1170, size.height / 2532)
             let sprite = SKSpriteNode(texture: forge)
             sprite.size = CGSize(width: 1170 * scale, height: 2532 * scale)
@@ -614,7 +803,7 @@ enum GlassRenderer {
                 tintNode.zPosition = -9.4
                 root.addChild(tintNode)
             }
-        } else {
+        } else if includeOpaqueBackdrop {
             // Fallback when the asset is missing: the old procedural
             // gradient + furnace glow, so the game still has a backdrop.
             let top: UIColor
@@ -680,6 +869,7 @@ enum GlassRenderer {
             ],
             radius: hypot(size.width, size.height) / 2))
         vignette.zPosition = ZLayer.vignette
+        vignette.name = "designBackdropOverlay"
         root.addChild(vignette)
 
         // 4. Two ambient ember emitters low on screen. Restored pieces

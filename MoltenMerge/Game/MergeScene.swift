@@ -92,6 +92,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     weak var gameDelegate: MergeSceneDelegate?
     var theme: BlobTheme = .classic
+    /// Design-kit variant driving the claw palette/parameters in
+    /// the scene (the SwiftUI chrome reads the same variant in
+    /// GameView). Defaults to Classic; applyTheme / staging update it.
+    var designVariant: LevelVariant = .classic
     var reduceMotion = false {
         didSet {
             // The fired-Forge ember jet obeys Reduce Motion too; refresh
@@ -517,7 +521,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         addChild(statics)
         addChild(world)
 
-        let bg = GlassRenderer.studioBackground(size: size, glowLevel: forgeGlowLevel, style: backgroundStyle, theme: theme)
+        // Design kit: the SwiftUI backdrop owns the base layer
+        // behind a transparent SpriteView; the scene is clear and
+        // keeps only vignette + embers as an overlay.
+        backgroundColor = .clear
+        let bg = GlassRenderer.studioBackground(size: size, glowLevel: forgeGlowLevel, style: backgroundStyle, theme: theme, includeOpaqueBackdrop: false)
         bg.name = "background"
         bg.position = CGPoint(x: size.width / 2, y: size.height / 2)
         addChild(bg)
@@ -800,7 +808,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         guard let pill = chainBadgeNode, let label = chainBadgeLabel else { return }
         if comboCount >= 2 {
             label.text = "CHAIN ×\(comboCount)"
-            pill.isHidden = false
+            // Design kit: the SwiftUI CHAIN pill in the HUD row-2
+            // slot is the canonical chain display (locked frame);
+            // this scene badge keeps its position contract for the
+            // regression check but no longer draws a second pill.
+            pill.isHidden = true
             let leftCenter = aimX - 102
             let centerX = leftCenter >= 60
                 ? leftCenter
@@ -838,7 +850,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     func rebuildDropperOrb() {
         guard let dropper = dropperNode else { return }
         dropper.removeAllChildren()
-        dropper.addChild(GlassRenderer.dropperContents(radius: currentTier.radius, tier: currentTier, theme: theme))
+        dropper.addChild(GlassRenderer.dropperContents(radius: currentTier.radius, tier: currentTier, theme: theme, variant: designVariant))
     }
 
     /// Moves the drop guide line to a scene-space x (clamped to the jar).
@@ -947,15 +959,20 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             // contents root -> prongL/R); the direct-child lookup
             // never found them and the release animation did
             // nothing (r3 review). "//name" searches descendants.
-            let prongs = [dropperNode?.childNode(withName: "//prongL"), dropperNode?.childNode(withName: "//prongR")]
-            prongs[0]?.run(.sequence([
-                .rotate(toAngle: -0.3, duration: 0.12),
-                .rotate(toAngle: 0, duration: 0.18),
-            ]))
-            prongs[1]?.run(.sequence([
-                .rotate(toAngle: 0.3, duration: 0.12),
-                .rotate(toAngle: 0, duration: 0.18),
-            ]))
+            // All four design-kit prongs open: outer pair wider,
+            // inner pair less, so the grip reads as one mechanism.
+            let prongs: [(SKNode?, CGFloat)] = [
+                (dropperNode?.childNode(withName: "//prongL"), -0.3),
+                (dropperNode?.childNode(withName: "//prongR"), 0.3),
+                (dropperNode?.childNode(withName: "//prongInnerL"), -0.18),
+                (dropperNode?.childNode(withName: "//prongInnerR"), 0.18),
+            ]
+            for (prong, angle) in prongs {
+                prong?.run(.sequence([
+                    .rotate(toAngle: angle, duration: 0.12),
+                    .rotate(toAngle: 0, duration: 0.18),
+                ]))
+            }
         }
         return true
     }
@@ -1175,7 +1192,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         self.forgeGlowLevel = min(max(glowLevel, 0), ForgePiece.all.count)
         guard prepared else { return }
         childNode(withName: "background")?.removeFromParent()
-        let bg = GlassRenderer.studioBackground(size: size, glowLevel: forgeGlowLevel, style: backgroundStyle, theme: theme)
+        let bg = GlassRenderer.studioBackground(size: size, glowLevel: forgeGlowLevel, style: backgroundStyle, theme: theme, includeOpaqueBackdrop: false)
         bg.name = "background"
         bg.position = CGPoint(x: size.width / 2, y: size.height / 2)
         addChild(bg)
@@ -1642,9 +1659,40 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         SoundManager.shared.play(.resume)
     }
 
+    /// Applies a design-kit level variant to the scene: theme,
+    /// claw palette/parameters, backdrop overlay. Gameplay state
+    /// (pile, score, aim) is untouched — a variant is parameters.
+    func applyDesignVariant(_ variant: LevelVariant) {
+        designVariant = variant
+        if theme != variant.theme {
+            applyTheme(variant.theme)
+            // applyTheme derives the family variant; restore the
+            // exact variant (event palettes differ from family).
+            designVariant = variant
+            rebuildDropperOrb()
+        } else if prepared {
+            applyCosmetics(jarTint: jarTint, backgroundStyle: backgroundStyle,
+                           glowLevel: forgeGlowLevel)
+            rebuildDropperOrb()
+        }
+    }
+
     /// Re-skins every blob in the jar (theme purchase/selection).
     func applyTheme(_ newTheme: BlobTheme) {
         theme = newTheme
+        // Keep the scene's design variant in the new theme family
+        // (an event variant staged on the same theme survives).
+        if designVariant.theme != newTheme {
+            let banner: String
+            switch DesignThemeKind(theme: newTheme) {
+            case .gold: banner = "GOLDEN\nFORGE"
+            case .frost: banner = "FROST\nFORGE"
+            case .classic: banner = "MOLTEN\nFORGE"
+            }
+            designVariant = LevelVariant.live(
+                theme: newTheme, backgroundStyle: backgroundStyle,
+                glowLevel: forgeGlowLevel, bannerText: banner)
+        }
         if prepared {
             applyCosmetics(jarTint: jarTint, backgroundStyle: backgroundStyle,
                            glowLevel: forgeGlowLevel)
@@ -1761,7 +1809,7 @@ extension MergeScene {
         pileDepthDimNode?.removeFromParent()
         guideLine?.removeFromParent()
         childNode(withName: "background")?.removeFromParent()
-        let bg = GlassRenderer.studioBackground(size: size, glowLevel: forgeGlowLevel, style: backgroundStyle, theme: theme)
+        let bg = GlassRenderer.studioBackground(size: size, glowLevel: forgeGlowLevel, style: backgroundStyle, theme: theme, includeOpaqueBackdrop: false)
         bg.name = "background"
         bg.position = CGPoint(x: size.width / 2, y: size.height / 2)
         addChild(bg)
@@ -1952,6 +2000,11 @@ extension MergeScene {
         checks["claw_prongs_found_for_release"] =
             dropper?.childNode(withName: "//prongL") != nil
             && dropper?.childNode(withName: "//prongR") != nil
+            && dropper?.childNode(withName: "//prongInnerL") != nil
+            && dropper?.childNode(withName: "//prongInnerR") != nil
+            && dropper?.childNode(withName: "//clawPost") != nil
+            && dropper?.childNode(withName: "//clawMount") != nil
+            && dropper?.childNode(withName: "//clawHub") != nil
         for tier in BlobTier.allCases {
             scene.reset()
             let a = BlobNode(tier: tier, theme: .classic)
@@ -2376,8 +2429,14 @@ extension MergeScene {
                 GlassRenderer.orbArtAssetName(for: $0, theme: theme)
             } == names.map { $0 as String? }
         }
+        // Design kit: the SwiftUI backdrop owns the base layer; the
+        // scene background is the vignette/ember overlay only, and
+        // the forge painting loads through its texture slot.
         checks["wiring_backdrop_uses_forge_art"] =
-            scene.childNode(withName: "background")?.childNode(withName: "forgeBackdrop") != nil
+            scene.childNode(withName: "background")?
+                .childNode(withName: "designBackdropOverlay") != nil
+            && DesignTextureSlot.backdropBase.resolveImage() != nil
+            && scene.backgroundColor == .clear
         checks["wiring_drop_guide_uses_art"] = scene.guideLine?.name == "dropGuideArt"
         let burstNode = GlassRenderer.burst(at: .zero, color: .white, tier: .spark)
         checks["wiring_burst_carries_shard_sprite"] =

@@ -31,6 +31,8 @@
 		000000000000000000000018 /* Views/RetentionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/RetentionViews.swift; sourceTree = "<group>"; };
 		000000000000000000000019 /* Game/GameModes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/GameModes.swift; sourceTree = "<group>"; };
 		00000000000000000000001A /* Game/SupernovaForge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/SupernovaForge.swift; sourceTree = "<group>"; };
+		000000000000000000000055 /* Game/DesignKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/DesignKit.swift; sourceTree = "<group>"; };
+		000000000000000000000057 /* Views/DesignKitViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/DesignKitViews.swift; sourceTree = "<group>"; };
 		00000000000000000000001B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = wrapper.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		00000000000000000000001C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		00000000000000000000001D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -65,6 +67,8 @@
 		00000000000000000000003A /* Views/RetentionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000018 /* Views/RetentionViews.swift */; };
 		00000000000000000000003B /* Game/GameModes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000019 /* Game/GameModes.swift */; };
 		00000000000000000000003C /* Game/SupernovaForge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001A /* Game/SupernovaForge.swift */; };
+		000000000000000000000056 /* Game/DesignKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000055 /* Game/DesignKit.swift */; };
+		000000000000000000000058 /* Views/DesignKitViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000057 /* Views/DesignKitViews.swift */; };
 		00000000000000000000003D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001B /* Assets.xcassets */; };
 		00000000000000000000003E /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001C /* PrivacyInfo.xcprivacy */; };
 		00000000000000000000003F /* SpriteKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001E /* SpriteKit.framework */; };
@@ -100,6 +104,8 @@
 			00000000000000000000003A /* Views/RetentionViews.swift in Sources */,
 			00000000000000000000003B /* Game/GameModes.swift in Sources */,
 			00000000000000000000003C /* Game/SupernovaForge.swift in Sources */,
+			000000000000000000000056 /* Game/DesignKit.swift in Sources */,
+			000000000000000000000058 /* Views/DesignKitViews.swift in Sources */,
 		); runOnlyForDeploymentPostprocessing = 0; };
 		000000000000000000000046 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (
 			00000000000000000000003F /* SpriteKit.framework in Frameworks */,
@@ -118,6 +124,7 @@
 			000000000000000000000010,
 			000000000000000000000011,
 			000000000000000000000018,
+			000000000000000000000057,
 		); sourceTree = "<group>"; };
 		000000000000000000000048 /* Game */ = {isa = PBXGroup; children = (
 			000000000000000000000003,
@@ -138,6 +145,7 @@
 			000000000000000000000017,
 			000000000000000000000019,
 			00000000000000000000001A,
+			000000000000000000000055,
 		); sourceTree = "<group>"; };
 		00000000000000000000004A /* MoltenMerge */ = {isa = PBXGroup; children = (
 			000000000000000000000001,

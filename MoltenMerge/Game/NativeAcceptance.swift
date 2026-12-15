@@ -60,28 +60,133 @@ enum NativeAcceptance {
         }
     }
 
-    /// Score/BEST fit their 72pt column at their scale floors
-    /// (Package N: score title3 rounded bold at 0.5, BEST value
-    /// caption2 bold at 0.6; 7-digit values included).
+    /// Score/BEST/RUSH fit their fused design-kit segments at the
+    /// narrowest phone (360pt) at their scale floors: score 21pt
+    /// rounded bold at 0.5 in the score segment, BEST/RUSH labels
+    /// 10pt black and values 16pt rounded bold at 0.5 in theirs
+    /// (label above value now, not inline). 7-digit values included.
+    /// Segment widths come from HUDParams — the same numbers the
+    /// view allocates, so check and view cannot drift.
     static func hudScoreColumnFits() -> Bool {
         func textWidth(_ text: String, _ font: UIFont) -> CGFloat {
             (text as NSString).size(withAttributes: [.font: font]).width
         }
-        let rounded = UIFont.systemFont(ofSize: 20, weight: .bold)
-            .fontDescriptor.withDesign(.rounded)
-        let scoreFont = rounded.map { UIFont(descriptor: $0, size: 20) }
-            ?? UIFont.systemFont(ofSize: 20, weight: .bold)
-        let bestLabelFont = UIFont.systemFont(ofSize: 11, weight: .semibold)
-        let bestValueFont = UIFont.systemFont(ofSize: 11, weight: .bold)
-        let scoreFits = ["169,750", "1,000,000", "9,999,999"].allSatisfy {
-            textWidth($0, scoreFont) * 0.5 <= HUDLayout.scoreColumnWidth
+        func roundedFont(_ size: CGFloat) -> UIFont {
+            let descriptor = UIFont.systemFont(ofSize: size, weight: .bold)
+                .fontDescriptor.withDesign(.rounded)
+            return descriptor.map { UIFont(descriptor: $0, size: size) }
+                ?? UIFont.systemFont(ofSize: size, weight: .bold)
         }
-        let bestFits = ["195,200", "9,999,999"].allSatisfy {
-            textWidth("BEST", bestLabelFont) + 4
-                + textWidth($0, bestValueFont) * 0.6
-                <= HUDLayout.scoreColumnWidth
+        let widths = HUDParams.standard.segmentWidths(screenWidth: 360)
+        let scoreFits = ["189,440", "1,000,000", "9,999,999"].allSatisfy {
+            textWidth($0, roundedFont(DesignTokens.scoreSize)) * 0.5
+                <= widths.score
         }
-        return scoreFits && bestFits
+        let labelFont = UIFont.systemFont(
+            ofSize: DesignTokens.labelSize, weight: .black)
+        let valueFont = roundedFont(DesignTokens.segmentValueSize)
+        let bestFits = textWidth("BEST", labelFont) <= widths.best
+            && ["189,440", "9,999,999"].allSatisfy {
+                textWidth($0, valueFont) * 0.5 <= widths.best
+            }
+        let rushFits = textWidth("RUSH", labelFont) + 12 <= widths.rush
+            && ["72,300", "9,999,999"].allSatisfy {
+                textWidth($0, valueFont) * 0.5 <= widths.rush
+            }
+        return scoreFits && bestFits && rushFits
+    }
+
+    /// Design-kit contract (Dec 15): four variants from the same
+    /// components, locked anchors, chain pill threshold, large tier
+    /// orbs, mixed tool states, four-prong claw geometry + nodes,
+    /// texture-slot fallback, event variant = parameters only.
+    static func designKitChecks() -> [String: Bool] {
+        var checks: [String: Bool] = [:]
+        let variants = LevelVariant.all
+        checks["design_kit_variants_four_distinct"] =
+            variants.count == 4
+            && Set(variants.map(\.id)).count == 4
+            && variants.map(\.stagingArgument) == [
+                "--show-design-kit-classic", "--show-design-kit-gold",
+                "--show-design-kit-frost", "--show-design-kit-ember-festival"]
+            && LevelVariant.staged(from: ["--show-design-kit-gold"])?.id == "gold"
+            && LevelVariant.staged(from: ["--show-design-kit-nope"]) == nil
+        let hud = HUDParams.standard
+        let widths360 = hud.segmentWidths(screenWidth: 360)
+        let widths393 = hud.segmentWidths(screenWidth: 393)
+        checks["design_kit_hud_anchors_locked"] =
+            hud.totalHeight == 82
+            && DesignTokens.footerHeight == 94
+            && DesignTokens.toolPlateHeight == 52
+            && DesignTokens.tierStripHeight == 34
+            && abs(widths360.score + widths360.best + widths360.rush - 188) < 0.01
+            && widths393.score > widths360.score
+            && widths360.score > widths360.best
+            && widths360.best > widths360.rush
+            && widths360.rush > 50
+        checks["design_kit_chain_pill_threshold"] =
+            !hud.chainPillVisible(chain: 0)
+            && !hud.chainPillVisible(chain: 1)
+            && hud.chainPillVisible(chain: 2)
+            && hud.chainPillVisible(chain: 8)
+            && LevelVariant.emberFestival.staging.chain == 8
+        let strip = TierStripParams.standard
+        checks["design_kit_tier_orb_sizes_large"] =
+            strip.orbDiameters.count == BlobTier.allCases.count
+            && strip.orbDiameters.allSatisfy { $0 >= 20 }
+            && strip.diameter(for: .prism) == 30
+            && strip.diameter(for: .spark) == 20
+            && strip.contentWidth(labelWidth: 40) <= 360
+        checks["design_kit_tool_states_mixed_event"] =
+            LevelVariant.emberFestival.staging.state(for: .shuffle) == .used
+            && LevelVariant.emberFestival.staging.state(for: .swap) == .ready
+            && LevelVariant.emberFestival.staging.state(for: .bomb) == .ready
+            && ToolPlateState.live(earned: false, used: false) == .locked
+            && ToolPlateState.live(earned: true, used: false) == .ready
+            && ToolPlateState.live(earned: true, used: true) == .used
+        let claw = ClawParams.standard
+        checks["design_kit_claw_geometry_locked"] =
+            claw.prongCount == 4
+            && claw.halfWidth == MergeScene.clawHalfWidth
+            && claw.topOffset == 26
+            && claw.gripScale == 0.88
+            && variants.allSatisfy { $0.claw == claw }
+        checks["design_kit_claw_nodes_four_prongs"] = variants.allSatisfy { variant in
+            let node = GlassRenderer.dropperContents(
+                radius: BlobTier.ruby.radius, tier: .ruby,
+                theme: variant.theme, variant: variant)
+            return ["//heldOrb", "//prongL", "//prongR",
+                    "//prongInnerL", "//prongInnerR",
+                    "//clawPost", "//clawMount", "//clawHub", "//clawGem"]
+                .allSatisfy { node.childNode(withName: $0) != nil }
+        }
+        var overrideSlot = DesignTextureSlot.clawPlate
+        overrideSlot.overrideImage = UIImage()
+        checks["design_kit_texture_slots_fallback"] =
+            DesignTextureSlot.all.count == 6
+            && DesignTextureSlot.all.allSatisfy {
+                !$0.name.isEmpty && $0.size.width > 0 && $0.size.height > 0
+            }
+            && overrideSlot.resolveImage() != nil
+            && DesignTextureSlot.backdropBase.resolveImage() != nil
+        checks["design_kit_backdrop_variant_parameters"] =
+            LevelVariant.classic.backdrop.bannerText == "MOLTEN\nFORGE"
+            && LevelVariant.gold.backdrop.bannerText == "GOLDEN\nFORGE"
+            && LevelVariant.frost.backdrop.bannerText == "FROST\nFORGE"
+            && LevelVariant.emberFestival.backdrop.bannerText == "EMBER\nFESTIVAL"
+            && LevelVariant.emberFestival.backdrop.bannerTintHex != nil
+            && LevelVariant.emberFestival.backdrop.furnaceIntensity
+                > LevelVariant.classic.backdrop.furnaceIntensity
+            && LevelVariant.gold.palette != LevelVariant.classic.palette
+            && LevelVariant.frost.palette != LevelVariant.classic.palette
+        checks["design_kit_event_variant_same_components"] =
+            LevelVariant.emberFestival.hud == LevelVariant.classic.hud
+            && LevelVariant.emberFestival.tools == LevelVariant.classic.tools
+            && LevelVariant.emberFestival.tierStrip == LevelVariant.classic.tierStrip
+            && LevelVariant.emberFestival.claw == LevelVariant.classic.claw
+            && LevelVariant.emberFestival.staging.score
+                != LevelVariant.classic.staging.score
+        return checks
     }
     private static var ran = false
 
@@ -92,6 +197,7 @@ enum NativeAcceptance {
         var densityGateReport: [String: Any]?
         let relaunch = ProcessInfo.processInfo.arguments.contains("--acceptance-relaunch")
         let liveScene = live.scene(for: CGSize(width: 393, height: 759))
+        checks.merge(designKitChecks()) { _, new in new }
         if relaunch {
             let saved = liveScene.snapshot(continueUsed: live.continueUsed, isNewBest: live.isNewBest)
             checks["process_relaunch_preserves_score"] = saved.score == 2500
@@ -1823,6 +1929,47 @@ enum NativeAcceptance {
                                             "danger": Double(layout.danger),
                                             "sceneW": Double(liveScene.size.width),
                                             "sceneH": Double(liveScene.size.height)]]
+        }
+        if let variant = DesignKit.stagedVariant {
+            // Design-kit variant capture (--show-design-kit-*): the
+            // same components with this variant's parameters — HUD
+            // values, chain pill, mixed tool states, banner, claw
+            // palette — over the review-fixture pile. Staging values
+            // are applied through the view model; GameView also
+            // renders the staged variant directly, so the capture
+            // holds even as the pile settles.
+            live.showSettings = false
+            live.showForge = false
+            live.startClassicRun()
+            live.applyDesignStaging(variant)
+            let layout = liveScene.playLayout
+            let jarSpan = layout.right - layout.left
+            let jarHeight = layout.mouth - layout.floor
+            liveScene.restore(RunSnapshot(
+                score: variant.staging.score,
+                current: variant.staging.currentTier,
+                next: variant.staging.nextTier,
+                gameOver: false, continueUsed: false, isNewBest: true,
+                blobs: liveScene.reviewFixturePositions().map {
+                    .init(tier: $0.tier,
+                          x: Double(($0.position.x - layout.left) / jarSpan),
+                          y: Double(($0.position.y - layout.floor) / jarHeight),
+                          vx: 0, vy: 0)
+                }))
+            live.applyDesignStaging(variant)
+            live.setAppActive(true)
+            checks["design_kit_staged_variant_applied"] =
+                live.score == variant.staging.score
+                && live.best == variant.staging.best
+                && live.combo == variant.staging.chain
+                && liveScene.theme == variant.theme
+                && liveScene.designVariant.id == variant.id
+                && JarTool.allCases.allSatisfy { tool in
+                    ToolPlateState.live(
+                        earned: live.earnedTools.contains(tool),
+                        used: live.usedTools.contains(tool))
+                        == variant.staging.state(for: tool)
+                }
         }
         if ProcessInfo.processInfo.arguments.contains("--show-codex") {
             // The Orb Codex, pushed from the Forge sheet by ForgeView's

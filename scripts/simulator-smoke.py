@@ -98,6 +98,19 @@ REQUIRED_CHECKS = {
         "near_danger_settled_stable",
         "near_danger_all_attempts_reported",
     },
+    "design_kit_": {
+        "design_kit_variants_four_distinct",
+        "design_kit_hud_anchors_locked",
+        "design_kit_chain_pill_threshold",
+        "design_kit_tier_orb_sizes_large",
+        "design_kit_tool_states_mixed_event",
+        "design_kit_claw_geometry_locked",
+        "design_kit_claw_nodes_four_prongs",
+        "design_kit_texture_slots_fallback",
+        "design_kit_backdrop_variant_parameters",
+        "design_kit_event_variant_same_components",
+        "design_kit_staged_variant_applied",
+    },
 }
 
 
@@ -215,7 +228,7 @@ def main():
         # flame). Both are staged AFTER the report is written (see
         # NativeAcceptance) because the harness screenshots ~4s after the
         # rewrite, long after the 1.4s chain window would lapse.
-        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger"):
+        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-ember-festival"):
             terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0
@@ -270,6 +283,16 @@ def main():
                 if not (score > 0 and score <= best <= score * 1.3):
                     raise RuntimeError(
                         f"BEST not sane for --show-{screen}: score={score} best={best}")
+            if screen.startswith("design-kit"):
+                # Design-kit variant captures carry the component
+                # contract: anchors, chain pill, tier sizes, tool
+                # states, claw nodes, staged values applied.
+                assert_check_prefix(screen_result, "design_kit_",
+                                    f"Design kit --show-{screen}")
+                if screen_result.get("checks", {}).get(
+                        "hud_status_text_fits_all_widths") is not True:
+                    raise RuntimeError(
+                        f"HUD status text fit failed for --show-{screen}")
             if screen == "near-danger":
                 assert_check_prefix(screen_result, "near_danger_",
                                     "Near-danger staging")

@@ -163,6 +163,12 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     @Published var showForge = false {
         didSet { updateSuspension(); saveRun() }
     }
+    /// Player pause (design-kit HUD pause plate). Suspends the
+    /// scene exactly like a sheet does — chain/heat clear on
+    /// suspend, the run saves — and blocks drops/tools until resumed.
+    @Published var isPlayerPaused = false {
+        didSet { updateSuspension(); saveRun() }
+    }
     // MARK: - Package E, EXCEED 1 state (Supernova Forge + Reforge)
     /// True once a Supernova has fired the Forge this run: merge points
     /// x2 for the rest of the run. Run-scoped — cleared by restart().
@@ -365,7 +371,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // Bomb targeting pauses the scene too (review §4D: pause during
         // Bomb target selection). The scene stays paused while ANY of
         // these is true; closing the last one resumes it.
-        scene?.setSuspended(showSettings || showForge || !appActive || isBombTargeting)
+        scene?.setSuspended(showSettings || showForge || !appActive || isBombTargeting || isPlayerPaused)
     }
 
     func saveRun() {
@@ -399,6 +405,12 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         let scene = MergeScene(size: size)
         scene.scaleMode = .resizeFill
         scene.theme = StoreManager.shared.selectedTheme
+        scene.designVariant = LevelVariant.live(
+            theme: scene.theme,
+            backgroundStyle: Cosmetics.backgroundStyle(
+                forEquippedBackgroundID: equippedBackgroundID),
+            glowLevel: forgePiecesOwned.count,
+            bannerText: "MOLTEN\nFORGE")
         scene.safeTop = safeTop
         scene.safeBottom = safeBottom
         self.scene = scene
@@ -432,13 +444,13 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// Drops a blob at a SwiftUI view point (origin top-left).
     func drop(at point: CGPoint, in size: CGSize) {
         // Package K: VoiceOver drop must not bypass a frozen Quench.
-        guard !isGameOver, !showSettings, !showForge, appActive, !quenchActive else { return }
+        guard !isGameOver, !showSettings, !showForge, appActive, !quenchActive, !isPlayerPaused else { return }
         scene?.dropBlob(atX: point.x)
     }
 
     /// Moves the drop guide line without dropping (drag-aim).
     func aim(at point: CGPoint, in size: CGSize) {
-        guard !isGameOver, !showSettings, !showForge, appActive else { return }
+        guard !isGameOver, !showSettings, !showForge, appActive, !isPlayerPaused else { return }
         scene?.setAimX(point.x)
     }
 
@@ -908,7 +920,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // rejects every tool, use unspent.
         guard earnedTools.contains(tool), toolUsesRemaining(tool) > 0,
               !isGameOver, !showSettings, !showForge, appActive,
-              !isBombTargeting, !quenchActive,
+              !isBombTargeting, !quenchActive, !isPlayerPaused,
               let scene else { return false }
         switch tool {
         case .shuffle:
@@ -970,7 +982,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// this run, not used yet, pile crowded, run live. (EXCEED 4.)
     var quenchAvailable: Bool {
         quenchEarned && !quenchUsed && !isGameOver
-            && !showSettings && !showForge && appActive
+            && !showSettings && !showForge && appActive && !isPlayerPaused
             && (scene?.isCrowded ?? false) && !quenchActive
             && !isBombTargeting  // Package L: exclusive modes
     }
@@ -1221,6 +1233,35 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         scene?.applyTheme(theme)
     }
 
+    /// HUD pause plate: toggles player pause. No-op once the run
+    /// is over (the game-over overlay owns that state).
+    func togglePlayerPause() {
+        guard !isGameOver else { return }
+        isPlayerPaused.toggle()
+    }
+
+    /// Design-kit variant staging (DEBUG --show-design-kit-*):
+    /// applies the variant to the scene and substitutes its staging
+    /// values, so a capture proves the same components with known
+    /// parameters. Never called in production play.
+    func applyDesignStaging(_ variant: LevelVariant) {
+        let staging = variant.staging
+        score = staging.score
+        best = staging.best
+        bestRushScore = staging.rushBest
+        combo = staging.chain
+        currentTier = staging.currentTier
+        nextTier = staging.nextTier
+        earnedTools = Set(JarTool.allCases.filter {
+            staging.state(for: $0) == .ready || staging.state(for: $0) == .used
+        })
+        usedTools = Set(JarTool.allCases.filter {
+            staging.state(for: $0) == .used
+        })
+        isPlayerPaused = false
+        scene?.applyDesignVariant(variant)
+    }
+
     func restart() {
         score = 0
         isNewBest = false
@@ -1251,6 +1292,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // fresh run starts with neither active, and the Quench un-earned.
         isBombTargeting = false
         bombSelectedPoint = nil
+        isPlayerPaused = false
         scene?.clearBombTarget()
         quenchEarned = false
         quenchUsed = false
@@ -1479,11 +1521,48 @@ struct GameView: View {
     @EnvironmentObject var store: StoreManager
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Design-kit variant staging (DEBUG --show-design-kit-* only;
+    /// nil in production). When staged, every chrome component
+    /// renders that variant with its staging values.
+    @State private var stagedVariant: LevelVariant? = DesignKit.stagedVariant
+
+    /// The variant every design-kit component renders from: the
+    /// staged variant when staging, else the live variant for the
+    /// selected theme / equipped background / Forge glow.
+    private var designVariant: LevelVariant {
+        if let stagedVariant { return stagedVariant }
+        let banner: String
+        if viewModel.isDailyRun {
+            banner = "DAILY\nFORGE"
+        } else if viewModel.mode == .rescue {
+            banner = "RESCUE\nFORGE"
+        } else if viewModel.mode == .rush {
+            banner = "RUSH\nFORGE"
+        } else {
+            switch DesignThemeKind(theme: store.selectedTheme) {
+            case .gold: banner = "GOLDEN\nFORGE"
+            case .frost: banner = "FROST\nFORGE"
+            case .classic: banner = "MOLTEN\nFORGE"
+            }
+        }
+        return LevelVariant.live(
+            theme: store.selectedTheme,
+            backgroundStyle: Cosmetics.backgroundStyle(
+                forEquippedBackgroundID: viewModel.equippedBackgroundID),
+            glowLevel: viewModel.forgePiecesOwned.count,
+            bannerText: banner)
+    }
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .top) {
-                SpriteView(scene: viewModel.scene(for: geo.size, safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom))
+                // Design-kit procedural forge backdrop behind a
+                // transparent SpriteView (furnace left, banner
+                // right, bench, vignette — BackdropParams).
+                DesignBackdropView(variant: designVariant)
+                    .ignoresSafeArea()
+                SpriteView(scene: viewModel.scene(for: geo.size, safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom),
+                           options: [.allowsTransparency])
                     .modifier(ShakeEffect(animatableData: shakePhase))
                     .onChange(of: viewModel.shakeNonce) { _, _ in
                         guard !reduceMotion else { return }
@@ -1561,7 +1640,8 @@ struct GameView: View {
                 // it, any flexible view inside lets the ZStack's
                 // full-height proposal stretch the HUD to fill the screen
                 // (status mid-screen, hook strip at the bottom).
-                HUDView(viewModel: viewModel)
+                HUDView(viewModel: viewModel, variant: designVariant,
+                        stagedVariant: stagedVariant)
                     .fixedSize(horizontal: false, vertical: true)
                 // EXCEED 2's rising flame column is REMOVED (Package F,
                 // defect f — it was clipped at the right screen edge).
@@ -1588,14 +1668,25 @@ struct GameView: View {
                     // tool per run — the mock's shared badge was drawn
                     // under the overridden one-total reading).
                     if !viewModel.isGameOver {
-                        let toolWidth = (geo.size.width - 30) / 3
-                        HStack(spacing: 5) {
+                        let toolWidth = designVariant.tools
+                            .plateWidth(screenWidth: geo.size.width)
+                        HStack(spacing: designVariant.tools.spacing) {
                             ForEach(JarTool.allCases) { tool in
                                 let earned = viewModel.earnedTools.contains(tool)
                                 let used = viewModel.usedTools.contains(tool)
                                 let ready = earned && !used
+                                let state = stagedVariant?.staging.state(for: tool)
+                                    ?? ToolPlateState.live(earned: earned, used: used)
                                 let stateText = used ? "Used." : (earned ? "Ready." : "Locked. " + tool.earningRule)
-                                Button {
+                                // Design-kit octagonal beveled plate:
+                                // ready/locked/used/pressed states
+                                // from ToolPlateState; action and
+                                // accessibility unchanged.
+                                DesignToolPlate(
+                                    variant: designVariant, tool: tool,
+                                    state: state, width: toolWidth,
+                                    accessibilityLabel: tool.name + " tool: "
+                                        + tool.detail + " " + stateText) {
                                     SoundManager.shared.play(.click)
                                     Haptics.selection()
                                     if !earned {
@@ -1603,36 +1694,7 @@ struct GameView: View {
                                     } else if ready {
                                         _ = viewModel.useTool(tool)
                                     }
-                                } label: {
-                                    // Package H (review A1-5): no
-                                    // READY/LOCKED/USED caption under
-                                    // every tool — state rides on the
-                                    // icon + background tint. The full
-                                    // sentence stays in accessibilityLabel.
-                                    VStack(spacing: 1) {
-                                        HStack(spacing: 4) {
-                                            Image(systemName: used ? "checkmark.circle.fill" : (earned ? tool.systemImage : "lock.fill"))
-                                            Text(tool.name)
-                                        }
-                                        .font(.headline.weight(.bold))
-                                        Text(used ? "USED" : (earned ? "READY" : "LOCKED"))
-                                            .font(.system(size: 9, weight: .black))
-                                            .foregroundColor(.white.opacity(0.65))
-                                    }
-                                    .foregroundColor(.white.opacity(earned ? 0.95 : 0.45))
-                                    .frame(width: toolWidth, height: 52)
-                                    .background(ready ? (store.selectedTheme == .frostbite
-                                        ? Color(red: 0.10, green: 0.28, blue: 0.48)
-                                        : Color(red: 0.32, green: 0.22, blue: 0.08))
-                                        : Color(red: 0.07, green: 0.06, blue: 0.08))
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                                    .overlay(RoundedRectangle(cornerRadius: 12)
-                                        .stroke((store.selectedTheme == .frostbite
-                                            ? Color(red: 0.45, green: 0.75, blue: 1.0)
-                                            : Color(red: 0.9, green: 0.65, blue: 0.25)).opacity(ready ? 0.9 : 0.5), lineWidth: 1))
                                 }
-                                .disabled(used)
-                                .accessibilityLabel(tool.name + " tool: " + tool.detail + " " + stateText)
                             }
                         }
                         .padding(.bottom, 2)
@@ -1641,25 +1703,8 @@ struct GameView: View {
                     // Bottom padding is 4, NOT safeBottom+4 — the
                     // GeometryReader already sits inside the safe
                     // area. Footer total 94pt; scene reserve 104pt.
-                    HStack(spacing: 4) {
-                        Text("TIERS")
-                            .font(.caption2.weight(.black))
-                            .foregroundColor(.white.opacity(0.55))
-                        ForEach(BlobTier.allCases) { tier in
-                            BlobPreviewView(tier: tier, theme: store.selectedTheme,
-                                            size: 32, proportionalAnchor: .prism).equatable()
-                            if tier != .prism {
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2.weight(.bold))
-                                    .foregroundColor(.white.opacity(0.4))
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 1)
-                    .background(Color(red: 0.07, green: 0.06, blue: 0.08))
-                    .clipShape(Capsule())
-                    .padding(.bottom, 4)
+                    DesignTierStrip(variant: designVariant)
+                        .padding(.bottom, 4)
                 }
             }
             .onAppear {
@@ -1669,13 +1714,16 @@ struct GameView: View {
                 let saved = scene.snapshot(continueUsed: viewModel.continueUsed, isNewBest: viewModel.isNewBest)
                 viewModel.currentTier = saved.current
                 viewModel.nextTier = saved.next
+                if let stagedVariant {
+                    viewModel.applyDesignStaging(stagedVariant)
+                }
             }
             .onChange(of: reduceMotion) { _, value in
                 viewModel.systemReduceMotion = value
                 viewModel.applyReduceMotion()
             }
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(Color(hex: designVariant.palette.ink).ignoresSafeArea())
         .onChange(of: scenePhase) { _, phase in
             viewModel.setAppActive(phase == .active)
         }
@@ -1754,16 +1802,20 @@ enum HUDLayout {
     static let outerPadding: CGFloat = 12   // each side
     static let innerPadding: CGFloat = 10   // each side
     static let spacing: CGFloat = 6
+    /// Design-kit fused segment widths come from HUDParams; this is
+    /// the score segment at the narrowest phone (360pt), kept for
+    /// the text-fit check's column budget.
     static let scoreColumnWidth: CGFloat = 72
-    static let nextWidth: CGFloat = 82      // "NEXT" + 40pt orb
-    static let buttonWidth: CGFloat = 34    // Forge, Settings
-    /// Width left for the status line at a given screen width:
-    /// total minus paddings, the four fixed columns, and the four
-    /// inter-column gaps. SE (375) -> 85pt; 360 -> 70pt.
+    static let nextWidth: CGFloat = 56      // NEXT plate
+    static let buttonWidth: CGFloat = 36    // pause, gear plates
+    static let forgeButtonWidth: CGFloat = 32
+    /// Width left for the status line in HUD row 2 at a given
+    /// screen width: total minus outer/inner padding, the Forge
+    /// button, and its gap. 360 -> 276pt (row 2 is wide now that
+    /// the fused plate owns row 1).
     static func statusWidth(screenWidth: CGFloat) -> CGFloat {
         screenWidth - 2 * outerPadding - 2 * innerPadding
-            - scoreColumnWidth - nextWidth - 2 * buttonWidth
-            - 4 * spacing
+            - forgeButtonWidth - 8
     }
     /// One status-line variant with the exact font the view
     /// renders it in, so the text-fit check measures the real
@@ -1807,178 +1859,130 @@ enum HUDLayout {
 
 private struct HUDView: View {
     @ObservedObject var viewModel: GameViewModel
+    var variant: LevelVariant
+    var stagedVariant: LevelVariant?
     @EnvironmentObject var store: StoreManager
+
+    // Live values, or the staged variant's values when staging a
+    // design-kit capture (same components, parameters only).
+    private var score: Int { stagedVariant?.staging.score ?? viewModel.score }
+    private var best: Int { stagedVariant?.staging.best ?? viewModel.best }
+    private var rushBest: Int {
+        stagedVariant?.staging.rushBest ?? viewModel.bestRushScore
+    }
+    private var chain: Int { stagedVariant?.staging.chain ?? viewModel.combo }
+    private var nextTier: BlobTier {
+        stagedVariant?.staging.nextTier ?? viewModel.nextTier
+    }
+
     var body: some View {
-        VStack(spacing: 2) {
-            HStack(alignment: .center, spacing: HUDLayout.spacing) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("SCORE")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundColor(store.selectedTheme == .frostbite
-                            ? Color(red: 0.45, green: 0.75, blue: 1.0)
-                            : Palette.score.swiftUIColor)
-                    Text(viewModel.score.formatted())
-                        .font(.system(.title3, design: .rounded, weight: .bold))
-                        .lineLimit(1)
-                        // Package N: 0.5 floor so a 7-digit score
-                        // fits the 72pt column (fit check proves it).
-                        .minimumScaleFactor(0.5)
-                        .foregroundColor(.white)
-                        .contentTransition(.numericText())
-                    HStack(spacing: 4) {
-                        Text("BEST")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundColor(.white.opacity(0.55))
-                        Text(viewModel.best.formatted())
-                            .font(.caption2.weight(.bold))
-                            .foregroundColor(store.selectedTheme == .frostbite
-                                ? Color(red: 0.55, green: 0.80, blue: 1.0)
-                                : Palette.best.swiftUIColor)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                    }
-                }
-                .frame(width: HUDLayout.scoreColumnWidth, alignment: .leading)
-                // One status line, highest priority wins: the fired
-                // Forge, the mode, then the next target. Never a stack
-                // of chips. The chain is NOT here — it lives in the
-                // headspace badge (scene, left of the claw, review §4A)
-                // and the ignition pill. NO vertical Spacer here: a
-                // Spacer inside the HUD makes the whole HUD flexible,
-                // and the ZStack's full-height proposal then stretches
-                // it to fill the screen — the status line landed
-                // mid-screen and the strip at the bottom (CI
-                // 48290179491). The line is a fixed child of the row,
-                // optically centered on the score value.
-                // Package M: the status line owns all remaining
-                // row width (no Spacer competing for it — that is
-                // what starved it into "TARGET FIRS…" on SE) and
-                // wraps to two lines instead of truncating. The
-                // acceptance check hud_status_text_fits_all_widths
-                // measures every status variant's full 2-line wrap
-                // against HUDLayout.statusWidth at 360...430pt.
-                // ZStack+Color.clear: when no status applies the
-                // line is EmptyView, whose frame collapses and
-                // shrank the whole row to a centred pill (Package
-                // M classic capture). The clear layer always owns
-                // the flexible width.
-                ZStack(alignment: .leading) {
-                    Color.clear
-                    statusLine
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.85)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 5) {
-                    Text("NEXT")
-                        .font(.caption.weight(.bold))
-                        .foregroundColor(.white.opacity(0.75))
-                        .lineLimit(1)
-                        .fixedSize()
-                    // Package K: NEXT orb is a real 40pt disc (was
-                    // ~17-20pt through proportional scaling).
-                    BlobPreviewView(tier: viewModel.nextTier,
-                                    theme: store.selectedTheme, size: 40,
-                                    orbDiameter: 40).equatable()
-                }
-                .frame(width: HUDLayout.nextWidth)
-                Button {
-                    SoundManager.shared.play(.click)
-                    Haptics.selection()
-                    viewModel.showForge = true
-                } label: {
-                    Image(systemName: "flame.fill")
-                        .font(.title3)
-                        .foregroundColor(.white.opacity(0.9))
-                        .frame(width: HUDLayout.buttonWidth, height: HUDLayout.buttonWidth)
-                        .background(.white.opacity(0.12))
-                        .clipShape(Circle())
-                }
-                .accessibilityLabel("Forge, rank \(viewModel.forgeRank), \(viewModel.embers) embers")
-                Button {
-                    SoundManager.shared.play(.click)
-                    Haptics.selection()
-                    viewModel.showSettings = true
-                } label: {
-                    Image(systemName: "gearshape.fill")
-                        .font(.title3)
-                        .foregroundColor(.white.opacity(0.9))
-                        .frame(width: HUDLayout.buttonWidth, height: HUDLayout.buttonWidth)
-                        .background(.white.opacity(0.12))
-                        .clipShape(Circle())
-                }
-                .accessibilityLabel("Settings")
-            }
-            // Package N: padding from HUDLayout, not literals — the
-            // fit check's budget and the view cannot drift (r5).
-            .padding(.horizontal, HUDLayout.innerPadding)
-            .frame(maxWidth: .infinity)
-            .frame(height: 42)
-            .background(Color(red: 0.07, green: 0.06, blue: 0.08).opacity(0.94))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12)
-                .stroke((store.selectedTheme == .frostbite
-                    ? Color(red: 0.35, green: 0.60, blue: 0.95)
-                    : Color(red: 0.66, green: 0.45, blue: 0.23)).opacity(0.55), lineWidth: 1))
-            // Row 2: the single notification slot (Package H, review
-            // A2-2 — moved here from the footer, where the conditional
-            // rows grew upward into the jar). One occupant at a time,
-            // priority order: Bomb bar while targeting > Quench button
-            // while available (or the active hint while frozen) >
-            // notification pill > retention strip. The row is 36pt
-            // (Package H1: the strip is two lines); the 28pt occupants
-            // (Bomb bar, Quench, pill) centre in it. The row never
-            // changes height and the HUD stays 82pt below the safe
-            // area (42 + gap 2 + 36 + top padding 2).
-            Group {
-                if viewModel.isBombTargeting {
-                    bombBar
-                } else if viewModel.quenchAvailable {
-                    quenchButton
-                } else if viewModel.quenchActive {
-                    quenchHint
-                } else if let note = viewModel.activeNotification {
-                    Text(note)
-                        .font(.caption.weight(.black))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 4)
-                        .background(Color(red: 0.35, green: 0.2, blue: 0.08).opacity(0.92))
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(Color(red: 0.9, green: 0.65, blue: 0.25), lineWidth: 1))
-                        .transition(.scale.combined(with: .opacity))
-                } else {
-                    // One readable line (other-guys review): the five-cell
-                    // strip shrank to ~6pt. Rank/quest/streak at 12pt.
-                    Text(retentionLine)
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(.white.opacity(0.92))
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        // Design-kit HUD: fused score|best|rush plate, NEXT plate,
+        // pause + gear plates (row 1, 48pt); row-2 slot below
+        // (30pt) with the Forge button at its right end. Total is
+        // the locked 82pt anchor (2 + 48 + 2 + 30).
+        DesignHUDView(
+            variant: variant, score: score, best: best,
+            rushBest: rushBest, nextTier: nextTier,
+            isPaused: viewModel.isPlayerPaused,
+            onPause: { viewModel.togglePlayerPause() },
+            onSettings: { viewModel.showSettings = true }
+        ) {
+            HStack(spacing: 8) {
+                row2Occupant
+                Spacer(minLength: 0)
+                // Forge yields its slot while Bomb/Quench owns row 2
+                // (their controls need the full width at 360pt).
+                if !viewModel.isBombTargeting && !viewModel.quenchActive {
+                    forgeButton
                 }
             }
             .padding(.horizontal, HUDLayout.innerPadding)
-            .frame(height: 36)
-            .background(Color(red: 0.07, green: 0.06, blue: 0.08).opacity(0.94))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12)
-                // Package N: row-2 border follows the theme like
-                // row 1 (r5 residual: amber border on frost board).
-                .stroke((store.selectedTheme == .frostbite
-                    ? Color(red: 0.35, green: 0.60, blue: 0.95)
-                    : Color(red: 0.66, green: 0.45, blue: 0.23)).opacity(0.55), lineWidth: 1))
         }
-        .padding(.horizontal, HUDLayout.outerPadding)
-        // Fixed-height HUD (42+36pt rows): cap Dynamic Type at the
-        // default size the fit check measures, instead of letting
-        // accessibility sizes silently truncate inside a fixed
-        // frame. VoiceOver labels carry the same information.
+        // Fixed-height HUD: cap Dynamic Type at the default size
+        // the fit check measures. VoiceOver labels carry the same
+        // information.
         .dynamicTypeSize(...DynamicTypeSize.large)
-        .padding(.top, 2)
         .animation(.easeInOut(duration: 0.15), value: viewModel.combo)
     }
+
+    /// Forge button in the row-2 slot's right end (it lived in
+    /// row 1 before the design kit; pause took that plate).
+    private var forgeButton: some View {
+        Button {
+            SoundManager.shared.play(.click)
+            Haptics.selection()
+            viewModel.showForge = true
+        } label: {
+            Image(systemName: "flame.fill")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(Color(hex: variant.palette.accent))
+                .frame(width: HUDLayout.forgeButtonWidth, height: 26)
+                .background {
+                    OctagonShape(cut: 7)
+                        .fill(DesignTokens.bevelGradient(variant.palette))
+                        .overlay {
+                            OctagonShape(cut: 7)
+                                .stroke(DesignTokens.brassGradient(variant.palette),
+                                        lineWidth: 1)
+                        }
+                }
+                .contentShape(OctagonShape(cut: 7))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Forge, rank \(viewModel.forgeRank), \(viewModel.embers) embers")
+    }
+
+    /// Row-2 occupant, one at a time, priority order: Bomb bar >
+    /// Quench > notification pill > paused > CHAIN pill + retention
+    /// line > status + retention line. The row never changes height.
+    @ViewBuilder
+    private var row2Occupant: some View {
+        if viewModel.isBombTargeting {
+            bombBar
+        } else if viewModel.quenchAvailable {
+            quenchButton
+        } else if viewModel.quenchActive {
+            quenchHint
+        } else if let note = viewModel.activeNotification {
+            Text(note)
+                .font(.caption.weight(.black))
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 12)
+                .frame(height: 26)
+                .background(Color(hex: variant.palette.danger).opacity(0.85))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(
+                    DesignTokens.brassGradient(variant.palette), lineWidth: 1))
+                .transition(.scale.combined(with: .opacity))
+        } else if viewModel.isPlayerPaused {
+            Text("PAUSED")
+                .font(.caption.weight(.black))
+                .foregroundColor(Color(hex: variant.palette.accent))
+                .lineLimit(1)
+        } else if variant.hud.chainPillVisible(chain: chain) {
+            DesignChainPill(variant: variant, chain: chain)
+            Text(retentionLine)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(.white.opacity(0.92))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        } else {
+            statusLine
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            Text(retentionLine)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(.white.opacity(0.92))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+    }
+
+
+
+
 
     /// Bomb target selection bar (review §4D), compact 28pt: appears
     /// only while picking. REMOVE is disabled until an orb is picked;
@@ -2049,7 +2053,7 @@ private struct HUDView: View {
             .font(.subheadline.weight(.bold))
             .foregroundColor(.white)
             .padding(.horizontal, 16)
-            .frame(height: 28)
+            .frame(height: 26)
             .background(Color(red: 0.25, green: 0.5, blue: 0.75).opacity(0.9))
             .clipShape(Capsule())
         }
@@ -2088,9 +2092,7 @@ private struct HUDView: View {
     /// Package L: HUD accents follow the theme — frostbite reads
     /// cold in the chrome too, not amber on a blue board.
     private var statusColor: Color {
-        store.selectedTheme == .frostbite
-            ? Color(red: 0.55, green: 0.80, blue: 1.0)
-            : Palette.best.swiftUIColor
+        Color(hex: variant.palette.accentSoft)
     }
 
     @ViewBuilder
