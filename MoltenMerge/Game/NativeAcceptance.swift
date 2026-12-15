@@ -530,6 +530,120 @@ enum NativeAcceptance {
             && !StoreManager.purchasesEnabled
         return checks
     }
+
+    // MARK: - Playthrough wiring + ladder (r23 rounds A/D)
+    //
+    // Behavioural, not constant, checks: state is driven through
+    // the production VM/scene paths and the OBSERVED result is
+    // asserted — persistence across a fresh VM, level tool rules
+    // at the use site, theme hot-swap mid-run, player pause, and
+    // the authored ladder's shape (20+ levels, 3 bands, rising
+    // difficulty, endless after the ladder).
+
+    static func playthroughChecks() -> [String: Bool] {
+        var checks: [String: Bool] = [:]
+        let suite = "moltenmerge.playthrough.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else {
+            return ["playthrough_suite_available": false]
+        }
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        // Level selection persists: a fresh VM restores the
+        // selected level from defaults (the launch path).
+        defaults.set("gold", forKey: "moltenmerge.level.selected")
+        let restoredVM = GameViewModel(defaults: defaults)
+        checks["playthrough_level_selection_persists"] =
+            restoredVM.activeLevel.id == "gold"
+
+        // Level tool rules bind at the use site: Violet Fever
+        // locks Shuffle (0 uses -> use refused) while Swap's
+        // authored starting grant is live.
+        let vm = GameViewModel(defaults: defaults)
+        _ = vm.scene(for: CGSize(width: 393, height: 759))
+        if let fever = LevelCatalog.bundled.first(
+            where: { $0.id == "violet-fever" }) {
+            vm.startLevelRun(fever)
+            checks["playthrough_level_locks_shuffle_use"] =
+                vm.toolUsesRemaining(.shuffle) == 0
+                && vm.useTool(.shuffle) == false
+            checks["playthrough_level_starting_grant_live"] =
+                vm.toolUsesRemaining(.swap) >= 1
+        } else {
+            checks["playthrough_level_locks_shuffle_use"] = false
+            checks["playthrough_level_starting_grant_live"] = false
+        }
+
+        // Theme hot-swap mid-run (Classic): scene theme changes,
+        // the pile does not.
+        let swapVM = GameViewModel(defaults: defaults)
+        let swapScene = swapVM.scene(
+            for: CGSize(width: 393, height: 759))
+        swapVM.startClassicRun()
+        swapScene.stageReviewFixture()
+        let pileBefore = swapScene.blobCount()
+        swapVM.applyTheme(.frostbite)
+        checks["playthrough_theme_hot_swap_preserves_pile"] =
+            swapScene.theme == .frostbite
+            && swapScene.blobCount() == pileBefore
+            && pileBefore > 0
+
+        // Player pause freezes the scene; resume unfreezes.
+        swapVM.togglePlayerPause()
+        let frozen = swapScene.isPaused
+        swapVM.togglePlayerPause()
+        checks["playthrough_player_pause_freezes_scene"] =
+            frozen && !swapScene.isPaused
+        return checks
+    }
+
+    static func ladderChecks() -> [String: Bool] {
+        var checks: [String: Bool] = [:]
+        let catalog = LevelCatalog.bundled
+        checks["ladder_catalog_20_plus_levels"] = catalog.count >= 21
+        let ladder = catalog.filter { $0.id.hasPrefix("ladder-") }
+        let rungs = ladder.filter { $0.id != "ladder-ex" }
+            .sorted { $0.id < $1.id }
+        checks["ladder_has_16_rungs"] = rungs.count == 16
+        func band(_ level: LevelDefinition) -> Int {
+            let n = Int(level.id.suffix(2)) ?? 0
+            return n <= 5 ? 0 : (n <= 11 ? 1 : 2)
+        }
+        checks["ladder_three_difficulty_bands"] =
+            Set(rungs.map(band)).count == 3
+        let scoreTargets = rungs.compactMap {
+            $0.target.type == "score" ? $0.target.value : nil
+        }
+        checks["ladder_score_targets_rise"] =
+            scoreTargets.count >= 8
+            && zip(scoreTargets, scoreTargets.dropFirst())
+                .allSatisfy { $0 <= $1 }
+        if let first = rungs.first, let last = rungs.last {
+            let rubyFirst = first.dropWeightTable
+                .first { $0.tier == .ruby }?.weight ?? 0
+            let rubyLast = last.dropWeightTable
+                .first { $0.tier == .ruby }?.weight ?? 0
+            checks["ladder_drops_harden"] =
+                rubyLast > rubyFirst
+                && last.chain.comboWindowSeconds
+                    < first.chain.comboWindowSeconds
+        } else {
+            checks["ladder_drops_harden"] = false
+        }
+        if let endless = ladder.first(where: { $0.id == "ladder-ex" }),
+           let first = rungs.first {
+            let rubyEndless = endless.dropWeightTable
+                .first { $0.tier == .ruby }?.weight ?? 0
+            let rubyFirst = first.dropWeightTable
+                .first { $0.tier == .ruby }?.weight ?? 0
+            checks["ladder_endless_after_ladder"] =
+                endless.target.type == "none"
+                && rubyEndless >= rubyFirst
+        } else {
+            checks["ladder_endless_after_ladder"] = false
+        }
+        return checks
+    }
+
     private static var ran = false
 
     static func run(viewModel live: GameViewModel) async {
@@ -540,6 +654,8 @@ enum NativeAcceptance {
         let relaunch = ProcessInfo.processInfo.arguments.contains("--acceptance-relaunch")
         let liveScene = live.scene(for: CGSize(width: 393, height: 759))
         checks.merge(designKitChecks()) { _, new in new }
+        checks.merge(playthroughChecks()) { _, new in new }
+        checks.merge(ladderChecks()) { _, new in new }
         if relaunch {
             let saved = liveScene.snapshot(continueUsed: live.continueUsed, isNewBest: live.isNewBest)
             checks["process_relaunch_preserves_score"] = saved.score == 2500
