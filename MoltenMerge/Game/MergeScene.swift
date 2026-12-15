@@ -237,7 +237,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// Package G staging, unchanged.
     static let reviewFixture: [(tier: BlobTier, x: CGFloat, y: CGFloat)] = [
         (.prism, 79.0, 664.0), (.prism, 262.0, 664.0), (.star, 313.0, 674.0),
-        (.ruby, 277.5, 599.0), (.star, 202.5, 563.4), (.flame, 337.0, 568.2),
+        (.ruby, 258.0, 599.0), (.star, 202.5, 563.4), (.flame, 337.0, 568.2), // r21 ruby was 277.5
         (.flame, 68.6, 580.1), (.ember, 145.0, 622.4), (.star, 85.0, 509.8),
         (.ruby, 172.7, 485.9), (.ruby, 329.0, 501.7), (.flame, 123.0, 441.0),
         (.ember, 261.4, 529.4), (.spark, 295.6, 548.1), (.ember, 344.0, 443.6),
