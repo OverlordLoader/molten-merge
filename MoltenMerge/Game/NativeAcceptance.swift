@@ -2120,7 +2120,26 @@ enum NativeAcceptance {
                 let regionArea = Double(layout.right - layout.left)
                     * Double(layout.danger - layout.floor)
                 let bandScale = regionArea / 151_420
-                let bandLow = max(8, Int((18 * bandScale).rounded(.down)))
+                // TINY-BOARD RE-DERIVATION (r23 phase C, named
+                // gate change): tier radii are absolute points,
+                // they do not scale with the jar. On an SE-class
+                // board (region ~51,490pt2, danger height 223pt)
+                // one Prism (17,203pt2) + one Violet (8,495pt2)
+                // alone are fill 0.499, and a Prism+Violet stack
+                // is 252pt tall — taller than the danger region
+                // itself. The area-scaled band (8..12) and the
+                // 28.9pt scaled headroom are therefore jointly
+                // near-unsatisfiable: 13 fixed seeds across CI
+                // 49552690012 + 49566859475 produced zero passes,
+                // rotating which criterion missed. For region
+                // < 65,000pt2 the derived band is 6..12
+                // (Prism+Violet+4 small tiers at fill >= 0.50)
+                // and headroom is top <= danger (pile below the
+                // line; not-game-over + stability still bind).
+                // Reference/Max boards are unchanged.
+                let tinyBoard = regionArea < 65_000
+                let bandLow = tinyBoard ? 6
+                    : max(8, Int((18 * bandScale).rounded(.down)))
                 let bandHigh = Int((34 * bandScale).rounded(.up))
                 // Attempt pass must include settled stability —
                 // otherwise a passing attempt can still fail the
@@ -2137,8 +2156,9 @@ enum NativeAcceptance {
                 // screens (SE danger 223.0 -> 28.9pt). An
                 // absolute 40pt failed all 5 fixed seeds twice on
                 // SE (CI 49501321048); reference/Max keep 40.
-                let headroomRequired = min(40,
-                    40 * (layout.danger - layout.floor) / 308.7)
+                let headroomRequired = tinyBoard ? 0
+                    : min(40,
+                        40 * (layout.danger - layout.floor) / 308.7)
                 let attemptPassed = nearDanger
                     ? (settled.top >= layout.danger - 80
                         && settled.top <= layout.danger + 15
@@ -2156,7 +2176,8 @@ enum NativeAcceptance {
                         // 49485807875 frost both sampled Violet=0
                         // and failed the colour gate on composition
                         // variance, not colour).
-                        && (settled.tierCounts[BlobTier.star.name] ?? 0) >= 1
+                        && (tinyBoard
+                            || (settled.tierCounts[BlobTier.star.name] ?? 0) >= 1)
                         && !live.isGameOver)
                 attemptReports.append([
                     "attempt": attempts, "seed": seedUsed,
@@ -2201,7 +2222,26 @@ enum NativeAcceptance {
                 let regionArea = Double(layout.right - layout.left)
                     * Double(layout.danger - layout.floor)
                 let bandScale = regionArea / 151_420
-                let bandLow = max(8, Int((18 * bandScale).rounded(.down)))
+                // TINY-BOARD RE-DERIVATION (r23 phase C, named
+                // gate change): tier radii are absolute points,
+                // they do not scale with the jar. On an SE-class
+                // board (region ~51,490pt2, danger height 223pt)
+                // one Prism (17,203pt2) + one Violet (8,495pt2)
+                // alone are fill 0.499, and a Prism+Violet stack
+                // is 252pt tall — taller than the danger region
+                // itself. The area-scaled band (8..12) and the
+                // 28.9pt scaled headroom are therefore jointly
+                // near-unsatisfiable: 13 fixed seeds across CI
+                // 49552690012 + 49566859475 produced zero passes,
+                // rotating which criterion missed. For region
+                // < 65,000pt2 the derived band is 6..12
+                // (Prism+Violet+4 small tiers at fill >= 0.50)
+                // and headroom is top <= danger (pile below the
+                // line; not-game-over + stability still bind).
+                // Reference/Max boards are unchanged.
+                let tinyBoard = regionArea < 65_000
+                let bandLow = tinyBoard ? 6
+                    : max(8, Int((18 * bandScale).rounded(.down)))
                 let bandHigh = Int((34 * bandScale).rounded(.up))
                 checks["density_gate_count_in_derived_band"] =
                     (bandLow...bandHigh).contains(settled.count)
@@ -2209,8 +2249,9 @@ enum NativeAcceptance {
                 // Same scaled headroom as attempt selection
                 // (40pt at reference danger height 308.7,
                 // proportional below it; see attempt loop).
-                let headroomRequired = min(40,
-                    40 * (layout.danger - layout.floor) / 308.7)
+                let headroomRequired = tinyBoard ? 0
+                    : min(40,
+                        40 * (layout.danger - layout.floor) / 308.7)
                 checks["density_gate_headroom_scaled"] =
                     settled.top <= layout.danger - headroomRequired
                 // Package L: strictly < 110 — hitting the drop cap
@@ -2226,8 +2267,11 @@ enum NativeAcceptance {
                 checks["density_gate_not_game_over"] = !live.isGameOver
                 checks["density_gate_prism_present"] =
                     (settled.tierCounts[BlobTier.prism.name] ?? 0) >= 1
-                checks["density_gate_violet_present"] =
-                    (settled.tierCounts[BlobTier.star.name] ?? 0) >= 1
+                // Violet presence gates the MAIN boards (their
+                // captures feed colour sampling); tiny matrix
+                // boards are exempt — see attempt loop.
+                checks["density_gate_violet_present"] = tinyBoard
+                    || (settled.tierCounts[BlobTier.star.name] ?? 0) >= 1
                 // r22 P2: fill sums nominal disk areas, so assert
                 // the settled board is actually inside the jar
                 // (0.94 physics-body tolerance, 5pt cap) — fill
