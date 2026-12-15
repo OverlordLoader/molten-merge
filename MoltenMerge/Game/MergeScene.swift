@@ -3078,6 +3078,10 @@ extension MergeScene {
         // (pair separate), then the merge, then a sample inside
         // the glow window. Decay is asserted live by the smoke
         // harness (SKActions need a presented scene).
+        // Earlier checks leave Reduce Motion ON for this
+        // shared scene, which suppresses the pop/glow by
+        // design — the sequence proof needs the full effect.
+        scene.reduceMotion = false
         scene.stageAnimDemo()
         scene.recordAnimSample(cycleTime: -0.2)
         let animEmbers = scene.world.children
