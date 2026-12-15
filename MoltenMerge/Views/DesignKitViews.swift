@@ -216,7 +216,7 @@ struct DesignHUDView<Row2: View>: View {
             Text(value.formatted())
                 .font(.system(size: isScore ? DesignTokens.scoreSize
                                             : DesignTokens.segmentValueSize,
-                              design: .rounded, weight: .bold))
+                              weight: .bold, design: .rounded))
                 .foregroundColor(Color(hex: palette.text))
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
@@ -292,7 +292,7 @@ struct DesignChainPill: View {
                 .foregroundColor(Color(hex: variant.palette.text))
             Text("×\(chain)")
                 .font(.system(size: DesignTokens.chainSize + 3,
-                              design: .rounded, weight: .black))
+                              weight: .black, design: .rounded))
                 .foregroundColor(Color(hex: variant.palette.accent))
         }
         .frame(width: variant.hud.chainPillWidth, height: 26)
