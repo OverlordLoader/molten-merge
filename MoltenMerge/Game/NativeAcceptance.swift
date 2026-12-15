@@ -579,11 +579,7 @@ enum NativeAcceptance {
         let swapScene = swapVM.scene(
             for: CGSize(width: 393, height: 759))
         swapVM.startClassicRun()
-        for item in swapScene.reviewFixturePositions() {
-            let blob = BlobNode(tier: item.tier, theme: .classic)
-            blob.position = item.position
-            swapScene.world.addChild(blob)
-        }
+        swapScene.stageReviewFixture()
         let pileBefore = swapScene.blobCount()
         swapVM.applyTheme(.frostbite)
         checks["playthrough_theme_hot_swap_preserves_pile"] =
