@@ -1478,7 +1478,7 @@ enum NativeAcceptance {
             // 2,124 / 4,072 / 8,495 / 17,203 — top tiers 104/148),
             // giving ~15-23 orbs. The band SCALES with region
             // area per device (band = 18...34 x region/151,420,
-            // derived in code below): 12...23 at 393pt, 8...16
+            // derived in code below): 12...24 at 393pt, 8...17
             // at 375x647 (region ~71,900). Selection honesty: the
             // generator retries
             // up to 5 fixed seeds and selects the first board
@@ -1651,8 +1651,8 @@ enum NativeAcceptance {
                 // Per-device count band: 18...34 derived at region
                 // 151,420pt2 (pre-P tall jar), scaled by this
                 // device's region area. P squat: 393pt region
-                // 112,722 -> 13...26; 375x647 region 73,505 ->
-                // 8...17; Max region 136,831 -> 16...31.
+                // 105,561 -> 12...24; 375x647 region 71,864 ->
+                // 8...17; Max region 128,043 -> 15...29.
                 let regionArea = Double(layout.right - layout.left)
                     * Double(layout.danger - layout.floor)
                 let bandScale = regionArea / 151_420

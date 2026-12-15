@@ -213,7 +213,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// (check + --show-fired-forge hook) must use that helper, never
     /// its own constants, so a layout change never silently de-syncs
     /// the fixture. The fixture is 342 wide and fits every jar the
-    /// layout produces (interior ≥ 352.5).
+    /// layout produces (interior 303–347).
     /// Package G (2026-12-09, Henry's call "stage wider gaps, hold
     /// 15+"): the Package F fixture settled to 13 in the fired-forge
     /// shot because four same-tier pairs sat at 3.2–9.0pt and the live
@@ -253,19 +253,38 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // actual interior instead of centring with a shift (which
         // would push the outer orbs through the walls).
         let xScale = interiorWidth / 342
-        return reviewFixture.map { item in
+        var offsets = reviewFixture.map { item in
             // Package P squat jar: compress fixture staging vertically
             // (0.62) so the 18-orb pile sits below the new danger line.
             // r20 restage: top Ruby (329,385.5)->(270,410), left Star
             // x 93.2->85, lower Spark y 454.9->430.9 — at 0.62 the old
             // staging had ruby-ruby gap 0.0, star-star 1.1 (375pt),
             // spark pair interpenetrating -13.1, and pile top 242.8
-            // above the SE danger height 235.6. Now: min non-pair
+            // above the SE danger height 237.4. Now: min non-pair
             // same-tier gap 4.5 (375pt), spark pair gap 1.8 (touching
             // by design), pile top 227.6 above floor — below danger
-            // on every size incl. 375x647 (235.6).
+            // on every size incl. 375x647 (237.4).
             (x: (item.x - 24) * xScale, y: (719 - item.y) * 0.62, tier: item.tier)
         }
+        // r21 containment: xScale shrinks centres but not radii, so
+        // outer orbs penetrated the walls (Star -2.9, Ruby -1.7 at
+        // 393pt; worse on SE). Clamp every centre inside
+        // [radius, interior-radius]; if clamping the left Prism
+        // makes the pair touch, shift the right Prism right too.
+        for i in offsets.indices {
+            let r = offsets[i].tier.radius
+            offsets[i].x = min(max(offsets[i].x, r), interiorWidth - r)
+        }
+        let prisms = offsets.indices.filter { offsets[$0].tier == .prism }
+        if prisms.count == 2 {
+            let (a, b) = (prisms[0], prisms[1])
+            let need = BlobTier.prism.radius * 2 + 4
+            if offsets[b].x - offsets[a].x < need {
+                offsets[b].x = min(interiorWidth - BlobTier.prism.radius,
+                                    offsets[a].x + need)
+            }
+        }
+        return offsets
     }
 
     /// Absolute scene positions for the review fixture on this scene.
@@ -874,7 +893,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     /// Deals the deterministic Rescue pile (see RescueDeal), lifts
     /// scaled 0.85 for the squat jar (top orb top = floor + 230,
-    /// below danger even on 375x647 where danger-floor = 235.6;
+    /// below danger even on 375x647 where danger-floor = 237.4;
     /// 5.6pt pre-settle margin, asserted in regression checks).
     /// Called after
     /// reset() when a Rescue run starts; the pile is the run, so there is
@@ -2204,6 +2223,10 @@ extension MergeScene {
             scene.world.addChild(blob)
         }
         let pileBlobs = scene.world.children.compactMap { $0 as? BlobNode }
+        checks["review_fixture_contained_in_jar"] = pileBlobs.allSatisfy {
+            $0.position.x - $0.tier.radius >= scene.jarLeft - 0.5
+                && $0.position.x + $0.tier.radius <= scene.jarRight + 0.5
+        }
         checks["review_fixture_packs_eighteen"] = pileBlobs.count == 18
             && pileBlobs.allSatisfy { $0.position.y + $0.tier.radius < scene.dangerY }
         checks["review_fixture_has_no_accidental_merges"] = {

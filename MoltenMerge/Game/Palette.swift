@@ -106,7 +106,7 @@ enum ZLayer {
     static let rearJar: CGFloat = -2
     static let chainHeat: CGFloat = -1
     static let interiorDim: CGFloat = 1
-    static let dangerLine: CGFloat = 1
+    static let dangerLine: CGFloat = 41 // above front glass (40): rim band hid it at z1, capture-proven Dec 14
     static let guide: CGFloat = 1
     static let orb: CGFloat = 2
     static let pileDepth: CGFloat = 3
