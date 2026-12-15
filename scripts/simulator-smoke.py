@@ -288,10 +288,10 @@ def main():
                 # floor clearance above the tools row, from the
                 # report's own layout numbers.
                 report = screen_result.get("density_gate") or {}
-                # r24 layout: jar foot clears the frame-scale
-                # footer by 4pt (v17 measures ~0.9pt; see
-                # KitLayout) — threshold 3.
-                if report.get("footAboveFooter", -1) < 3:
+                # r25 layout: jar foot clears the frame-scale
+                # footer by 2pt (v17 measures ~0.9pt; see
+                # KitLayout) — threshold 1.5.
+                if report.get("footAboveFooter", -1) < 1.5:
                     raise RuntimeError(f"Jar foot under footer for --show-{screen}: {report}")
                 if report.get("toolsClearance", 0) < 14:
                     raise RuntimeError(f"Tools row covers floor for --show-{screen}: {report}")

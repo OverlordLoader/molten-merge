@@ -2187,23 +2187,23 @@ extension MergeScene {
             && abs(refLayout.hud - 56) < 0.01
             && abs(maxLayout.hud - 61.3) < 0.1
             && abs(seLayout.hud - 53.4) < 0.1
-            && abs(refLayout.interior - 305.8) < 0.5
-            && abs(maxLayout.interior - 345.9) < 0.5
-            && abs(midLayout.interior - 297.0) < 0.5
-            && abs(seLayout.interior - 234.4) < 0.5
+            && abs(refLayout.interior - 304.4) < 0.5
+            && abs(maxLayout.interior - 344.5) < 0.5
+            && abs(midLayout.interior - 295.6) < 0.5
+            && abs(seLayout.interior - 233.0) < 0.5
             && [refLayout, maxLayout, midLayout, seLayout]
                 .allSatisfy { abs($0.hw - 1.20) < 0.001 }
         checks["review_jar_is_wide_and_tall"] =
             refLayout.interior / 393 >= 0.75
-            && refLayout.footClear >= 3.5 && maxLayout.footClear >= 3.5
-            && midLayout.footClear >= 3.5 && seLayout.footClear >= 3.5
-        // r24: the mount stops AT the HUD bottom edge (v17's
-        // mount overlaps into the band; our HUD is opaque).
-        // Clearance >= 0 at every size — no overlap, no gap
-        // requirement beyond contact.
+            && refLayout.footClear >= 1.5 && maxLayout.footClear >= 1.5
+            && midLayout.footClear >= 1.5 && seLayout.footClear >= 1.5
+        // r25: v17's mount rises INTO the HUD band behind the
+        // plates; ours may overlap the band by up to 20pt
+        // (hidden behind the opaque HUD plates, never above
+        // the band). Clearance >= -20.5 at every size.
         checks["claw_clears_hud_all_sizes"] =
-            refLayout.clawClear >= -0.01 && maxLayout.clawClear >= -0.01
-            && midLayout.clawClear >= -0.01 && seLayout.clawClear >= -0.01
+            refLayout.clawClear >= -20.5 && maxLayout.clawClear >= -20.5
+            && midLayout.clawClear >= -20.5 && seLayout.clawClear >= -20.5
         // Rescue dealt top (lift scale shrinks with danger
         // height on SE) and fixture top stay below danger. The
         // review fixture is reference/Max staging only; SE

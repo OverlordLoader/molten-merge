@@ -191,28 +191,32 @@ enum NativeAcceptance {
         // H/W 1.20, foot clearance 14, claw clearance 10 (never
         // negative), interior literals from the r23 candidate.
         let boards: [(CGFloat, CGFloat, CGFloat)] =
-            [(375, 734, 297.0), (393, 759, 305.8),
-             (430, 841, 345.9), (375, 647, 234.4)]
+            [(375, 734, 295.6), (393, 759, 304.4),
+             (430, 841, 344.5), (375, 647, 233.0)]
         checks["design_kit_board_registration_all_sizes"] =
             boards.allSatisfy { w, h, interior in
                 let b = KitLayout.board(width: w, height: h)
                 return abs(b.interiorWidth - interior) < 0.5
                     && abs(b.interiorHeight / b.interiorWidth - 1.20) < 0.001
-                    && abs(b.footClearance - 4) < 0.01
-                    && b.clawClearance >= -0.01
+                    && abs(b.footClearance - 2) < 0.01
+                    && b.clawClearance >= -20.5
                     && abs(b.footerHeight - 317 * w / 852) < 0.01
                     && abs(b.hudHeight - 56 * w / 393) < 0.01
-                    && abs(b.dropY - b.mouthY - 51) < 0.01
+                    && abs(b.dropY - b.mouthY - 75) < 0.01
             }
-        // Held-orb rim gap (Codex r24 P2-1): the largest
-        // droppable's bottom (dropOffset - displayed radius)
-        // plus the measured 17.7pt rim inset must land at
-        // v17's 36.9pt gap (80px at frame scale).
+        // Held-orb rim gap (Codex r24 P2-1, r25 correction):
+        // gap = dropOffset - displayed radius - rimAbove,
+        // where rimAbove is the painted rim's back top above
+        // mouthY from the jar sprite geometry (0.0133 x
+        // spriteH, spriteH = interiorH / 0.8016). v17's gap,
+        // measured orb bottom to rim BACK top, is 36.9pt.
         let rubyDisplayRadius = BlobTier.ruby.radius
             * ClawParams.standard.gripScale
+        let refBoard = KitLayout.board(width: 393, height: 759)
+        let rimAbove = refBoard.interiorHeight / 0.8016 * 0.0133
         checks["design_kit_held_orb_rim_gap_matches_v17"] =
-            abs((KitLayout.dropOffset - rubyDisplayRadius + 17.7)
-                - 36.9) < 1.5
+            abs((KitLayout.dropOffset - rubyDisplayRadius
+                 - rimAbove) - 36.9) < 1.5
         // Gold grip calibration present (Codex r24 P2-2).
         checks["design_kit_gold_grip_calibrated"] =
             KitLayout.gripAngleOffset(for: .gold) > 0

@@ -375,9 +375,23 @@ enum KitLayout {
     // (Ruby, displayed radius 31.68): 51 - 31.68 + 17.7 rim
     // inset (measured: rim top sits 17.7pt below mouthY in
     // captures) = 37.0pt vs v17's 36.9.
-    static let footClearance: CGFloat = 4
-    static let clawClearance: CGFloat = 0
-    static let dropOffset: CGFloat = 51
+    // r25 correction (Codex r25 P2): the r24 rim inset was
+    // measured to the rim's FRONT lip; the painted rim's back
+    // top actually sits ABOVE mouthY by 0.0133 x spriteH
+    // (GlassRenderer.jarSpriteGeometry: rim top at image
+    // y 0.013, spriteH = interiorH / 0.8016) = +6.1pt at the
+    // reference interior — so the r24 gap landed at ~13pt,
+    // not 37. True budget for v17's 36.9pt back-edge gap:
+    // dropOffset = 36.9 + 31.68 (Ruby displayed radius)
+    // + 6.1 (rim above mouth) = 74.7 -> 75. The 24pt is
+    // funded the way v17 funds it: its mount pipe rises
+    // INTO the HUD band behind the plates (mount top above
+    // the HUD bottom edge), so clawClearance goes to -20
+    // (mount hidden behind the opaque HUD plates, never
+    // above the band), and footClearance 4 -> 2 (v17: 0.9).
+    static let footClearance: CGFloat = 2
+    static let clawClearance: CGFloat = -20
+    static let dropOffset: CGFloat = 75
     static let jarAspect: CGFloat = 1.20
     static let mountRisePx: CGFloat = 166
     /// Locked jar foot band below the interior floor (art px at
