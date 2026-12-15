@@ -1410,13 +1410,13 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             blob.removeFromParent()
         }
         let midX = (jarLeft + jarRight) / 2
-        let r = BlobTier.violet.radius
+        let r = BlobTier.star.radius
         for i in 0..<3 {
-            let blob = BlobNode(tier: .violet, theme: theme)
+            let blob = BlobNode(tier: .star, theme: theme)
             blob.position = CGPoint(
                 x: midX + (i == 1 ? 6 : 0),
                 y: floorY + r + CGFloat(i) * r * 2 * 0.98)
-            blob.physicsBody?.velocity = .zero
+            blob.physicsBody?.velocity = CGVector(dx: 0, dy: 0)
             world.addChild(blob)
         }
     }
@@ -1455,7 +1455,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         if let blob = quenchDragBlob, let origin = quenchDragOrigin,
            blob.parent === world {
             blob.position = origin
-            blob.physicsBody?.velocity = .zero
+            blob.physicsBody?.velocity = CGVector(dx: 0, dy: 0)
         }
         quenchActive = false
         quenchDragBlob = nil
@@ -1500,7 +1500,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         blob.position = CGPoint(
             x: min(max(point.x, jarLeft + r), jarRight - r),
             y: min(max(point.y, floorY + r), mouthY + 60))
-        blob.physicsBody?.velocity = .zero
+        blob.physicsBody?.velocity = CGVector(dx: 0, dy: 0)
     }
 
     /// Ends the Quench after the drag (the one move is spent).
