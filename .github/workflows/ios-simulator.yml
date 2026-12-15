@@ -27,7 +27,13 @@ jobs:
     # killing runs 48220992658 twice) while the app itself stays green
     # (129/129). ARM allocation failed before any steps in run 48040616626
     # (Dec 7); if it fails to allocate again, revert to macos-15-intel.
-    runs-on: macos-15
+    # r23 phase C (Dec 15): ARM allocation failed 4 of the last 5
+    # dispatches (49559583762, 49563220360, 49575155052, 49579065516
+    # — "job was not acquired by Runner" after ~15min each), so the
+    # documented fallback is taken: macos-15-intel. The historical
+    # Intel simctl wedge is the risk this accepts; if it wedges,
+    # revert to macos-15 and retry ARM.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
