@@ -217,9 +217,20 @@ enum NativeAcceptance {
         checks["design_kit_held_orb_rim_gap_matches_v17"] =
             abs((KitLayout.dropOffset - rubyDisplayRadius
                  - rimAbove) - 36.9) < 1.5
-        // Gold grip calibration present (Codex r24 P2-2).
+        // Gold grip calibration, BOUNDED (r28 item 3, replacing
+        // the r24 "any positive offset" acceptance): the offset
+        // must sit inside the justified range derived from the
+        // measured ~9 frame px tip shortfall at the ~135px
+        // prong lever (0.050...0.080 rad = 6.8...10.8px of tip
+        // travel — closes the gap, never penetrates by >~2px),
+        // and the nominal value must reproduce the measured
+        // shortfall. Classic/frost stay exactly 0.
+        let goldOffset = KitLayout.gripAngleOffset(for: .gold)
         checks["design_kit_gold_grip_calibrated"] =
-            KitLayout.gripAngleOffset(for: .gold) > 0
+            KitLayout.goldGripOffsetRange.contains(goldOffset)
+            && goldOffset == KitLayout.goldGripOffsetNominal
+            && abs(KitLayout.goldGripTipTravelPx(offset: goldOffset)
+                   - 9) <= 2
             && KitLayout.gripAngleOffset(for: .classic) == 0
             && KitLayout.gripAngleOffset(for: .frost) == 0
         // Disjoint physical hit rects (tools + pause/gear),
@@ -645,6 +656,57 @@ enum NativeAcceptance {
         swapVM.togglePlayerPause()
         checks["playthrough_player_pause_freezes_scene"] =
             frozen && !swapScene.isPaused
+
+        // First-run intro + guidance (r28 item 5): bounded
+        // story (<=3 panels), story -> guidance -> done flow,
+        // skip paths, Reduce Motion = instant transitions, and
+        // the persisted flag means a fresh VM never re-shows.
+        let introVM = GameViewModel(defaults: defaults)
+        introVM.beginIntroIfNeeded()
+        let storyBounded = IntroContent.storyPanels.count >= 1
+            && IntroContent.storyPanels.count <= 3
+            && IntroContent.guidanceSteps.count == 4
+        var flowOK = introVM.introPhase == .story(panel: 0)
+        introVM.advanceIntro()
+        introVM.advanceIntro()
+        introVM.advanceIntro()
+        flowOK = flowOK && introVM.introPhase == .guidance(step: 0)
+        introVM.advanceIntro()
+        introVM.advanceIntro()
+        introVM.advanceIntro()
+        flowOK = flowOK && introVM.introPhase == .guidance(step: 3)
+        introVM.advanceIntro()
+        checks["intro_story_bounded_and_flow_completes"] =
+            storyBounded && flowOK
+            && introVM.introPhase == .done
+            && introVM.introCompleted
+        let reshownVM = GameViewModel(defaults: defaults)
+        reshownVM.beginIntroIfNeeded()
+        checks["intro_never_reshows_after_completion"] =
+            reshownVM.introPhase == .done
+            && !reshownVM.introActive
+        // Skip paths use a SEPARATE suite so the flag above
+        // stays the only completion in this suite's defaults:
+        // story skip -> guidance; guidance skip -> done+flag.
+        let skipSuite = "moltenmerge.intro.\(UUID().uuidString)"
+        if let skipDefaults = UserDefaults(suiteName: skipSuite) {
+            defer { skipDefaults.removePersistentDomain(
+                forName: skipSuite) }
+            let skipVM = GameViewModel(defaults: skipDefaults)
+            skipVM.beginIntroIfNeeded()
+            skipVM.skipIntro()
+            let storySkipOK = skipVM.introPhase == .guidance(step: 0)
+                && !skipVM.introCompleted
+            skipVM.skipIntro()
+            checks["intro_skip_paths"] = storySkipOK
+                && skipVM.introPhase == .done
+                && skipVM.introCompleted
+        } else {
+            checks["intro_skip_paths"] = false
+        }
+        checks["intro_reduce_motion_instant"] =
+            IntroContent.transitionDuration(reduceMotion: true) == 0
+            && IntroContent.transitionDuration(reduceMotion: false) > 0
         return checks
     }
 
@@ -2618,6 +2680,10 @@ enum NativeAcceptance {
         // classic grip proof. Reset to classic first, the same
         // pattern the density-gate hooks use.
         if DesignKit.gripStagingTier != nil
+            || DesignKit.goldGripStagingTier != nil
+            || DesignKit.dangerGraceRequested
+            || DesignKit.introStagingPanel != nil
+            || DesignKit.guidanceStagingStep != nil
             || DesignKit.demoRequested
             || DesignKit.levelStagingID != nil
             || DesignKit.animRequested
@@ -2630,6 +2696,57 @@ enum NativeAcceptance {
             live.showSettings = false
             live.showForge = false
             live.applyGripStaging(gripTier)
+            live.setAppActive(true)
+        }
+        if let goldTier = DesignKit.goldGripStagingTier {
+            // Item 3 capture: smallest + largest gold grips.
+            // Gold theme AFTER the classic reset/run start, so
+            // the claw painting, orbs and chrome are all gold;
+            // the grip itself uses the production derivation
+            // (bounded calibration included).
+            live.showSettings = false
+            live.showForge = false
+            StoreManager.shared.selectTheme(.moltenGold)
+            liveScene.applyTheme(.moltenGold)
+            live.applyGripStaging(goldTier)
+            live.setAppActive(true)
+        }
+        if DesignKit.dangerGraceRequested {
+            // Item 4 capture: loop the crossing — stage the
+            // pile above the line, let the grace run; when the
+            // run ends (grace expiry) or the pile settles below
+            // the line, restage. The screenshot lands somewhere
+            // inside crossing -> grace -> (merge/clear or game
+            // over) instead of after everything is over.
+            Task { @MainActor in
+                live.showSettings = false
+                live.showForge = false
+                live.startClassicRun()
+                live.setAppActive(true)
+                while !Task.isCancelled {
+                    if live.isGameOver {
+                        live.startClassicRun()
+                        live.setAppActive(true)
+                    }
+                    if !liveScene.isInDangerGrace
+                        && !live.isGameOver {
+                        liveScene.stageDangerGracePile()
+                    }
+                    try? await Task.sleep(
+                        for: .milliseconds(700))
+                }
+            }
+        }
+        if let panel = DesignKit.introStagingPanel {
+            live.showSettings = false
+            live.showForge = false
+            live.stageIntroPhase(.story(panel: panel))
+            live.setAppActive(true)
+        }
+        if let step = DesignKit.guidanceStagingStep {
+            live.showSettings = false
+            live.showForge = false
+            live.stageIntroPhase(.guidance(step: step))
             live.setAppActive(true)
         }
         if DesignKit.demoRequested {
@@ -2673,15 +2790,22 @@ enum NativeAcceptance {
             liveScene.stageAnimDemo()
             live.setAppActive(true)
             let sceneRef = liveScene
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
-                let folder = FileManager.default.urls(
-                    for: .documentDirectory,
-                    in: .userDomainMask)[0]
-                if let data = try? JSONSerialization.data(
-                    withJSONObject: sceneRef.animDemoReport,
-                    options: [.prettyPrinted, .sortedKeys]) {
-                    try? data.write(to: folder.appendingPathComponent(
-                        "anim-frames-report.json"))
+            // Item 2: write at 2.2s (first cycle recorded) and
+            // again at 5.4s, so the report the harness reads
+            // carries at least one full cycle's timeline with
+            // all four phases (pre-merge, merge frame, glow
+            // peak, decay) from a completed cycle.
+            for delay in [2.2, 5.4] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    let folder = FileManager.default.urls(
+                        for: .documentDirectory,
+                        in: .userDomainMask)[0]
+                    if let data = try? JSONSerialization.data(
+                        withJSONObject: sceneRef.animDemoReport,
+                        options: [.prettyPrinted, .sortedKeys]) {
+                        try? data.write(to: folder.appendingPathComponent(
+                            "anim-frames-report.json"))
+                    }
                 }
             }
         }

@@ -98,6 +98,28 @@ REQUIRED_CHECKS = {
         "near_danger_settled_stable",
         "near_danger_all_attempts_reported",
     },
+    # r28: danger grace/hot-chain (item 4), anim merge
+    # sequence phases (item 2), intro/guidance (item 5).
+    "danger_": {
+        "danger_requires_two_seconds",
+        "danger_shows_warning_pulse_not_countdown",
+        "danger_ends_run",
+        "danger_line_and_label_visible_z41",
+        "danger_grace_starts_on_crossing",
+        "danger_grace_warning_pulse_active",
+        "danger_clears_when_pile_drops_below_line",
+        "danger_hot_chain_lowers_line_and_starts_grace",
+    },
+    "anim_": {
+        "anim_merge_sequence_pre_merge_frame",
+        "anim_merge_sequence_merge_frame_and_glow_peak",
+    },
+    "intro_": {
+        "intro_story_bounded_and_flow_completes",
+        "intro_never_reshows_after_completion",
+        "intro_skip_paths",
+        "intro_reduce_motion_instant",
+    },
     "design_kit_": {
         "design_kit_variants_four_distinct",
         "design_kit_painted_parts_resolve_all_themes",
@@ -242,7 +264,7 @@ def main():
         # flame). Both are staged AFTER the report is written (see
         # NativeAcceptance) because the harness screenshots ~4s after the
         # rewrite, long after the 1.4s chain window would lapse.
-        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald", "grip-spark", "grip-ember", "grip-flame", "grip-ruby", "demo", "level-violet-fever", "chain-left", "anim"):
+        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald", "grip-spark", "grip-ember", "grip-flame", "grip-ruby", "grip-gold-spark", "grip-gold-ruby", "demo", "level-violet-fever", "chain-left", "anim", "danger-grace", "intro", "intro-3", "guidance-0", "guidance-3"):
             terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0
@@ -326,8 +348,31 @@ def main():
                 if not (nd_score > 0 and nd_score <= nd_best <= nd_score * 1.3):
                     raise RuntimeError(
                         f"Near-danger BEST not sane: score={nd_score} best={nd_best}")
+            if screen == "danger-grace":
+                assert_check_prefix(screen_result, "danger_",
+                                    "Danger grace/hot-chain")
+            if screen in ("intro", "intro-3", "guidance-0", "guidance-3"):
+                assert_check_prefix(screen_result, "intro_",
+                                    "Intro/guidance")
+            if screen.startswith("grip-gold"):
+                # Item 3: the bounded gold calibration gates
+                # every launch's design-kit suite; require the
+                # specific check on the gold grip captures.
+                if screen_result.get("checks", {}).get(
+                        "design_kit_gold_grip_calibrated") is not True:
+                    raise RuntimeError(
+                        f"Gold grip calibration failed for --show-{screen}")
             time.sleep(4)
             run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / f"{screen}.png"))
+            if screen == "danger-grace":
+                # Sequence frames ~0.6s apart: crossing/grace
+                # pulse/game-over progression, saved alongside
+                # the main capture for the contact sheet.
+                for idx in range(3):
+                    time.sleep(0.6)
+                    run("xcrun", "simctl", "io", device_id,
+                        "screenshot",
+                        str(OUTPUT / f"danger-grace-{idx}.png"))
             if screen == "anim":
                 # Round B frame sequence: 3 more frames 0.35s
                 # apart + the app's motion report. Frames must
@@ -366,6 +411,80 @@ def main():
                         and areport.get("merged") is True):
                     raise RuntimeError(
                         f"Anim aim did not travel: {areport}")
+                # r28 item 2: the in-scene timeline must prove
+                # the full sequence — pre-merge pair, merge
+                # frame, glow peak, decay — not just that a
+                # merge happened sometime before a late shot.
+                phases = areport.get("phases", {})
+                if not (phases.get("preMerge") is True
+                        and phases.get("mergeFrame") is True
+                        and phases.get("glowPeak") is True
+                        and phases.get("decay") is True
+                        and len(areport.get("mergeCycleTimes", [])) >= 1
+                        and len(areport.get("timeline", [])) >= 20):
+                    raise RuntimeError(
+                        f"Anim merge sequence phases incomplete: {phases}")
+                assert_check_prefix(screen_result, "anim_",
+                                    "Anim merge sequence")
+                # Burst capture spanning more than one 3.0s
+                # cycle (24 x 0.15s), then a contact sheet:
+                # frames are selected by MEASURED centre-region
+                # brightness (the additive merge glow peaks at
+                # the merge), labelled with their selection
+                # basis. The rigorous phase proof is the
+                # timeline above; the sheet is the visual.
+                burst = []
+                for idx in range(24):
+                    frame = OUTPUT / f"anim-burst-{idx:02d}.png"
+                    run("xcrun", "simctl", "io", device_id,
+                        "screenshot", str(frame))
+                    burst.append(frame)
+                    if idx < 23:
+                        time.sleep(0.15)
+                try:
+                    from PIL import Image, ImageDraw
+                    def centre_brightness(path):
+                        img = Image.open(path).convert("RGB")
+                        w, h = img.size
+                        crop = img.crop((int(w * 0.3), int(h * 0.35),
+                                         int(w * 0.7), int(h * 0.65)))
+                        px = list(crop.resize((40, 40)).getdata())
+                        return sum(r + g + b for r, g, b in px) / len(px)
+                    levels = [centre_brightness(f) for f in burst]
+                    peak = max(range(len(burst)), key=lambda i: levels[i])
+                    picks = [
+                        (0, "PRE-MERGE (cycle start)"),
+                        (max(peak - 1, 0), "CONTACT / MERGE"),
+                        (peak, "POP + GLOW PEAK (brightest centre)"),
+                        (min(peak + 4, len(burst) - 1), "DECAY (+0.6s)"),
+                    ]
+                    seen = []
+                    for idx, _label in picks:
+                        if idx not in seen:
+                            seen.append(idx)
+                    thumb_w = 300
+                    thumbs = []
+                    for idx, label in picks:
+                        img = Image.open(burst[idx]).convert("RGB")
+                        th = img.resize(
+                            (thumb_w, int(img.height * thumb_w / img.width)))
+                        thumbs.append((th, label))
+                    sheet_h = max(t.height for t, _ in thumbs) + 28
+                    sheet = Image.new(
+                        "RGB", (thumb_w * len(thumbs), sheet_h),
+                        (12, 8, 5))
+                    draw = ImageDraw.Draw(sheet)
+                    for col, (th, label) in enumerate(thumbs):
+                        sheet.paste(th, (col * thumb_w, 28))
+                        draw.text((col * thumb_w + 6, 8), label,
+                                  fill=(255, 200, 90))
+                    sheet.save(OUTPUT / "anim-merge-contact-sheet.png")
+                    print(f"[smoke] anim contact sheet: peak frame "
+                          f"{peak}, levels "
+                          f"{[round(x, 1) for x in levels]}", flush=True)
+                except Exception as error:
+                    raise RuntimeError(
+                        f"Anim contact sheet failed: {error}")
             # The forge/gameover captures in the first green run were
             # defective (forge: flat grey, no sheet; gameover: home
             # screen, app gone) while the reports passed — so prove the
