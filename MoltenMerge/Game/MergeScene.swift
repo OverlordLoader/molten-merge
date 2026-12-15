@@ -1,3 +1,4 @@
+// Package P capture: CI re-enabled (repo public Dec 14, 2026).
 import SpriteKit
 import UIKit
 
