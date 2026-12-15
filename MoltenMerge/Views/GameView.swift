@@ -141,6 +141,17 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// more than one use; Classic allows one — JarTool budget).
     /// usedTools mirrors "no uses remaining" for plate state.
     @Published var toolUseCounts: [JarTool: Int] = [:]
+    /// Charges available right now per tool (r24, Codex P2-4):
+    /// a level's startingCount GRANTS that many charges at run
+    /// start; earning the tool in play adds ONE more; the
+    /// level's maxUses caps the total. toolUsesRemaining reads
+    /// this balance — before r24 it read maxUses - spent, so
+    /// startingCount acted as a mere unlock flag and 1 vs 2
+    /// granted identical runs.
+    @Published var toolCharges: [JarTool: Int] = [:]
+    /// Tools earned by play this run (starting grants are not
+    /// "earned"; each tool can be earned once per run).
+    private var toolsEarnedByPlay: Set<JarTool> = []
     // MARK: - Authored level state (r23 phase B)
     /// The level this run plays (bundled Levels/*.json data).
     /// Classic by default; selection persists across relaunch.
@@ -923,8 +934,14 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // earned this level (demo mode grants all, DEBUG only).
         guard isDemoMode || activeLevel.toolRule(for: tool).available
         else { return }
-        guard !earnedTools.contains(tool) else { return }
+        guard !toolsEarnedByPlay.contains(tool) else { return }
+        toolsEarnedByPlay.insert(tool)
         earnedTools.insert(tool)
+        // One earned charge, capped by the level's maxUses
+        // (demo mode's 3-charge grant is set by applyDemoMode).
+        let cap = isDemoMode
+            ? 3 : activeLevel.toolRule(for: tool).maxUses
+        toolCharges[tool] = min(cap, (toolCharges[tool] ?? 0) + 1)
         if toolsEarnedEver.insert(tool.rawValue).inserted {
             persistToolsEarnedEver()
         }
@@ -935,17 +952,16 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// each tool per run — JarTool.maxUsesPerToolPerRun). Nothing else
     /// in the app counts tool uses.
     func toolUsesRemaining(_ tool: JarTool) -> Int {
-        // Demo mode: 3 uses of every tool (DEBUG only, granted
-        // by applyDemoMode; production reads the level rule,
-        // whose Classic maxUses is the Package F budget of 1).
-        let cap = isDemoMode
-            ? 3 : activeLevel.toolRule(for: tool).maxUses
-        return max(0, cap - (toolUseCounts[tool] ?? 0))
+        // The charge balance is the single source (r24):
+        // starting grants + earned charges - spends, set up by
+        // resetLevelToolState / earnTool / applyDemoMode.
+        max(0, toolCharges[tool] ?? 0)
     }
 
     /// Spends one use and refreshes the used-plate mirror.
     private func spendToolUse(_ tool: JarTool) {
         toolUseCounts[tool, default: 0] += 1
+        toolCharges[tool] = max(0, (toolCharges[tool] ?? 0) - 1)
         if toolUsesRemaining(tool) == 0 {
             usedTools.insert(tool)
         }
@@ -1381,6 +1397,11 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         })
         usedTools = []
         toolUseCounts = [:]
+        toolCharges = Dictionary(uniqueKeysWithValues:
+            JarTool.allCases.map {
+                ($0, activeLevel.toolRule(for: $0).startingCount)
+            })
+        toolsEarnedByPlay = []
     }
 
     /// Level target evaluation: score / chain / created tier.
@@ -1432,6 +1453,8 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         earnedTools = Set(JarTool.allCases)
         usedTools = []
         toolUseCounts = [:]
+        toolCharges = Dictionary(uniqueKeysWithValues:
+            JarTool.allCases.map { ($0, 3) })
         quenchEarned = true
         quenchUsed = false
         if populated, let scene {
@@ -1493,6 +1516,10 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             JarTool.allCases.map {
                 ($0, staging.state(for: $0) == .used ? 1 : 0)
             })
+        toolCharges = Dictionary(uniqueKeysWithValues:
+            JarTool.allCases.map {
+                ($0, staging.state(for: $0) == .ready ? 1 : 0)
+            })
         scene?.applyDesignVariant(variant)
         // Sync the scene's held/next tiers too — staging the
         // view model alone left the claw holding the live tier
@@ -1531,6 +1558,8 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         if isDemoMode {
             // Demo grants survive restart (DEBUG only).
             earnedTools = Set(JarTool.allCases)
+            toolCharges = Dictionary(uniqueKeysWithValues:
+                JarTool.allCases.map { ($0, 3) })
             quenchEarned = true
         }
         // Package F: Bomb targeting and Quench are run-scoped too — a

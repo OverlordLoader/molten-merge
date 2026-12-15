@@ -246,6 +246,11 @@ def main():
             terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0
+            # Codex r24 P2-5: the anim motion report must be
+            # written by THIS launch — record its mtime before
+            # launching so a stale report cannot pass the gate.
+            anim_report_path = container / "Documents" / "anim-frames-report.json"
+            anim_before_ns = anim_report_path.stat().st_mtime_ns if anim_report_path.exists() else 0
             pid = parse_launch_pid(run("xcrun", "simctl", "launch", device_id, bundle,
                 "--acceptance", "--acceptance-relaunch", f"--show-{screen}").strip())
             print(f"[smoke] launched --show-{screen}, pid={pid}", flush=True)
@@ -283,10 +288,10 @@ def main():
                 # floor clearance above the tools row, from the
                 # report's own layout numbers.
                 report = screen_result.get("density_gate") or {}
-                # r23 phase A: jar foot clears the frame-scale
-                # footer (317*s) by ~14pt; floor clearance above
-                # the footer is foot band + 14.
-                if report.get("footAboveFooter", -1) < 13:
+                # r24 layout: jar foot clears the frame-scale
+                # footer by 4pt (v17 measures ~0.9pt; see
+                # KitLayout) — threshold 3.
+                if report.get("footAboveFooter", -1) < 3:
                     raise RuntimeError(f"Jar foot under footer for --show-{screen}: {report}")
                 if report.get("toolsClearance", 0) < 14:
                     raise RuntimeError(f"Tools row covers floor for --show-{screen}: {report}")
@@ -345,12 +350,14 @@ def main():
                 if len(set(hashes)) < 3:
                     raise RuntimeError(
                         f"Anim frames barely differ: {hashes}")
-                areport_path = container / "Documents" / "anim-frames-report.json"
+                areport_path = anim_report_path
                 deadline = time.monotonic() + 30
-                while not areport_path.exists() and time.monotonic() < deadline:
+                while time.monotonic() < deadline:
+                    if areport_path.exists() and areport_path.stat().st_mtime_ns > anim_before_ns:
+                        break
                     time.sleep(1)
-                if not areport_path.exists():
-                    raise RuntimeError("Anim motion report missing")
+                else:
+                    raise RuntimeError("Anim motion report not rewritten by this launch")
                 areport = json.loads(areport_path.read_text())
                 (OUTPUT / "anim-frames-report.json").write_text(
                     json.dumps(areport, indent=2))

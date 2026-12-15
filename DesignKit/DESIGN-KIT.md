@@ -556,3 +556,12 @@ Implemented contract (r23 phase A, supersedes the Dec 15
   disabled; release builds ignore the argument.
 - Orb art/tier-order vs v17 (green slot, faceted prism) is
   unresolved and not claimed as matching v17.
+
+### r24 addendum (Codex r24 fixes, Dec 15)
+
+- **Board budget re-derived from v17 itself:** held-orb→rim gap 36.9pt (80 frame px), jar foot→footer gap ~0.9pt, claw mount overlaps the HUD band. KitLayout now: dropOffset 51, footClearance 4, clawClearance 0; interior 305.8pt @393×759. Acceptance: `design_kit_held_orb_rim_gap_matches_v17`.
+- **Gold grip calibration:** the gold claw painting's prong tips stop ~9 frame px short of the guide's nominal pad point; `KitLayout.gripAngleOffset(for:)` closes gold prongs by 0.065 rad. Classic/frost follow the guide exactly (frost Spark pads measured 1px from the orb edge).
+- **Release continuity:** a drop released mid-ease spawns at the DISPLAYED aim, not the target column (MergeScene.dropBlob; regression `drop_spawns_at_displayed_aim_mid_flight`).
+- **Tool charges:** `startingCount` grants that many charges; earning in play adds one; `maxUses` caps the balance. `toolUsesRemaining` reads the balance (`toolCharges`). Swap in Violet Fever now reads READY ×1 at start (was ×2 under the old cap-minus-spent reading).
+- **Validator parity:** verify-levels.py rejects non-bool `available` and bool/non-finite numbers exactly as the Swift decoder does (self-test covers the string-"false" case).
+- **Anim proof freshness:** the smoke harness requires the motion report's mtime to postdate the anim launch.

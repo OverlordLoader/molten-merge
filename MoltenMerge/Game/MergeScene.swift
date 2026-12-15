@@ -1090,16 +1090,26 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
         let r = Self.aimClamp(radius: currentTier.radius)
         let cx = min(max(x, jarLeft + r), jarRight - r)
-        // Spawn at the release column; the claw eases to it
-        // during the prong-open beat instead of snapping.
+        // Release continuity (Codex r24 P2-3): when the claw is
+        // still easing toward the release column (a fast flick
+        // released mid-travel), the orb spawns at the DISPLAYED
+        // aim — where the visible grip actually is — not at the
+        // target column, which teleported the orb sideways off
+        // the claw. When the claw has converged (the normal
+        // case, and every staged drop), spawn is the clamped
+        // release column exactly as before. The claw keeps
+        // easing to the release column during the prong-open
+        // beat instead of snapping.
+        let clawInFlight = abs(aimTargetX - aimX) > 0.5
         aimTargetX = cx
         if reduceMotion {
             aimX = cx
             guideLine?.position.x = aimX
             dropperNode?.position.x = aimX
         }
+        let spawnX = clawInFlight && !reduceMotion ? aimX : cx
         let blob = BlobNode(tier: currentTier, theme: theme)
-        blob.position = CGPoint(x: cx, y: dropY)
+        blob.position = CGPoint(x: spawnX, y: dropY)
         world.addChild(blob)
         if !reduceMotion, let visual = blob.childNode(withName: "visual") {
             // Release continuity: the held orb displayed at 0.88
@@ -2258,11 +2268,24 @@ extension MergeScene {
         // clawHalfWidth constant the code no longer clamps by.
         checks["drop_clamped_to_jar"] =
             abs(first.position.x - (scene.jarLeft + 22)) < 0.5
+        // Codex r24 P2-3: a drop released while the claw is
+        // still easing spawns at the DISPLAYED aim, not the
+        // target column. Aim displayed 120, target 300, drop at
+        // 300: the new orb must sit at 120.
+        scene.setAimX(120, animated: false)
+        scene.setAimX(300, animated: true)
+        testTime += MergeGame.dropCooldown
+        scene.dropBlob(atX: 300)
+        let flightBlobs = scene.world.children
+            .compactMap { $0 as? BlobNode }
+        checks["drop_spawns_at_displayed_aim_mid_flight"] =
+            flightBlobs.count == 2
+            && abs((flightBlobs.last?.position.x ?? 0) - 120) < 0.5
         scene.dropBlob(atX: 1000)
-        checks["drop_cooldown"] = scene.world.children.compactMap { $0 as? BlobNode }.count == 1
+        checks["drop_cooldown"] = scene.world.children.compactMap { $0 as? BlobNode }.count == 2
         testTime += MergeGame.dropCooldown
         scene.dropBlob(atX: 1000)
-        checks["drop_allowed_at_cooldown_boundary"] = scene.world.children.compactMap { $0 as? BlobNode }.count == 2
+        checks["drop_allowed_at_cooldown_boundary"] = scene.world.children.compactMap { $0 as? BlobNode }.count == 3
         scene.setAimX(120, animated: false)
         checks["drop_guide_follows_aim"] = scene.guideLine?.position.x == 120
         scene.setAimX(-1000, animated: false)

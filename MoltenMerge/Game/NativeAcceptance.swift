@@ -79,10 +79,13 @@ enum NativeAcceptance {
             ("BEST", "BEST"), ("best", "99,999,999"),
             ("mode", "RESCUE"), ("mode", "FEVER"),
             // Production abbreviates >=1M Rush best in this
-            // field (HUDValueFormat.compactScore); "9.99M" is
-            // the widest production string. The raw 7-digit
-            // form measured 96px at 0.5 scale > 89px field.
-            ("timer", "9.99M"), ("timer", "999,999"),
+            // field (HUDValueFormat.compactScore); the widest
+            // production string is "100.00M" (the 8-digit cap
+            // rounds up: 99,999,999 -> "100.00M", Codex r24
+            // P3). The raw 7-digit form measured 96px at 0.5
+            // scale > 89px field.
+            ("timer", "100.00M"), ("timer", "9.99M"),
+            ("timer", "999,999"),
             ("timer", "12:59"),
             ("NEXT", "NEXT"), ("CHAIN", "CHAIN"),
             ("chain", "×24"),
@@ -188,19 +191,33 @@ enum NativeAcceptance {
         // H/W 1.20, foot clearance 14, claw clearance 10 (never
         // negative), interior literals from the r23 candidate.
         let boards: [(CGFloat, CGFloat, CGFloat)] =
-            [(375, 734, 293.4), (393, 759, 302.2),
-             (430, 841, 342.3), (375, 647, 230.9)]
+            [(375, 734, 297.0), (393, 759, 305.8),
+             (430, 841, 345.9), (375, 647, 234.4)]
         checks["design_kit_board_registration_all_sizes"] =
             boards.allSatisfy { w, h, interior in
                 let b = KitLayout.board(width: w, height: h)
                 return abs(b.interiorWidth - interior) < 0.5
                     && abs(b.interiorHeight / b.interiorWidth - 1.20) < 0.001
-                    && abs(b.footClearance - 14) < 0.01
-                    && b.clawClearance >= 9.5
+                    && abs(b.footClearance - 4) < 0.01
+                    && b.clawClearance >= -0.01
                     && abs(b.footerHeight - 317 * w / 852) < 0.01
                     && abs(b.hudHeight - 56 * w / 393) < 0.01
-                    && abs(b.dropY - b.mouthY - 36) < 0.01
+                    && abs(b.dropY - b.mouthY - 51) < 0.01
             }
+        // Held-orb rim gap (Codex r24 P2-1): the largest
+        // droppable's bottom (dropOffset - displayed radius)
+        // plus the measured 17.7pt rim inset must land at
+        // v17's 36.9pt gap (80px at frame scale).
+        let rubyDisplayRadius = BlobTier.ruby.radius
+            * ClawParams.standard.gripScale
+        checks["design_kit_held_orb_rim_gap_matches_v17"] =
+            abs((KitLayout.dropOffset - rubyDisplayRadius + 17.7)
+                - 36.9) < 1.5
+        // Gold grip calibration present (Codex r24 P2-2).
+        checks["design_kit_gold_grip_calibrated"] =
+            KitLayout.gripAngleOffset(for: .gold) > 0
+            && KitLayout.gripAngleOffset(for: .classic) == 0
+            && KitLayout.gripAngleOffset(for: .frost) == 0
         // Disjoint physical hit rects (tools + pause/gear),
         // spill excluded; CHAIN mirrors at left aim; kit font
         // is the bundled DM Sans Bold.
@@ -418,14 +435,32 @@ enum NativeAcceptance {
         defer { defaults.removePersistentDomain(forName: suite) }
         let vm = GameViewModel(defaults: defaults)
         let levelScene = vm.scene(for: CGSize(width: 393, height: 759))
+        // Charges model (r24 P2-4): Classic grants nothing at
+        // start — every tool begins at 0 charges, unearned;
+        // earning in play adds the single Package F charge.
         let classicToolsOK =
             vm.activeLevel.id == "classic"
             && JarTool.allCases.allSatisfy {
-                vm.toolUsesRemaining($0) == 1
+                vm.toolUsesRemaining($0) == 0
                     && !vm.earnedTools.contains($0)
             }
         if let proof {
             vm.startLevelRun(proof)
+        }
+        // Explicit timed-event case (Codex r24 P3): the
+        // generic proof above now resolves to Ladder 01 (name
+        // sort), an untimed non-event rung — Violet Fever pins
+        // the timed/event contract separately.
+        if let fever = catalog.first(
+            where: { $0.id == "violet-fever" }) {
+            vm.startLevelRun(fever)
+            checks["design_kit_level_timed_event_proof"] =
+                vm.activeLevel.isTimed
+                && vm.levelTimeRemaining != nil
+                && fever.eventBanner
+                && vm.levelModeLabel == "FEVER"
+        } else {
+            checks["design_kit_level_timed_event_proof"] = false
         }
         checks["design_kit_level_json_apply_proof"] =
             classicToolsOK
@@ -566,8 +601,15 @@ enum NativeAcceptance {
             checks["playthrough_level_locks_shuffle_use"] =
                 vm.toolUsesRemaining(.shuffle) == 0
                 && vm.useTool(.shuffle) == false
+            // Exact grant semantics (r24 P2-4): Swap starts
+            // with exactly its 1 granted charge; one use spends
+            // it to 0 and the next use is refused.
+            let grantExact = vm.toolUsesRemaining(.swap) == 1
+            let spent = vm.useTool(.swap)
             checks["playthrough_level_starting_grant_live"] =
-                vm.toolUsesRemaining(.swap) >= 1
+                grantExact && spent
+                && vm.toolUsesRemaining(.swap) == 0
+                && vm.useTool(.swap) == false
         } else {
             checks["playthrough_level_locks_shuffle_use"] = false
             checks["playthrough_level_starting_grant_live"] = false
@@ -737,6 +779,7 @@ enum NativeAcceptance {
             checks["hud_score_column_fits"] = hudScoreColumnFits()
                 && HUDValueFormat.compactScore(999_999) == "999,999"
                 && HUDValueFormat.compactScore(9_999_999) == "10.00M"
+                && HUDValueFormat.compactScore(99_999_999) == "100.00M"
                 && HUDValueFormat.compactScore(1_234_567) == "1.23M"
             // Package N team decision: top tiers 104/148, both
             // steps area-positive (ratio > sqrt(2)).

@@ -749,7 +749,9 @@ enum GlassRenderer {
         // diameter, every droppable tier, staging or production.
         let gripPx = KitLayout.gripDiameterPx(
             displayDiameter: displayDiameter, scale: s)
-        let pose = KitLayout.gripPose(diameterPx: gripPx)
+        let pose = KitLayout.gripPose(
+            diameterPx: gripPx,
+            angleOffset: KitLayout.gripAngleOffset(for: kind))
         let root = SKNode()
         root.name = "paintedClaw"
         let nodeNames = ["claw_post": "clawPost",

@@ -359,9 +359,25 @@ enum KitLayout {
     // existing 36pt drop offset, locked interior H/W, and the
     // painted mount top above the grip centre (grip y339 -
     // mount y173 = 166px).
-    static let footClearance: CGFloat = 14
-    static let clawClearance: CGFloat = 10
-    static let dropOffset: CGFloat = 36
+    // r24 re-derivation (Codex r24 P2-1), measured on the
+    // locked v17 frame itself (852x1846, values converted at
+    // 393/852): the held orb's bottom clears the rim top by
+    // 80px = 36.9pt; the jar foot nearly touches the footer
+    // plates (~2px = 0.9pt); the claw mount rises INTO the HUD
+    // band (mount top above the HUD bottom edge). The r23
+    // constants (foot 14, claw 10, drop 36) bought clearances
+    // v17 does not have and paid for them with jar size and a
+    // 22pt rim gap. New budget: foot 4 (still 4x v17's), claw
+    // 0 (mount stops at the HUD bottom edge; v17 overlaps
+    // further, our HUD plates are opaque so 0 is the safe
+    // bound), drop 51 — which also returns ~4pt of interior
+    // width (306 vs 302). Rim gap for the largest droppable
+    // (Ruby, displayed radius 31.68): 51 - 31.68 + 17.7 rim
+    // inset (measured: rim top sits 17.7pt below mouthY in
+    // captures) = 37.0pt vs v17's 36.9.
+    static let footClearance: CGFloat = 4
+    static let clawClearance: CGFloat = 0
+    static let dropOffset: CGFloat = 51
     static let jarAspect: CGFloat = 1.20
     static let mountRisePx: CGFloat = 166
     /// Locked jar foot band below the interior floor (art px at
@@ -483,13 +499,29 @@ enum KitLayout {
     /// pad contact point lands at (centre +/- d/2, orbY) — the
     /// orb equator — for every d in gripDiameterRange, which is
     /// what makes the extended range a registration, not a guess.
-    static func gripPose(diameterPx: CGFloat)
+    static func gripPose(diameterPx: CGFloat,
+                         angleOffset: CGFloat = 0)
         -> (leftAngle: CGFloat, rightAngle: CGFloat, orbCenterY: CGFloat) {
         let d = min(max(diameterPx, gripDiameterRange.lowerBound),
                     gripDiameterRange.upperBound)
         let a = asin((41 - d / 2) / hypot(15, 104)) + atan2(15, 104)
-        return (leftAngle: a, rightAngle: -a,
+        return (leftAngle: a + angleOffset,
+                rightAngle: -a - angleOffset,
                 orbCenterY: 235 + 104 * cos(a) + 15 * sin(a))
+    }
+
+    /// Per-theme grip calibration (Codex r24 P2-2): the pose
+    /// formula registers the NOMINAL pad point from the claw
+    /// guide, which the classic and frost paintings follow
+    /// (frost Spark capture: pad tips measured 1px from the
+    /// orb edge). The gold painting's prongs are longer and
+    /// their tips stop ~9 frame px short of the orb (native
+    /// crops, CI 49607113935) — a closing offset of 0.065 rad
+    /// moves the tip ~9px at the gold prong's ~135px lever.
+    /// Classic/frost/emerald chrome keeps 0.
+    static func gripAngleOffset(
+        for kind: DesignThemeKind) -> CGFloat {
+        kind == .gold ? 0.065 : 0
     }
 }
 
