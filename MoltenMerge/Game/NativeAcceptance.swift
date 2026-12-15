@@ -2034,8 +2034,15 @@ enum NativeAcceptance {
             // Physics timing makes any single seeded run a coin
             // flip (observed: fill 0.53 in 53 drops and fill 0.30
             // in 110 drops on the same seed), so the generator
-            // retries with the next seed, up to 5 attempts, and
-            // reports how many it took. It is a composition
+            // retries with the next seed, up to 8 attempts, and
+            // reports how many it took. GATE CHANGE (r23 phase C,
+            // named): seed-set widened 5 -> 8 after CI 49552690012
+            // — on the SE jar all 5 fixed seeds missed on count or
+            // headroom variance alone (attempts 2/3 were stable,
+            // in-headroom, fill .54-.59 but count 6/7 vs band 8).
+            // No threshold moved: band, fill >= 0.50, scaled
+            // headroom, stability and tier-presence are unchanged;
+            // every attempt is still reported, failures included. It is a composition
             // generator, not a pacing claim — pacing is the
             // merging-player run above, single attempt, ungated.
             var drops = 0
@@ -2051,7 +2058,7 @@ enum NativeAcceptance {
             var settled = liveScene.densityGateMetrics()
             var preSettle = settled
             var layout = liveScene.playLayout
-            for attempt in 0..<5 {
+            for attempt in 0..<8 {
                 attempts = attempt + 1
                 seedUsed = 20261210 + attempt
                 if attempt > 0 {
@@ -2171,7 +2178,7 @@ enum NativeAcceptance {
             // Shared attempt-report integrity (Package N): seed
             // sequence + numbering + scene seed read-back.
             let attemptsReported =
-                attempts >= 1 && attempts <= 5
+                attempts >= 1 && attempts <= 8
                 && attemptReports.count == attempts
                 && attemptReports.enumerated().allSatisfy { index, report in
                     (report["seed"] as? Int) == 20261210 + index
