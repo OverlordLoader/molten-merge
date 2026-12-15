@@ -355,7 +355,8 @@ def main():
                 (OUTPUT / "anim-frames-report.json").write_text(
                     json.dumps(areport, indent=2))
                 if not (areport.get("aimTravelled", 0) > 40
-                        and len(areport.get("aimSamples", [])) >= 4):
+                        and len(areport.get("aimSamples", [])) >= 4
+                        and areport.get("merged") is True):
                     raise RuntimeError(
                         f"Anim aim did not travel: {areport}")
             # The forge/gameover captures in the first green run were

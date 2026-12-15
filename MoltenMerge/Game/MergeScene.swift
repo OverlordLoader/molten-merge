@@ -314,10 +314,18 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         animDemoStart = 0
         animAimSamples = []
         let midX = (jarLeft + jarRight) / 2
-        for dx in [-26.0, 26.0] {
+        // Spacing 40pt < the 52.6pt physics contact distance
+        // (2 x 28pt radius x 0.94 body scale) plus a small
+        // inward velocity: the pair MUST meet and merge — the
+        // first staging (±26pt, no velocity) rested 15pt
+        // apart and never merged (CI 49607113935 report:
+        // merged=false).
+        for dx in [-20.0, 20.0] {
             let blob = BlobNode(tier: .ember, theme: theme)
             blob.position = CGPoint(x: midX + CGFloat(dx),
                                     y: floorY + 150)
+            blob.physicsBody?.velocity = CGVector(
+                dx: dx < 0 ? 25 : -25, dy: 0)
             world.addChild(blob)
         }
         animStartBlobCount = blobCount()
