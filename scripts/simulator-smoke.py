@@ -100,12 +100,14 @@ REQUIRED_CHECKS = {
     },
     "design_kit_": {
         "design_kit_variants_four_distinct",
+        "design_kit_painted_parts_resolve_all_themes",
         "design_kit_hud_anchors_locked",
+        "design_kit_anchoring_math",
         "design_kit_chain_pill_threshold",
-        "design_kit_tier_orb_sizes_large",
+        "design_kit_tier_wells_painted",
         "design_kit_tool_states_mixed_event",
         "design_kit_claw_geometry_locked",
-        "design_kit_claw_nodes_four_prongs",
+        "design_kit_claw_nodes_painted",
         "design_kit_texture_slots_fallback",
         "design_kit_backdrop_variant_parameters",
         "design_kit_event_variant_same_components",
@@ -228,7 +230,7 @@ def main():
         # flame). Both are staged AFTER the report is written (see
         # NativeAcceptance) because the harness screenshots ~4s after the
         # rewrite, long after the 1.4s chain window would lapse.
-        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-ember-festival"):
+        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald"):
             terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0

@@ -454,32 +454,24 @@ enum GlassRenderer {
 
     // MARK: - Dropper claw (look fix)
 
-    /// The mechanical brass/obsidian dropper claw: a brass mount bar, an
-    /// obsidian stem, a brass hub with an ember gem, and two brass prongs
-    /// that grip the held orb. Built procedurally (shapes, not a sprite):
-    /// no dropper art was supplied, and a mechanism should read as one.
-    ///
-    /// The prongs are sized once, for the largest droppable orb
-    /// (Ruby, radius 36) — the claw is a fixed mechanism that holds
-    /// any tier, so only the held orb swaps when the tier changes.
-    /// Package P r20: span shrank 120 -> 88pt (prong max |x| 40 +
-    /// stroke) to match locked v17's claw (~83pt at 393pt width;
-    /// the 120pt claw was 45% wider than the lock). Local origin
-    /// is the held orb's centre. Prong nodes are named
-    /// "prongL"/"prongR" and pivot at the hub, so the release
-    /// animation rotates them open around the hub point. `radius`
-    /// is the tier's physics radius; held orb shows at 0.88 scale.
-    /// Design-kit claw (Dec 15): parameterized brass mechanism —
-    /// post, collar, octagonal mount, layered hub with accent gem,
-    /// and FOUR prongs (outer pair + inner pair) gripping the held
-    /// orb, accent by theme/variant palette. Geometry invariants
-    /// are ClawParams': half-width 44, top at displayRadius + 26,
-    /// grip scale 0.88 — aim/drop/clearance contracts unchanged.
-    /// A texture-slot override (design-claw-plate) replaces the
-    /// procedural metal when art exists; the named prong nodes stay
-    /// so the release animation and checks keep working.
+    /// The dropper claw holding the current orb. Painted kit-01
+    /// mechanism by default: post / mount / left+right prongs /
+    /// hub sprites at frame scale s = frameWidth / 852, prongs
+    /// rotating about their manifest shoulder frameAnchors for
+    /// the held tier's grip diameter (78...112px pose range,
+    /// KitLayout.gripPose). Local origin is the held orb's
+    /// centre (the grip centre), so aim/drop geometry is
+    /// unchanged: the orb spawns where the claw held it, at 0.88
+    /// display scale. The painted post runs up behind the HUD
+    /// plate, as in the kit frame. Prong pivots are named
+    /// "prongL"/"prongR" and carry the grip pose as their resting
+    /// zRotation; the release animation opens relative to it.
+    /// Fallbacks, in order: texture-slot claw plate, then the
+    /// procedural brass mechanism below — only when painted
+    /// parts do not resolve.
     static func dropperContents(radius: CGFloat, tier: BlobTier, theme: BlobTheme,
-                                variant: LevelVariant? = nil) -> SKNode {
+                                variant: LevelVariant? = nil,
+                                frameWidth: CGFloat = 393) -> SKNode {
         let root = SKNode()
         let params = variant?.claw ?? .standard
         let palette = (variant != nil && variant!.theme == theme)
@@ -492,10 +484,23 @@ enum GlassRenderer {
         let accent = palette.uiColor(palette.accent)
         let displayRadius = radius * params.gripScale
         let hubY = displayRadius + 6
-        // Held orb, at 0.88 scale — art in Classic, procedural elsewhere.
+        // Held orb, at 0.88 scale — glossy game art, never a kit
+        // part. It draws over the prong pads and under the hub
+        // (kit z 22/23 prongs, 24 hub), per claw-guide.md.
         let held = mergeBlobNode(radius: radius, tier: tier, theme: theme)
         held.setScale(params.gripScale)
         held.name = "heldOrb"
+        if let painted = paintedClawContents(
+            kind: variant?.kind ?? DesignThemeKind(theme: theme),
+            displayDiameter: displayRadius * 2,
+            stagedGripDiameterPx: variant?.isStaged == true
+                ? variant?.staging.gripDiameterPx : nil,
+            frameWidth: frameWidth) {
+            root.addChild(painted)
+            held.zPosition = 23.5
+            root.addChild(held)
+            return root
+        }
         root.addChild(held)
         // Texture-slot override: painted claw plate replaces the
         // procedural metal. Named prong pivots remain (invisible)
@@ -729,6 +734,57 @@ enum GlassRenderer {
         root.addChild(makeProng(name: "prongInnerR", side: 1, inner: true))
         root.addChild(makeProng(name: "prongL", side: -1, inner: false))
         root.addChild(makeProng(name: "prongR", side: 1, inner: false))
+        return root
+    }
+
+    /// Painted kit claw assembly, or nil when any part is
+    /// missing (caller falls back). Origin = grip centre; frame
+    /// px map to local points by (frameX - 425.5) * s,
+    /// (orbCenterY - frameY) * s (SpriteKit y-up).
+    private static func paintedClawContents(
+        kind: DesignThemeKind, displayDiameter: CGFloat,
+        stagedGripDiameterPx: CGFloat?, frameWidth: CGFloat) -> SKNode? {
+        let s = KitLayout.scale(screenWidth: frameWidth)
+        let gripPx = stagedGripDiameterPx
+            ?? KitLayout.gripDiameterPx(displayDiameter: displayDiameter,
+                                        scale: s)
+        let pose = KitLayout.gripPose(diameterPx: gripPx)
+        let root = SKNode()
+        root.name = "paintedClaw"
+        let nodeNames = ["claw_post": "clawPost",
+                         "claw_mount": "clawMount",
+                         "claw_hub": "clawHub"]
+        for id in KitLayout.clawPartIDs {
+            guard let spec = KitLayout.part(id),
+                  let image = KitLayout.image(theme: kind, id: id)
+            else { return nil }
+            let sprite = SKSpriteNode(texture: SKTexture(image: image))
+            sprite.size = CGSize(width: spec.w * s, height: spec.h * s)
+            sprite.anchorPoint = CGPoint(x: spec.anchorX / spec.w,
+                                         y: 1 - spec.anchorY / spec.h)
+            sprite.name = id
+            let pivotPoint = CGPoint(
+                x: (spec.frameAnchorX - 425.5) * s,
+                y: (pose.orbCenterY - spec.frameAnchorY) * s)
+            if id == "claw_left" || id == "claw_right" {
+                // Pivot at the shoulder frameAnchor; the sprite's
+                // anchor sits on the pivot, so zRotation is the
+                // grip pose rotation about that bearing.
+                let pivot = SKNode()
+                pivot.name = id == "claw_left" ? "prongL" : "prongR"
+                pivot.position = pivotPoint
+                pivot.zRotation = id == "claw_left"
+                    ? pose.leftAngle : pose.rightAngle
+                pivot.zPosition = spec.z
+                pivot.addChild(sprite)
+                root.addChild(pivot)
+            } else {
+                sprite.position = pivotPoint
+                sprite.zPosition = spec.z
+                sprite.name = nodeNames[id] ?? id
+                root.addChild(sprite)
+            }
+        }
         return root
     }
 

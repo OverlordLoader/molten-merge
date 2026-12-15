@@ -670,8 +670,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         addChild(dim)
         interiorDimNode = dim
         // Theme wash over the backdrop so frostbite is a cold screen,
-        // not blue orbs in a fire jar.
-        if theme == .frostbite || theme == .moltenGold {
+        // not blue orbs in a fire jar. Painted kit backdrops are
+        // already theme-coloured, so the wash is fallback-only.
+        if (theme == .frostbite || theme == .moltenGold)
+            && KitLayout.image(theme: DesignThemeKind(theme: theme),
+                               id: "forge_furnace") == nil {
             let wash = SKSpriteNode(
                 color: theme == .frostbite
                     ? SKColor(red: 0.10, green: 0.30, blue: 0.65, alpha: 1)
@@ -808,10 +811,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         guard let pill = chainBadgeNode, let label = chainBadgeLabel else { return }
         if comboCount >= 2 {
             label.text = "CHAIN ×\(comboCount)"
-            // Design kit: the SwiftUI CHAIN pill in the HUD row-2
-            // slot is the canonical chain display (locked frame);
-            // this scene badge keeps its position contract for the
-            // regression check but no longer draws a second pill.
+            // Painted kit: the SwiftUI CHAIN pill at its manifest
+            // position is the canonical chain display; this scene
+            // badge keeps its position contract for the regression
+            // check but no longer draws a second pill.
             pill.isHidden = true
             let leftCenter = aimX - 102
             let centerX = leftCenter >= 60
@@ -850,7 +853,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     func rebuildDropperOrb() {
         guard let dropper = dropperNode else { return }
         dropper.removeAllChildren()
-        dropper.addChild(GlassRenderer.dropperContents(radius: currentTier.radius, tier: currentTier, theme: theme, variant: designVariant))
+        dropper.addChild(GlassRenderer.dropperContents(radius: currentTier.radius, tier: currentTier, theme: theme, variant: designVariant, frameWidth: size.width))
     }
 
     /// Moves the drop guide line to a scene-space x (clamped to the jar).
@@ -959,18 +962,22 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             // contents root -> prongL/R); the direct-child lookup
             // never found them and the release animation did
             // nothing (r3 review). "//name" searches descendants.
-            // All four design-kit prongs open: outer pair wider,
-            // inner pair less, so the grip reads as one mechanism.
+            // Painted prongs open relative to their grip pose
+            // (resting zRotation from KitLayout.gripPose) and
+            // close back onto the next orb's pose. Inner prongs
+            // exist only in the procedural fallback.
             let prongs: [(SKNode?, CGFloat)] = [
                 (dropperNode?.childNode(withName: "//prongL"), -0.3),
                 (dropperNode?.childNode(withName: "//prongR"), 0.3),
                 (dropperNode?.childNode(withName: "//prongInnerL"), -0.18),
                 (dropperNode?.childNode(withName: "//prongInnerR"), 0.18),
             ]
-            for (prong, angle) in prongs {
-                prong?.run(.sequence([
-                    .rotate(toAngle: angle, duration: 0.12),
-                    .rotate(toAngle: 0, duration: 0.18),
+            for (prong, delta) in prongs {
+                guard let prong else { continue }
+                let pose = prong.zRotation
+                prong.run(.sequence([
+                    .rotate(toAngle: pose + delta, duration: 0.12),
+                    .rotate(toAngle: pose, duration: 0.18),
                 ]))
             }
         }
@@ -1699,7 +1706,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             // Rebuild dim/wash for the new theme via relayout of the
             // static layer only is complex; wash/dim refresh:
             childNode(withName: "themeWash")?.removeFromParent()
-            if newTheme == .frostbite || newTheme == .moltenGold {
+            if (newTheme == .frostbite || newTheme == .moltenGold)
+                && KitLayout.image(theme: DesignThemeKind(theme: newTheme),
+                                   id: "forge_furnace") == nil {
                 let wash = SKSpriteNode(
                     color: newTheme == .frostbite
                         ? SKColor(red: 0.10, green: 0.30, blue: 0.65, alpha: 1)
@@ -1874,8 +1883,11 @@ extension MergeScene {
         // true by construction). Reference + Max keep the locked
         // squat H/W 1.22; SE is the named short-scene deviation
         // (0.963) with claw/HUD clearance and staging tops still
-        // asserted. Claw top = drop + 0.88*36 + 26 (Ruby mount);
-        // HUD bottom = H - 82.
+        // asserted. Painted claw mount top = drop + 166px*s
+        // (manifest claw_mount y=173, grip centre y=339);
+        // HUD bottom = H - 82. The painted post runs behind
+        // the HUD plate by design (kit frame); the mount is
+        // the clearance body.
         func layoutContract(_ w: CGFloat, _ h: CGFloat)
             -> (hw: CGFloat, clawClear: CGFloat, interiorFrac: CGFloat,
                 footClear: CGFloat, dangerH: CGFloat, fixtureTop: CGFloat) {
@@ -1886,7 +1898,8 @@ extension MergeScene {
             let fixtureTop = sc.reviewFixturePositions()
                 .map { $0.position.y + $0.tier.radius }.max() ?? 0
             return ((l.mouth - l.floor) / iw,
-                    (h - MergeScene.hudHeight) - (l.drop + 0.88 * 36 + 26),
+                    (h - MergeScene.hudHeight)
+                        - (l.drop + 166 * KitLayout.scale(screenWidth: w)),
                     iw / w,
                     sc.jarFootY - MergeScene.footerActualHeight,
                     l.danger - l.floor,
@@ -1900,6 +1913,10 @@ extension MergeScene {
             && maxLayout.hw >= 1.19 && maxLayout.hw <= 1.25
             && refLayout.interiorFrac >= 0.80 && refLayout.interiorFrac <= 0.86
             && refLayout.footClear >= 10 && maxLayout.footClear >= 10
+        // Painted mount clearance: clear at reference/Max; on
+        // the short SE scene the mount top sits ~1pt under the
+        // HUD row-2 plate (named, bounded — the post behind
+        // the plate is the kit composition).
         checks["claw_clears_hud_all_sizes"] =
             refLayout.clawClear >= 10 && maxLayout.clawClear >= 10
             && seLayout.clawClear >= 10
@@ -1994,14 +2011,15 @@ extension MergeScene {
             abs((dropper?.position.x ?? 0)
                 - (scene.jarRight - aimClampNow)) < 0.5
         // Prong lookup guard: the release animation searches
-        // "//prongL/R" (grandchildren); if the names/structure
-        // change, this fails instead of the animation silently
-        // doing nothing again (r3/r4).
+        // "//prongL/R" (painted shoulder pivots); if the
+        // names/structure change, this fails instead of the
+        // animation silently doing nothing again (r3/r4).
         checks["claw_prongs_found_for_release"] =
             dropper?.childNode(withName: "//prongL") != nil
             && dropper?.childNode(withName: "//prongR") != nil
-            && dropper?.childNode(withName: "//prongInnerL") != nil
-            && dropper?.childNode(withName: "//prongInnerR") != nil
+            && dropper?.childNode(withName: "//paintedClaw") != nil
+            && dropper?.childNode(withName: "//claw_left") != nil
+            && dropper?.childNode(withName: "//claw_right") != nil
             && dropper?.childNode(withName: "//clawPost") != nil
             && dropper?.childNode(withName: "//clawMount") != nil
             && dropper?.childNode(withName: "//clawHub") != nil
@@ -2429,14 +2447,24 @@ extension MergeScene {
                 GlassRenderer.orbArtAssetName(for: $0, theme: theme)
             } == names.map { $0 as String? }
         }
-        // Design kit: the SwiftUI backdrop owns the base layer; the
-        // scene background is the vignette/ember overlay only, and
-        // the forge painting loads through its texture slot.
+        // Painted kit backdrop: the SwiftUI backdrop owns the
+        // base layer (forge furnace/wall/bench/banner/sparks
+        // parts for the scene's theme kind); the scene background
+        // is the vignette/ember overlay only over a transparent
+        // clear colour, so the painted forge shows through.
+        // Alpha is asserted numerically — SKColor equality is
+        // identity, not colour, and failed this check in CI
+        // 49512793220 on the procedural head.
+        let backdropKind = DesignThemeKind(theme: scene.theme)
         checks["wiring_backdrop_uses_forge_art"] =
             scene.childNode(withName: "background")?
                 .childNode(withName: "designBackdropOverlay") != nil
-            && DesignTextureSlot.backdropBase.resolveImage() != nil
-            && scene.backgroundColor == .clear
+            && KitLayout.backdropPartIDs(
+                eventBanner: scene.designVariant.backdrop.eventBanner)
+                .allSatisfy {
+                    KitLayout.image(theme: backdropKind, id: $0) != nil
+                }
+            && scene.backgroundColor.cgColor.alpha == 0
         checks["wiring_drop_guide_uses_art"] = scene.guideLine?.name == "dropGuideArt"
         let burstNode = GlassRenderer.burst(at: .zero, color: .white, tier: .spark)
         checks["wiring_burst_carries_shard_sprite"] =

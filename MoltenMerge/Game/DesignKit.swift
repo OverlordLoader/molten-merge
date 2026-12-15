@@ -1,30 +1,50 @@
 import SwiftUI
 import UIKit
 
-// MARK: - Molten Merge design kit (Dec 15, 2026)
+// MARK: - Molten Merge design kit (painted kit-01, Dec 15, 2026)
 //
-// Henry's call: a flat generated image does nothing — the game needs an
-// exact, reproducible design that levels and variants can be built on.
-// This file is that design as DATA: tokens (palette / gradients /
-// shadows / type / spacing / radii), component parameter structs, and
-// texture-slot definitions. The SwiftUI components live in
-// Views/DesignKitViews.swift; the SpriteKit claw lives in
-// GlassRenderer.dropperContents. Every surface (HUD, tools, tier
-// strip, backdrop, claw) renders from a LevelVariant — a new level or
-// event is new parameters, never new art or new layout code.
+// Henry's call: a flat generated image does nothing — the game needs
+// an exact, reproducible design that levels and variants can be
+// built on. Kit-01 is that design as painted parts: 141 transparent
+// PNGs (47 ids x classic/gold/frost) in the asset catalog as
+// kit-<theme>-<id>, with manifest.json as the coordinate contract
+// (852x1846 frame, top-left origin, draw top-left at x,y including
+// the 2px gutter, sort by z, rotate about frameAnchor). Provenance
+// docs live in DesignKit/kit-01/; scripts/import-design-kit.py
+// re-imports a kit revision and regenerates the tables below.
 //
-// Locked anchors this kit must never move (Package P geometry):
-// HUD total 82pt below the safe area, footer 94pt, jar interior /
-// mouth / floor / dropY exactly as MergeScene.layoutJar computes
-// them, claw half-width 44pt, claw top at dropY + 0.88r + 26.
-// The kit restyles inside those anchors; it does not resize them.
+// The jar / held orb / NEXT orb / tier orbs are NOT kit parts: the
+// game supplies the locked jar and glossy orbs byte-identical, in
+// the kit's empty slots (jarBox, grip, next, tiers). Every chrome
+// surface (backdrop, HUD, CHAIN pill, tools, tier rail, claw)
+// renders painted parts from a LevelVariant — a new level or event
+// is new parameters, never new art or new layout code. Live text
+// renders over the blank plates at the manifest text positions.
+//
+// Anchoring (s = screenWidth / 852):
+// - Backdrop furnace/wall/banner/sparks, HUD plates, CHAIN pill:
+//   top-anchored, y' = y*s (HUD group offset so the plate row sits
+//   in the locked 82pt HUD band; see DesignKitViews).
+// - Bench: bottom-anchored, y' = y*s + (screenHeight - 1846*s).
+// - Tools + tier rail: bottom-anchored group fit-scaled uniformly
+//   into the locked 94pt footer band. At frame scale the painted
+//   group is 317px = 146pt tall and would cover the jar floor and
+//   pile (the live jar sits lower than the kit frame's jar), so
+//   the group scales by min(s, 94/317) and centres — uniform, no
+//   distortion, jar geometry and footer reserve unchanged.
+// - Claw: frame scale s about the grip centre; prongs rotate about
+//   their manifest frameAnchors for the held tier's grip diameter
+//   (78...112px pose range, claw-guide.md). Aim/drop geometry and
+//   clearance contracts are unchanged: held orb centre is dropY,
+//   spawn point and clamps untouched. The painted post runs behind
+//   the HUD plate, as in the kit frame.
 
 // MARK: - Theme kind
 
-/// The three design-kit palette families. BlobTheme has six cases;
-/// the kit maps them onto three chrome families (sakura / nebula /
-/// emberflare keep the classic brass chrome — their orbs carry the
-/// theme, the forge stays the forge).
+/// The three painted kit families. BlobTheme has six cases; the kit
+/// maps them onto three chrome families (sakura / nebula /
+/// emberflare keep the classic painted chrome — their orbs carry
+/// the theme, the forge stays the forge).
 enum DesignThemeKind: String, CaseIterable {
     case classic
     case gold
@@ -41,12 +61,13 @@ enum DesignThemeKind: String, CaseIterable {
 
 // MARK: - Palette tokens
 
-/// One chrome palette. All colours are hex tokens so a variant can
-/// override a single role (e.g. an event banner tint) without forking
-/// the palette. SwiftUI and UIKit accessors are derived, never stored.
+/// One chrome palette. Painted parts carry their own colour; the
+/// palette drives live text (title/ink/soft/electric are the kit
+/// manifest's text tokens per theme), row-2 chrome, and the
+/// procedural fallbacks.
 struct DesignPalette: Equatable {
     var ink: UInt32          // deepest backdrop / plate shadow colour
-    var panelTop: UInt32     // plate gradient, top
+    var panelTop: UInt32     // plate gradient, top (fallback chrome)
     var panelBottom: UInt32  // plate gradient, bottom
     var brassLight: UInt32   // bevel highlight edge
     var brassMid: UInt32     // bevel / border
@@ -59,27 +80,33 @@ struct DesignPalette: Equatable {
     var furnace: UInt32      // furnace glow core
     var banner: UInt32       // banner cloth
     var bannerTrim: UInt32   // banner trim / emblem
+    var titleText: UInt32    // kit text token "title"
+    var softText: UInt32     // kit text token "soft"
+    var electric: UInt32     // kit text token "electric" (chain count)
 
     static let classic = DesignPalette(
         ink: 0x0B0705, panelTop: 0x2A1D12, panelBottom: 0x120B07,
         brassLight: 0xF2C063, brassMid: 0xB07C2E, brassDark: 0x5C3D14,
-        accent: 0xFFB53A, accentSoft: 0xE8A33D, danger: 0xC93A1E,
-        text: 0xFFF6E8, muted: 0xC9B299, furnace: 0xFF7A1A,
-        banner: 0x6E1420, bannerTrim: 0xE8A33D)
+        accent: 0xFF8B22, accentSoft: 0xE8A33D, danger: 0xC93A1E,
+        text: 0xFFF5DD, muted: 0xC9B299, furnace: 0xFF7A1A,
+        banner: 0x8C1121, bannerTrim: 0xE8A33D,
+        titleText: 0xFFE080, softText: 0xDFD5F2, electric: 0xFFBD06)
 
     static let gold = DesignPalette(
         ink: 0x0D0803, panelTop: 0x33200C, panelBottom: 0x170D04,
         brassLight: 0xFFE08A, brassMid: 0xD9A441, brassDark: 0x7A5518,
-        accent: 0xFFC94D, accentSoft: 0xF2C063, danger: 0xD94F1E,
-        text: 0xFFF9EA, muted: 0xD8BE8F, furnace: 0xFF9A1F,
-        banner: 0x7A4A08, bannerTrim: 0xFFE08A)
+        accent: 0xFFB60A, accentSoft: 0xF2C063, danger: 0xD94F1E,
+        text: 0xFFF8DF, muted: 0xD8BE8F, furnace: 0xFF9A1F,
+        banner: 0xCA7104, bannerTrim: 0xFFE08A,
+        titleText: 0xFFDB3C, softText: 0xFFE497, electric: 0xFFDB26)
 
     static let frost = DesignPalette(
         ink: 0x050B14, panelTop: 0x14263D, panelBottom: 0x081120,
         brassLight: 0xCDEBFF, brassMid: 0x6FA8D8, brassDark: 0x2C4E73,
-        accent: 0x7FD4FF, accentSoft: 0xA8DCFF, danger: 0xFF7A5C,
-        text: 0xF2FAFF, muted: 0xA9C4DC, furnace: 0x5CC8FF,
-        banner: 0x14365E, bannerTrim: 0xCDEBFF)
+        accent: 0x36D8FF, accentSoft: 0xA8DCFF, danger: 0xFF7A5C,
+        text: 0xF0FCFF, muted: 0xA9C4DC, furnace: 0x5CC8FF,
+        banner: 0x174FC0, bannerTrim: 0xCDEBFF,
+        titleText: 0x9DEEFF, softText: 0xC4CEFF, electric: 0x8DEAFF)
 
     static func palette(for kind: DesignThemeKind) -> DesignPalette {
         switch kind {
@@ -89,11 +116,21 @@ struct DesignPalette: Equatable {
         }
     }
 
+    /// Kit manifest text colour token -> palette hex.
+    func hex(forTextToken token: String) -> UInt32 {
+        switch token {
+        case "title": return titleText
+        case "soft": return softText
+        case "electric": return electric
+        default: return text   // "ink"
+        }
+    }
+
     func color(_ hex: UInt32) -> Color { Color(hex: hex) }
     func uiColor(_ hex: UInt32) -> UIColor { UIColor(hex: hex) }
 }
 
-// MARK: - Gradient / shadow / type / spacing tokens
+// MARK: - Gradient / shadow / spacing tokens
 
 struct DesignShadow: Equatable {
     var colorHex: UInt32
@@ -104,32 +141,23 @@ struct DesignShadow: Equatable {
 }
 
 enum DesignTokens {
-    // Spacing (points). The HUD/footer totals are locked anchors.
+    // Spacing (points). The HUD/footer totals are locked anchors:
+    // HUD 82pt below the safe area (painted plate row 54 + row-2
+    // slot 24 + gaps), footer 94pt (painted tools + tier group
+    // fit-scaled into it). The scene reserves hudHeight 82 /
+    // footerReserve 104 against these exact numbers.
     static let hudHeight: CGFloat = 82
-    static let hudRow1Height: CGFloat = 48
-    static let hudRow2Height: CGFloat = 30
+    static let hudRow1Height: CGFloat = 54
+    static let hudRow2Height: CGFloat = 24
     static let hudTopPadding: CGFloat = 2
     static let hudRowGap: CGFloat = 2
-    static let hudOuterPadding: CGFloat = 12
-    static let hudSpacing: CGFloat = 6
     static let footerHeight: CGFloat = 94
-    static let toolPlateHeight: CGFloat = 52
-    static let tierStripHeight: CGFloat = 34
 
-    // Radii / bevels.
+    // Radii / bevels for the remaining procedural chrome (row-2
+    // slot, Forge button, notification pill).
     static let plateCornerRadius: CGFloat = 12
     static let octagonCut: CGFloat = 14
-    static let pillCornerRadius: CGFloat = 15
     static let bevelWidth: CGFloat = 1.5
-
-    // Type scale (points, rounded design for values).
-    static let labelSize: CGFloat = 10
-    static let scoreSize: CGFloat = 21
-    static let segmentValueSize: CGFloat = 16
-    static let chainSize: CGFloat = 15
-    static let toolNameSize: CGFloat = 17
-    static let toolStateSize: CGFloat = 9
-    static let bannerSize: CGFloat = 10
 
     static func plateShadow(_ palette: DesignPalette) -> DesignShadow {
         DesignShadow(colorHex: palette.ink, opacity: 0.65, radius: 6, x: 0, y: 3)
@@ -141,9 +169,7 @@ enum DesignTokens {
         DesignShadow(colorHex: palette.danger, opacity: 0.6, radius: 8, x: 0, y: 0)
     }
 
-    /// Brass bevel gradient: light at the top edge, dark at the
-    /// bottom — the same ramp the claw's metal uses, so chrome and
-    /// mechanism read as one material.
+    /// Brass bevel gradient for procedural chrome.
     static func brassGradient(_ palette: DesignPalette) -> LinearGradient {
         LinearGradient(
             colors: [Color(hex: palette.brassLight),
@@ -152,17 +178,7 @@ enum DesignTokens {
             startPoint: .top, endPoint: .bottom)
     }
 
-    /// Dark glass plate gradient (HUD segments, tool plates).
-    static func glassGradient(_ palette: DesignPalette) -> LinearGradient {
-        LinearGradient(
-            colors: [Color(hex: palette.panelTop),
-                     Color(hex: palette.panelBottom)],
-            startPoint: .top, endPoint: .bottom)
-    }
-
-    /// Bevelled plate fill: glass with a warm centre lift, so a plate
-    /// reads as a raised casting instead of a flat rectangle (the
-    /// Dec 15 defect: flat tan / flat tools).
+    /// Bevelled plate fill for procedural chrome.
     static func bevelGradient(_ palette: DesignPalette) -> LinearGradient {
         LinearGradient(
             colors: [Color(hex: palette.panelTop),
@@ -180,15 +196,250 @@ enum DesignTokens {
     }
 }
 
-// MARK: - Texture slots
+// MARK: - Painted kit layout (manifest contract)
 
-/// A named place a painted texture may replace the procedural
-/// rendering. `size` is the design size in points the texture is
-/// authored for; `anchor` is the unit anchor the component pins it
-/// by. Resolution order: explicit UIImage override, then the asset
-/// catalog name, then nil — and nil always means the procedural
-/// fallback renders. No slot is required to have art; the kit is
-/// complete without any.
+/// One painted part's manifest geometry, shared by all three
+/// themes (only pixels differ). Coordinates are frame px, top-left
+/// origin; (x, y) is where the PNG's top-left draws, gutter
+/// included; anchor is the local pivot inside the PNG;
+/// frameAnchor = (x + anchorX, y + anchorY) is the rotation pivot
+/// in frame space.
+struct KitPartSpec: Equatable {
+    var id: String
+    var x: CGFloat
+    var y: CGFloat
+    var w: CGFloat
+    var h: CGFloat
+    var anchorX: CGFloat
+    var anchorY: CGFloat
+    var frameAnchorX: CGFloat
+    var frameAnchorY: CGFloat
+    var z: CGFloat
+    var state: String
+}
+
+/// One live-text field over a blank plate: centre, ink centre,
+/// size and max width in frame px, colour token, tracking.
+struct KitTextSpec: Equatable {
+    var centerX: CGFloat
+    var inkCenterY: CGFloat
+    var sizePx: CGFloat
+    var maxWidth: CGFloat
+    var colorToken: String
+    var trackingPx: CGFloat
+}
+
+enum KitLayout {
+    static let frameWidth: CGFloat = 852
+    static let frameHeight: CGFloat = 1846
+
+    /// Frame scale for a screen width: s = screenWidth / 852.
+    static func scale(screenWidth: CGFloat) -> CGFloat {
+        screenWidth / frameWidth
+    }
+
+    static func part(_ id: String) -> KitPartSpec? {
+        parts.first { $0.id == id }
+    }
+
+    /// Asset-catalog name for a painted part.
+    static func imageName(theme: DesignThemeKind, id: String) -> String {
+        "kit-\(theme.rawValue)-\(id)"
+    }
+
+    static func image(theme: DesignThemeKind, id: String) -> UIImage? {
+        UIImage(named: imageName(theme: theme, id: id))
+    }
+
+    /// True when every painted part resolves for a theme — the
+    /// painted chrome is the default; procedural rendering is the
+    /// fallback only when art is missing.
+    static func allPartsResolve(theme: DesignThemeKind) -> Bool {
+        parts.allSatisfy { image(theme: theme, id: $0.id) != nil }
+    }
+
+    // Surface part lists, in manifest z order (draw order).
+    static func backdropPartIDs(eventBanner: Bool) -> [String] {
+        ["forge_furnace", "forge_wall", "forge_bench",
+         eventBanner ? "forge_banner_event" : "forge_banner",
+         "forge_sparks"]
+    }
+    static let clawPartIDs = ["claw_post", "claw_mount", "claw_left",
+                              "claw_right", "claw_hub"]
+    static let hudPartIDs = ["hud_next", "hud_pause", "hud_gear",
+                             "hud_score", "hud_best", "hud_rush",
+                             "hud_bar_rim", "hud_dividers",
+                             "icon_fire", "icon_clock",
+                             "icon_pause", "icon_gear"]
+    static let chainPartIDs = ["hud_chain", "icon_chain"]
+    static let tierPartIDs = ["tier_rail", "tier_well_1", "tier_well_2",
+                              "tier_well_3", "tier_well_4", "tier_well_5",
+                              "tier_well_6", "icon_chevron_1",
+                              "icon_chevron_2", "icon_chevron_3",
+                              "icon_chevron_4", "icon_chevron_5"]
+
+    /// Painted plate for a tool state. Used reuses the locked
+    /// plate under a dim/check overlay; pressed is a transient
+    /// dim/scale over the ready plate (no separate art in the kit).
+    static func toolPlateID(tool: JarTool, state: ToolPlateState) -> String {
+        switch state {
+        case .ready, .pressed: return "tool_\(tool.rawValue)_ready"
+        case .locked, .used: return "tool_\(tool.rawValue)_locked"
+        }
+    }
+
+    /// Painted glyph for a tool state. Locked substitutes the
+    /// padlock (authored at the Shuffle centre; callers shift it
+    /// by the tool-centre difference, per the kit README).
+    static func toolIconID(tool: JarTool, state: ToolPlateState) -> String {
+        state == .locked ? "icon_lock" : "icon_\(tool.rawValue)"
+    }
+
+    /// Tool plate centres in frame px (manifest layout.tools).
+    static func toolCenterX(_ tool: JarTool) -> CGFloat {
+        switch tool {
+        case .shuffle: return 183.5
+        case .swap: return 425.5
+        case .bomb: return 670.5
+        }
+    }
+
+    // Bottom chrome group (tools + tier rail) frame bounds.
+    static let bottomGroupTopPx: CGFloat = 1469
+    static let bottomGroupBottomPx: CGFloat = 1786
+    static var bottomGroupHeightPx: CGFloat {
+        bottomGroupBottomPx - bottomGroupTopPx
+    }
+
+    /// Uniform fit scale for the bottom chrome group inside the
+    /// locked footer band (see header: frame scale would cover
+    /// the jar floor). Never exceeds frame scale s.
+    static func bottomChromeScale(screenWidth: CGFloat,
+                                  bandHeight: CGFloat) -> CGFloat {
+        min(scale(screenWidth: screenWidth),
+            bandHeight / bottomGroupHeightPx)
+    }
+
+    /// Bottom-anchored y for a part at frame scale:
+    /// y' = y*s + (screenHeight - 1846*s).
+    static func bottomAnchoredY(_ part: KitPartSpec, scale s: CGFloat,
+                                screenHeight: CGFloat) -> CGFloat {
+        part.y * s + (screenHeight - frameHeight * s)
+    }
+
+    // MARK: Claw grip pose (claw-guide.md)
+
+    static let gripDiameterRange: ClosedRange<CGFloat> = 78...112
+
+    /// Grip diameter in frame px for a held orb display diameter
+    /// in points at frame scale s, clamped to the kit's tested
+    /// 78...112px pose range. Spark/Ember grip looser than the
+    /// orb, Flame exact, Ruby's pads tuck under the orb (the orb
+    /// draws over the pads, per the guide).
+    static func gripDiameterPx(displayDiameter: CGFloat,
+                               scale s: CGFloat) -> CGFloat {
+        min(max(displayDiameter / s, gripDiameterRange.lowerBound),
+            gripDiameterRange.upperBound)
+    }
+
+    /// Prong pose for a grip diameter: rotation about each
+    /// shoulder frameAnchor plus the seated orb centre Y in frame
+    /// px. Angles are SpriteKit zRotations (y-up): the guide's
+    /// canvas angles are clockwise-positive in y-down space, so
+    /// left = +a, right = -a here. Formula from claw-guide.md:
+    /// a = asin((41 - d/2) / hypot(15, 104)) + atan2(15, 104),
+    /// orbY = 235 + 104*cos(a) + 15*sin(a).
+    static func gripPose(diameterPx: CGFloat)
+        -> (leftAngle: CGFloat, rightAngle: CGFloat, orbCenterY: CGFloat) {
+        let d = min(max(diameterPx, gripDiameterRange.lowerBound),
+                    gripDiameterRange.upperBound)
+        let a = asin((41 - d / 2) / hypot(15, 104)) + atan2(15, 104)
+        return (leftAngle: a, rightAngle: -a,
+                orbCenterY: 235 + 104 * cos(a) + 15 * sin(a))
+    }
+}
+
+// BEGIN GENERATED KIT TABLE (scripts/import-design-kit.py; do not hand-edit)
+extension KitLayout {
+    static let parts: [KitPartSpec] = [
+        KitPartSpec(id: "forge_furnace", x: -2, y: -2, w: 430, h: 1391, anchorX: 2, anchorY: 2, frameAnchorX: 0, frameAnchorY: 0, z: 1, state: "base"),
+        KitPartSpec(id: "forge_wall", x: 424, y: -2, w: 430, h: 1391, anchorX: 428, anchorY: 2, frameAnchorX: 852, frameAnchorY: 0, z: 2, state: "base"),
+        KitPartSpec(id: "forge_bench", x: -2, y: 1385, w: 856, h: 463, anchorX: 428, anchorY: 72, frameAnchorX: 426, frameAnchorY: 1457, z: 3, state: "base"),
+        KitPartSpec(id: "forge_banner", x: 698, y: 157, w: 156, h: 296, anchorX: 85, anchorY: 27, frameAnchorX: 783, frameAnchorY: 184, z: 6, state: "standard"),
+        KitPartSpec(id: "forge_banner_event", x: 698, y: 157, w: 156, h: 296, anchorX: 85, anchorY: 27, frameAnchorX: 783, frameAnchorY: 184, z: 6, state: "event"),
+        KitPartSpec(id: "forge_sparks", x: 13, y: 37, w: 828, h: 1811, anchorX: -13, anchorY: -37, frameAnchorX: 0, frameAnchorY: 0, z: 7, state: "base"),
+        KitPartSpec(id: "claw_post", x: 393, y: -2, w: 65, h: 195, anchorX: 32.5, anchorY: 2, frameAnchorX: 425.5, frameAnchorY: 0, z: 20, state: "base"),
+        KitPartSpec(id: "claw_mount", x: 375, y: 173, w: 101, h: 114, anchorX: 50.5, anchorY: 11, frameAnchorX: 425.5, frameAnchorY: 184, z: 21, state: "base"),
+        KitPartSpec(id: "claw_left", x: 326, y: 212, w: 72, h: 151, anchorX: 58.5, anchorY: 23, frameAnchorX: 384.5, frameAnchorY: 235, z: 22, state: "base"),
+        KitPartSpec(id: "claw_right", x: 453, y: 212, w: 72, h: 151, anchorX: 13.5, anchorY: 23, frameAnchorX: 466.5, frameAnchorY: 235, z: 23, state: "base"),
+        KitPartSpec(id: "claw_hub", x: 408, y: 195, w: 35, h: 66, anchorX: 17.5, anchorY: 33, frameAnchorX: 425.5, frameAnchorY: 228, z: 24, state: "base"),
+        KitPartSpec(id: "hud_next", x: 569, y: 56, w: 129, h: 136, anchorX: 64.5, anchorY: 67.5, frameAnchorX: 633.5, frameAnchorY: 123.5, z: 40, state: "base"),
+        KitPartSpec(id: "hud_pause", x: 684, y: 78, w: 90, h: 89, anchorX: 45, anchorY: 44, frameAnchorX: 729, frameAnchorY: 122, z: 40, state: "base"),
+        KitPartSpec(id: "hud_gear", x: 762, y: 78, w: 89, h: 89, anchorX: 44.5, anchorY: 44, frameAnchorX: 806.5, frameAnchorY: 122, z: 40, state: "base"),
+        KitPartSpec(id: "hud_chain", x: 1, y: 199, w: 300, h: 104, anchorX: 150, anchorY: 51.5, frameAnchorX: 151, frameAnchorY: 250.5, z: 40, state: "base"),
+        KitPartSpec(id: "tool_shuffle_ready", x: 41, y: 1469, w: 285, h: 181, anchorX: 142.5, anchorY: 86.5, frameAnchorX: 183.5, frameAnchorY: 1555.5, z: 40, state: "ready"),
+        KitPartSpec(id: "tool_shuffle_locked", x: 41, y: 1469, w: 285, h: 181, anchorX: 142.5, anchorY: 86.5, frameAnchorX: 183.5, frameAnchorY: 1555.5, z: 40, state: "locked"),
+        KitPartSpec(id: "tool_swap_ready", x: 285, y: 1469, w: 281, h: 181, anchorX: 140.5, anchorY: 86.5, frameAnchorX: 425.5, frameAnchorY: 1555.5, z: 40, state: "ready"),
+        KitPartSpec(id: "tool_swap_locked", x: 285, y: 1469, w: 281, h: 181, anchorX: 140.5, anchorY: 86.5, frameAnchorX: 425.5, frameAnchorY: 1555.5, z: 40, state: "locked"),
+        KitPartSpec(id: "tool_bomb_ready", x: 528, y: 1469, w: 285, h: 181, anchorX: 142.5, anchorY: 86.5, frameAnchorX: 670.5, frameAnchorY: 1555.5, z: 40, state: "ready"),
+        KitPartSpec(id: "tool_bomb_locked", x: 528, y: 1469, w: 285, h: 181, anchorX: 142.5, anchorY: 86.5, frameAnchorX: 670.5, frameAnchorY: 1555.5, z: 40, state: "locked"),
+        KitPartSpec(id: "tier_rail", x: 44, y: 1644, w: 764, h: 142, anchorX: 382, anchorY: 68.5, frameAnchorX: 426, frameAnchorY: 1712.5, z: 40, state: "base"),
+        KitPartSpec(id: "hud_score", x: 14, y: 67, w: 233, h: 114, anchorX: 115.5, anchorY: 57, frameAnchorX: 129.5, frameAnchorY: 124, z: 41, state: "base"),
+        KitPartSpec(id: "hud_best", x: 243, y: 67, w: 171, h: 114, anchorX: 85.5, anchorY: 57, frameAnchorX: 328.5, frameAnchorY: 124, z: 41, state: "base"),
+        KitPartSpec(id: "hud_rush", x: 410, y: 67, w: 163, h: 114, anchorX: 82.5, anchorY: 57, frameAnchorX: 492.5, frameAnchorY: 124, z: 41, state: "base"),
+        KitPartSpec(id: "hud_bar_rim", x: -2, y: 51, w: 594, h: 151, anchorX: 295.5, anchorY: 73, frameAnchorX: 293.5, frameAnchorY: 124, z: 44, state: "base"),
+        KitPartSpec(id: "tier_well_1", x: 97, y: 1681, w: 66, h: 66, anchorX: 33, anchorY: 33, frameAnchorX: 130, frameAnchorY: 1714, z: 45, state: "base"),
+        KitPartSpec(id: "tier_well_2", x: 206, y: 1676, w: 72, h: 72, anchorX: 36, anchorY: 36, frameAnchorX: 242, frameAnchorY: 1712, z: 45, state: "base"),
+        KitPartSpec(id: "tier_well_3", x: 320, y: 1674, w: 74, h: 74, anchorX: 37, anchorY: 37, frameAnchorX: 357, frameAnchorY: 1711, z: 45, state: "base"),
+        KitPartSpec(id: "tier_well_4", x: 433, y: 1672, w: 80, h: 80, anchorX: 40, anchorY: 40, frameAnchorX: 473, frameAnchorY: 1712, z: 45, state: "base"),
+        KitPartSpec(id: "tier_well_5", x: 549, y: 1666, w: 90, h: 90, anchorX: 45, anchorY: 45, frameAnchorX: 594, frameAnchorY: 1711, z: 45, state: "base"),
+        KitPartSpec(id: "tier_well_6", x: 674, y: 1659, w: 98, h: 98, anchorX: 49, anchorY: 49, frameAnchorX: 723, frameAnchorY: 1708, z: 45, state: "base"),
+        KitPartSpec(id: "hud_dividers", x: 241, y: 75, w: 175, h: 99, anchorX: 88, anchorY: 49, frameAnchorX: 329, frameAnchorY: 124, z: 46, state: "base"),
+        KitPartSpec(id: "icon_pause", x: 710, y: 102, w: 38, h: 43, anchorX: 19, anchorY: 19.5, frameAnchorX: 729, frameAnchorY: 121.5, z: 68, state: "overlay"),
+        KitPartSpec(id: "icon_gear", x: 782, y: 100, w: 48, h: 47, anchorX: 24, anchorY: 21.5, frameAnchorX: 806, frameAnchorY: 121.5, z: 68, state: "overlay"),
+        KitPartSpec(id: "icon_chain", x: 31, y: 220, w: 62, h: 62, anchorX: 31, anchorY: 31, frameAnchorX: 62, frameAnchorY: 251, z: 68, state: "overlay"),
+        KitPartSpec(id: "icon_fire", x: 427, y: 72, w: 46, h: 49, anchorX: 23, anchorY: 24, frameAnchorX: 450, frameAnchorY: 96, z: 68, state: "overlay"),
+        KitPartSpec(id: "icon_clock", x: 427, y: 116, w: 44, h: 49, anchorX: 22, anchorY: 23, frameAnchorX: 449, frameAnchorY: 139, z: 68, state: "overlay"),
+        KitPartSpec(id: "icon_shuffle", x: 150, y: 1506, w: 72, h: 58, anchorX: 36, anchorY: 27, frameAnchorX: 186, frameAnchorY: 1533, z: 68, state: "overlay"),
+        KitPartSpec(id: "icon_swap", x: 393, y: 1505, w: 66, h: 60, anchorX: 33, anchorY: 28, frameAnchorX: 426, frameAnchorY: 1533, z: 68, state: "overlay"),
+        KitPartSpec(id: "icon_bomb", x: 644, y: 1498, w: 57, h: 71, anchorX: 28, anchorY: 35, frameAnchorX: 672, frameAnchorY: 1533, z: 68, state: "overlay"),
+        KitPartSpec(id: "icon_lock", x: 160, y: 1507, w: 47, h: 56, anchorX: 23.5, anchorY: 26, frameAnchorX: 183.5, frameAnchorY: 1533, z: 68, state: "overlay"),
+        KitPartSpec(id: "icon_chevron_1", x: 173, y: 1698, w: 26, h: 34, anchorX: 13, anchorY: 15, frameAnchorX: 186, frameAnchorY: 1713, z: 68, state: "overlay"),
+        KitPartSpec(id: "icon_chevron_2", x: 288, y: 1698, w: 26, h: 34, anchorX: 13, anchorY: 15, frameAnchorX: 301, frameAnchorY: 1713, z: 68, state: "overlay"),
+        KitPartSpec(id: "icon_chevron_3", x: 403, y: 1698, w: 26, h: 34, anchorX: 13, anchorY: 15, frameAnchorX: 416, frameAnchorY: 1713, z: 68, state: "overlay"),
+        KitPartSpec(id: "icon_chevron_4", x: 520, y: 1698, w: 26, h: 34, anchorX: 13, anchorY: 15, frameAnchorX: 533, frameAnchorY: 1713, z: 68, state: "overlay"),
+        KitPartSpec(id: "icon_chevron_5", x: 646, y: 1698, w: 26, h: 34, anchorX: 13, anchorY: 15, frameAnchorX: 659, frameAnchorY: 1713, z: 68, state: "overlay"),
+    ]
+    static let textFields: [String: KitTextSpec] = [
+        "SCORE": KitTextSpec(centerX: 126, inkCenterY: 95, sizePx: 26, maxWidth: 111, colorToken: "title", trackingPx: 0.85),
+        "score": KitTextSpec(centerX: 130, inkCenterY: 143, sizePx: 46, maxWidth: 199, colorToken: "ink", trackingPx: 0.1),
+        "BEST": KitTextSpec(centerX: 328, inkCenterY: 97, sizePx: 24, maxWidth: 93, colorToken: "soft", trackingPx: 1.45),
+        "best": KitTextSpec(centerX: 330, inkCenterY: 139, sizePx: 32, maxWidth: 145, colorToken: "soft", trackingPx: 0.2),
+        "mode": KitTextSpec(centerX: 508, inkCenterY: 97, sizePx: 27, maxWidth: 85, colorToken: "title", trackingPx: 1),
+        "timer": KitTextSpec(centerX: 515, inkCenterY: 140, sizePx: 35, maxWidth: 89, colorToken: "ink", trackingPx: 2.5),
+        "NEXT": KitTextSpec(centerX: 633, inkCenterY: 94, sizePx: 23, maxWidth: 80, colorToken: "ink", trackingPx: 1.65),
+        "CHAIN": KitTextSpec(centerX: 143, inkCenterY: 250, sizePx: 32, maxWidth: 103, colorToken: "ink", trackingPx: 0.65),
+        "chain": KitTextSpec(centerX: 231, inkCenterY: 250, sizePx: 45, maxWidth: 62, colorToken: "electric", trackingPx: 0),
+        "shuffle": KitTextSpec(centerX: 186, inkCenterY: 1579, sizePx: 32, maxWidth: 174, colorToken: "ink", trackingPx: 0.14),
+        "swap": KitTextSpec(centerX: 426, inkCenterY: 1582, sizePx: 32, maxWidth: 159, colorToken: "ink", trackingPx: 0.35),
+        "bomb": KitTextSpec(centerX: 672, inkCenterY: 1579, sizePx: 32, maxWidth: 170, colorToken: "ink", trackingPx: 0.35),
+    ]
+    /// Tier well slots: (centerX, centerY, orbDiameterPx).
+    static let tierSlots: [(CGFloat, CGFloat, CGFloat)] = [(130, 1714, 54), (242, 1712, 60), (357, 1711, 62), (473, 1712, 69), (594, 1711, 79), (723, 1708, 87)]
+    static let gripSlot = (x: CGFloat(425.5), y: CGFloat(339), diameter: CGFloat(112))
+    static let nextSlot = (x: CGFloat(632), y: CGFloat(138), diameter: CGFloat(40))
+}
+// END GENERATED KIT TABLE
+
+// MARK: - Texture slots (procedural fallback)
+
+/// A named place a painted texture may replace procedural
+/// rendering. Kit-01 parts are the default chrome; these slots
+/// remain as the fallback contract (backdropBase is the shipped
+/// forge painting used when kit parts are missing; clawPlate
+/// overrides the claw metal when present and kit claw parts are
+/// absent). Resolution: explicit override, then catalog name,
+/// then nil = procedural fallback renders.
 struct DesignTextureSlot {
     var name: String
     var size: CGSize
@@ -220,9 +471,8 @@ struct DesignTextureSlot {
         name: "backdrop-furnace", size: CGSize(width: 150, height: 210),
         anchor: .bottomLeading, assetName: "design-backdrop-furnace",
         overrideImage: nil)
-    /// The shipped Batch 1 forge painting, used as the backdrop base
-    /// layer under the procedural furnace / banner / bench. This is
-    /// the one slot with art today; every other slot falls back.
+    /// The shipped Batch 1 forge painting: backdrop fallback base
+    /// when the painted kit parts do not resolve.
     static let backdropBase = DesignTextureSlot(
         name: "backdrop-base", size: CGSize(width: 393, height: 852),
         anchor: .center, assetName: "background-forge", overrideImage: nil)
@@ -235,62 +485,43 @@ struct DesignTextureSlot {
 
 // MARK: - Component parameters
 
-/// SpriteKit claw parameters. Geometry invariants (asserted in
-/// NativeAcceptance): prongCount == 4, halfWidth <= 44 (the locked
-/// claw span), topOffset <= 26 above the held orb's display radius
-/// (the HUD clearance contract in MergeScene.layoutJar).
+/// SpriteKit claw parameters. Painted mechanism: post / mount /
+/// two prongs / hub at frame scale, prongs rotating about their
+/// shoulder frameAnchors. Invariants (asserted in
+/// NativeAcceptance): gripScale 0.88 (held orb display scale,
+/// locked), aim half-width contract 44pt (MergeScene), grip pose
+/// range 78...112px. The painted visual half-span is 98.5px
+/// (45.5pt at 393pt width); prongs overhang the rim at edge aim
+/// as in the locked frame and stay on screen.
 struct ClawParams: Equatable {
-    var prongCount: Int = 4
-    var halfWidth: CGFloat = 44
-    var topOffset: CGFloat = 26
+    var prongCount: Int = 2
+    var halfWidth: CGFloat = 44          // aim/clearance contract
+    var paintedHalfSpanPx: CGFloat = 98.5
+    var gripScale: CGFloat = 0.88        // held orb display scale (locked)
+    // Procedural fallback dimensions (painted parts absent only).
     var postWidth: CGFloat = 10
     var mountWidth: CGFloat = 52
     var mountHeight: CGFloat = 12
     var hubRadius: CGFloat = 11
     var prongWidth: CGFloat = 7
-    var gripScale: CGFloat = 0.88   // held orb display scale (locked)
     var textureSlot: String = DesignTextureSlot.clawPlate.name
 
     static let standard = ClawParams()
 }
 
-/// HUD bar parameters. The bar is one fused plate (score | best |
-/// rush segments with brass dividers), a NEXT plate, pause and gear
-/// plates, and the CHAIN pill in row 2. Heights sum to the locked
-/// 82pt HUD anchor.
+/// HUD parameters: painted fused plate row (score | best | mode/
+/// timer), NEXT plate, pause and gear plates at manifest bounds,
+/// CHAIN pill at its manifest position below the HUD band, and
+/// the row-2 live slot. Total height is the locked 82pt anchor.
 struct HUDParams: Equatable {
     var row1Height: CGFloat = DesignTokens.hudRow1Height
     var row2Height: CGFloat = DesignTokens.hudRow2Height
-    var outerPadding: CGFloat = DesignTokens.hudOuterPadding
-    var spacing: CGFloat = DesignTokens.hudSpacing
-    var nextPlateWidth: CGFloat = 56
-    var buttonPlateWidth: CGFloat = 36
-    /// Fused segment proportions (score : best : rush).
-    var scoreWeight: CGFloat = 1.18
-    var bestWeight: CGFloat = 1.0
-    var rushWeight: CGFloat = 0.92
     var chainThreshold: Int = 2
-    var chainPillWidth: CGFloat = 118
     var textureSlot: String = DesignTextureSlot.hudPlate.name
 
     var totalHeight: CGFloat {
         DesignTokens.hudTopPadding + row1Height
             + DesignTokens.hudRowGap + row2Height
-    }
-
-    /// Segment widths for a screen width, after outer padding, the
-    /// NEXT plate, pause + gear plates, and inter-plate spacing.
-    /// The acceptance text-fit check measures against these exact
-    /// widths, so the view and the check cannot drift.
-    func segmentWidths(screenWidth: CGFloat)
-        -> (score: CGFloat, best: CGFloat, rush: CGFloat) {
-        // Minus 2 for the two 1pt brass dividers between segments.
-        let fused = screenWidth - 2 * outerPadding - nextPlateWidth
-            - 2 * buttonPlateWidth - 3 * spacing - 2
-        let total = scoreWeight + bestWeight + rushWeight
-        return (fused * scoreWeight / total,
-                fused * bestWeight / total,
-                fused * rushWeight / total)
     }
 
     func chainPillVisible(chain: Int) -> Bool { chain >= chainThreshold }
@@ -312,76 +543,65 @@ enum ToolPlateState: String, Equatable {
     }
 }
 
+/// Tool + tier bottom chrome parameters: the painted group
+/// fit-scaled into the locked footer band (KitLayout).
 struct ToolParams: Equatable {
-    var plateHeight: CGFloat = DesignTokens.toolPlateHeight
+    var bandHeight: CGFloat = DesignTokens.footerHeight
     var octagonCut: CGFloat = DesignTokens.octagonCut
-    var spacing: CGFloat = 5
-    var sideInset: CGFloat = 10
     var textureSlot: String = DesignTextureSlot.toolPlate.name
-
-    func plateWidth(screenWidth: CGFloat) -> CGFloat {
-        (screenWidth - 2 * sideInset - 2 * spacing) / 3
-    }
 
     static let standard = ToolParams()
 }
 
-/// Tier strip parameters: large orbs on a brass rail with chevrons.
-/// Diameters grow with the tier (the Dec 15 defect was tiny orbs
-/// through proportional sqrt scaling — Prism rendered ~19pt). The
-/// strip stays inside the locked 34pt footer band.
+/// Tier rail parameters: painted rail + wells + chevrons, orb
+/// previews at the manifest well diameters (frame px, scaled by
+/// the bottom-chrome fit scale in the view).
 struct TierStripParams: Equatable {
-    var stripHeight: CGFloat = DesignTokens.tierStripHeight
-    var orbDiameters: [CGFloat] = [20, 22, 24, 26, 28, 30]
-    var chevronSize: CGFloat = 10
-    var spacing: CGFloat = 3
+    var orbDiametersPx: [CGFloat] = [54, 60, 62, 69, 79, 87]
 
-    func diameter(for tier: BlobTier) -> CGFloat {
-        orbDiameters[min(tier.rawValue, orbDiameters.count - 1)]
-    }
-
-    /// Total strip content width (label + orbs + chevrons + spacing),
-    /// asserted to fit the narrowest phone (360pt) in acceptance.
-    func contentWidth(labelWidth: CGFloat) -> CGFloat {
-        let orbs = orbDiameters.reduce(0, +)
-        let chevrons = CGFloat(max(0, orbDiameters.count - 1)) * chevronSize
-        let gaps = CGFloat(orbDiameters.count * 2) * spacing
-        return labelWidth + orbs + chevrons + gaps + 20
+    func diameterPx(for tier: BlobTier) -> CGFloat {
+        orbDiametersPx[min(tier.rawValue, orbDiametersPx.count - 1)]
     }
 
     static let standard = TierStripParams()
 }
 
-/// Procedural forge backdrop parameters: furnace glow on the left,
-/// banner on the right (variant tint + text), workbench along the
-/// bottom, vignette over everything. Parameterised by theme/level —
-/// an event variant changes bannerTintHex / bannerText / intensity
-/// and nothing else.
+/// Painted forge backdrop parameters: furnace left, banner right
+/// (standard or event cloth), bench along the bottom, sparks.
+/// An event variant flips eventBanner and nothing else in the
+/// backdrop; furnaceIntensity modulates the live glow overlay
+/// (restored Forge pieces stoke it), vignetteAlpha the scene
+/// overlay. bannerText records the run context the banner
+/// represents; the painted cloth carries the hammer emblem, no
+/// lettering, per the kit.
 struct BackdropParams: Equatable {
     var bannerText: String = "MOLTEN\nFORGE"
-    var bannerTintHex: UInt32? = nil   // nil = palette banner colour
+    var bannerTintHex: UInt32? = nil   // procedural fallback tint
+    var eventBanner: Bool = false      // forge_banner_event part
     var furnaceIntensity: CGFloat = 0.75  // 0...1, Forge pieces raise it
-    var benchHeight: CGFloat = 128
     var vignetteAlpha: CGFloat = 0.62
     var showFurnace: Bool = true
     var showBanner: Bool = true
     var showBench: Bool = true
-    var baseImageOpacity: CGFloat = 0.5
 
     static let standard = BackdropParams()
 }
 
 // MARK: - Staging values (variant proof)
 
-/// The live values a staged variant renders with. In production the
-/// HUD/tools read the view model; a staged variant (DEBUG launch
-/// argument) substitutes these so a capture proves the components
-/// with known values — same components, parameters only.
+/// The live values a staged variant renders with. In production
+/// the HUD/tools read the view model; a staged variant (DEBUG
+/// launch argument) substitutes these so a capture proves the
+/// painted components with the kit level's known values — same
+/// components, parameters only.
 struct DesignStagingValues: Equatable {
     var score: Int
     var best: Int
     var rushBest: Int
+    var modeLabel: String
+    var timerSeconds: Int
     var chain: Int
+    var gripDiameterPx: CGFloat
     var nextTier: BlobTier
     var currentTier: BlobTier
     /// Tool states by tool raw value ("shuffle" / "swap" / "bomb").
@@ -390,13 +610,17 @@ struct DesignStagingValues: Equatable {
     func state(for tool: JarTool) -> ToolPlateState {
         toolStates[tool.rawValue] ?? .locked
     }
+
+    var timerText: String {
+        String(format: "%d:%02d", timerSeconds / 60, timerSeconds % 60)
+    }
 }
 
 // MARK: - Level variant
 
 /// One reproducible level/event look: theme + palette + every
 /// component's parameters + staging values. Building a level is
-/// writing one of these; the components never change.
+/// writing one of these; the painted components never change.
 struct LevelVariant: Equatable {
     var id: String
     var name: String
@@ -408,17 +632,26 @@ struct LevelVariant: Equatable {
     var tierStrip: TierStripParams = .standard
     var backdrop: BackdropParams = .standard
     var staging: DesignStagingValues
+    /// True for the four staged proof variants; live() clears it
+    /// so staging values (grip pose, HUD numbers) never leak into
+    /// production play.
+    var isStaged: Bool = false
 
     var kind: DesignThemeKind { DesignThemeKind(theme: theme) }
 
+    // Kit-01 levels (manifest.json levels): classic warm, molten
+    // gold, frostbite, and the emerald event on classic parts.
     static let classic = LevelVariant(
         id: "classic", name: "Classic Forge", theme: .classic,
         palette: .classic,
         backdrop: BackdropParams(bannerText: "MOLTEN\nFORGE"),
         staging: DesignStagingValues(
-            score: 189_440, best: 189_440, rushBest: 72_300, chain: 8,
-            nextTier: .ember, currentTier: .star,
-            toolStates: ["shuffle": .ready, "swap": .ready, "bomb": .locked]))
+            score: 189_440, best: 189_440, rushBest: 72_300,
+            modeLabel: "RUSH", timerSeconds: 72, chain: 8,
+            gripDiameterPx: 112,
+            nextTier: .flame, currentTier: .star,
+            toolStates: ["shuffle": .ready, "swap": .ready, "bomb": .ready]),
+        isStaged: true)
 
     static let gold = LevelVariant(
         id: "gold", name: "Golden Forge", theme: .moltenGold,
@@ -426,9 +659,12 @@ struct LevelVariant: Equatable {
         backdrop: BackdropParams(bannerText: "GOLDEN\nFORGE",
                                  furnaceIntensity: 0.9),
         staging: DesignStagingValues(
-            score: 96_210, best: 121_000, rushBest: 48_900, chain: 5,
+            score: 42_850, best: 224_600, rushBest: 48_900,
+            modeLabel: "RUSH", timerSeconds: 111, chain: 5,
+            gripDiameterPx: 94,
             nextTier: .flame, currentTier: .ruby,
-            toolStates: ["shuffle": .ready, "swap": .used, "bomb": .locked]))
+            toolStates: ["shuffle": .ready, "swap": .ready, "bomb": .locked]),
+        isStaged: true)
 
     static let frost = LevelVariant(
         id: "frost", name: "Frost Forge", theme: .frostbite,
@@ -436,34 +672,43 @@ struct LevelVariant: Equatable {
         backdrop: BackdropParams(bannerText: "FROST\nFORGE",
                                  furnaceIntensity: 0.55),
         staging: DesignStagingValues(
-            score: 54_780, best: 88_400, rushBest: 31_200, chain: 3,
+            score: 76_230, best: 246_400, rushBest: 31_200,
+            modeLabel: "RUSH", timerSeconds: 56, chain: 3,
+            gripDiameterPx: 78,
             nextTier: .spark, currentTier: .flame,
-            toolStates: ["shuffle": .locked, "swap": .ready, "bomb": .ready]))
+            toolStates: ["shuffle": .locked, "swap": .ready, "bomb": .ready]),
+        isStaged: true)
 
-    /// Event variant proof: same components, parameters only —
-    /// banner tint/text, HUD values, mixed tool states, chain x8.
-    static let emberFestival = LevelVariant(
-        id: "ember-festival", name: "Ember Festival", theme: .classic,
+    /// Emerald event: classic painted parts + forge_banner_event
+    /// cloth, parameters only — banner, chain x8, mixed tool
+    /// states, FEVER values. (Kit manifest proof chain is x12;
+    /// the staged capture keeps x8 per the Dec 15 brief.)
+    static let emerald = LevelVariant(
+        id: "emerald", name: "Emerald Run", theme: .classic,
         palette: {
             var palette = DesignPalette.classic
-            palette.banner = 0x8C1D04
-            palette.bannerTrim = 0xFFC94D
-            palette.accent = 0xFF8A1E
+            palette.banner = 0x00A084
+            palette.accent = 0x00C896
             return palette
         }(),
-        backdrop: BackdropParams(bannerText: "EMBER\nFESTIVAL",
-                                 bannerTintHex: 0x8C1D04,
+        backdrop: BackdropParams(bannerText: "EMERALD\nRUN",
+                                 bannerTintHex: 0x00A084,
+                                 eventBanner: true,
                                  furnaceIntensity: 1.0),
         staging: DesignStagingValues(
-            score: 212_650, best: 212_650, rushBest: 90_100, chain: 8,
+            score: 318_750, best: 410_650, rushBest: 90_100,
+            modeLabel: "FEVER", timerSeconds: 42, chain: 8,
+            gripDiameterPx: 94,
             nextTier: .ruby, currentTier: .star,
-            toolStates: ["shuffle": .used, "swap": .ready, "bomb": .ready]))
+            toolStates: ["shuffle": .ready, "swap": .locked, "bomb": .ready]),
+        isStaged: true)
 
-    static let all: [LevelVariant] = [.classic, .gold, .frost, .emberFestival]
+    static let all: [LevelVariant] = [.classic, .gold, .frost, .emerald]
 
-    /// The live (non-staged) variant for the player's selected theme,
-    /// equipped background, and restored Forge pieces. Banner text
-    /// follows the run context; everything else is the theme family.
+    /// The live (non-staged) variant for the player's selected
+    /// theme, equipped background, and restored Forge pieces.
+    /// Painted parts hot-swap by theme kind; banner text follows
+    /// the run context; everything else is the theme family.
     static func live(theme: BlobTheme,
                      backgroundStyle: ForgeBackgroundStyle,
                      glowLevel: Int,
@@ -476,9 +721,12 @@ struct LevelVariant: Equatable {
         case .classic: variant = .classic
         }
         variant.theme = theme
+        variant.isStaged = false
         variant.backdrop.bannerText = bannerText
-        // Restored Forge pieces stoke the furnace; the Ember Glow
-        // background burns brighter, Prism Hall cools the vignette.
+        variant.backdrop.eventBanner = false
+        // Restored Forge pieces stoke the furnace glow overlay;
+        // the Ember Glow background burns brighter, Prism Hall
+        // cools the vignette.
         let base: CGFloat = backgroundStyle == .emberGlow ? 0.85 : 0.65
         variant.backdrop.furnaceIntensity =
             min(1, base + 0.05 * CGFloat(min(max(glowLevel, 0), 6)))
@@ -489,8 +737,8 @@ struct LevelVariant: Equatable {
         return variant
     }
 
-    /// DEBUG staging route: --show-design-kit-<id> launch arguments,
-    /// the same mechanism as the other --show-* captures.
+    /// DEBUG staging route: --show-design-kit-<id> launch
+    /// arguments, the same mechanism as the other --show-* captures.
     var stagingArgument: String { "--show-design-kit-\(id)" }
 
     static func staged(from arguments: [String]) -> LevelVariant? {

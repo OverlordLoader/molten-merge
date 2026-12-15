@@ -1,0 +1,5580 @@
+{
+  "version": "1.0",
+  "frame": [
+    852,
+    1846
+  ],
+  "units": "Native pixels. Top left origin. X right, Y down. Clockwise degrees. The local anchor is relative to the PNG. Draw top-left at x,y including 2 px of clear sampling gutter. bounds is [x,y,width,height] without the gutter. Equal z values keep array order.",
+  "alpha": "sRGB straight RGBA8, normal source-over",
+  "layout": {
+    "frame": [
+      852,
+      1846
+    ],
+    "eventCloth": "#00A084",
+    "font": "Molten",
+    "fontFile": "DMSans_700Bold.ttf",
+    "weight": 700,
+    "shadow": "#150705",
+    "lightMask": [
+      [
+        0,
+        0.4
+      ],
+      [
+        0.52,
+        0.28
+      ],
+      [
+        0.76,
+        0.12
+      ],
+      [
+        1,
+        0
+      ]
+    ],
+    "glassMaterial": {
+      "edgePx": 3.25,
+      "blurPx": 2,
+      "stops": [
+        0,
+        0.12,
+        0.37,
+        0.68,
+        0.9,
+        1
+      ],
+      "colorIndices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        0
+      ],
+      "alphas": [
+        0.97,
+        0.82,
+        0.54,
+        0.32,
+        0.55,
+        0.88
+      ]
+    },
+    "jarBox": [
+      14,
+      471,
+      824,
+      986
+    ],
+    "grip": [
+      425.5,
+      339,
+      112
+    ],
+    "next": [
+      632,
+      138,
+      40
+    ],
+    "tiers": [
+      [
+        130,
+        1714,
+        54
+      ],
+      [
+        242,
+        1712,
+        60
+      ],
+      [
+        357,
+        1711,
+        62
+      ],
+      [
+        473,
+        1712,
+        69
+      ],
+      [
+        594,
+        1711,
+        79
+      ],
+      [
+        723,
+        1708,
+        87
+      ]
+    ],
+    "tools": {
+      "shuffle": [
+        183.5,
+        1555.5,
+        229,
+        127
+      ],
+      "swap": [
+        425.5,
+        1555.5,
+        225,
+        127
+      ],
+      "bomb": [
+        670.5,
+        1555.5,
+        229,
+        127
+      ]
+    },
+    "toolNames": {
+      "shuffle": "Shuffle",
+      "swap": "Swap",
+      "bomb": "Bomb"
+    },
+    "textFormat": [
+      "centerX",
+      "inkCenterY",
+      "sizePx",
+      "maxWidth",
+      "colorToken",
+      "addedStrokePx",
+      "trackingPx"
+    ],
+    "text": {
+      "SCORE": [
+        126,
+        95,
+        26,
+        111,
+        "title",
+        0.18,
+        0.85
+      ],
+      "score": [
+        130,
+        143,
+        46,
+        199,
+        "ink",
+        0.5,
+        0.1
+      ],
+      "BEST": [
+        328,
+        97,
+        24,
+        93,
+        "soft",
+        0.18,
+        1.45
+      ],
+      "best": [
+        330,
+        139,
+        32,
+        145,
+        "soft",
+        0.18,
+        0.2
+      ],
+      "mode": [
+        508,
+        97,
+        27,
+        85,
+        "title",
+        0.18,
+        1
+      ],
+      "timer": [
+        515,
+        140,
+        35,
+        89,
+        "ink",
+        0.18,
+        2.5
+      ],
+      "NEXT": [
+        633,
+        94,
+        23,
+        80,
+        "ink",
+        0.18,
+        1.65
+      ],
+      "CHAIN": [
+        143,
+        250,
+        32,
+        103,
+        "ink",
+        0.18,
+        0.65
+      ],
+      "chain": [
+        231,
+        250,
+        45,
+        62,
+        "electric",
+        0.5,
+        0
+      ],
+      "shuffle": [
+        186,
+        1579,
+        32,
+        174,
+        "ink",
+        0.18,
+        0.14
+      ],
+      "swap": [
+        426,
+        1582,
+        32,
+        159,
+        "ink",
+        0.18,
+        0.35
+      ],
+      "bomb": [
+        672,
+        1579,
+        32,
+        170,
+        "ink",
+        0.18,
+        0.35
+      ]
+    }
+  },
+  "themes": {
+    "classic": {
+      "id": "classic",
+      "name": "Classic warm",
+      "metal": [
+        "#310F0A",
+        "#8E3A12",
+        "#D87D24",
+        "#FFC963",
+        "#FFF6CA",
+        "#FFFFFF"
+      ],
+      "face": [
+        "#483D3C",
+        "#302725",
+        "#211714"
+      ],
+      "enamel": [
+        "#161316",
+        "#0C0A0E",
+        "#07070B"
+      ],
+      "rush": [
+        "#FF5306",
+        "#9B0D04",
+        "#390304"
+      ],
+      "accent": "#FF8B22",
+      "glint": "#FFF6D5",
+      "title": "#FFE080",
+      "ink": "#FFF5DD",
+      "soft": "#DFD5F2",
+      "cloth": "#8C1121",
+      "electric": "#FFBD06",
+      "low": "#090506",
+      "forge": [
+        "#030205",
+        "#201519",
+        "#452117",
+        "#A44718",
+        "#F98014",
+        "#FFC03B",
+        "#FFFFB9"
+      ],
+      "plateGlow": "#FF720A",
+      "glass": [
+        "#FFFDF1",
+        "#FFD284",
+        "#CB5A15",
+        "#381312",
+        "#81C7FF"
+      ],
+      "metalMix": 0,
+      "forgeMix": 0,
+      "spark": "#FF4203"
+    },
+    "gold": {
+      "id": "gold",
+      "name": "Molten gold",
+      "metal": [
+        "#391703",
+        "#9C5006",
+        "#F5A00D",
+        "#FFDD40",
+        "#FFF59E",
+        "#FFFFED"
+      ],
+      "face": [
+        "#57441D",
+        "#382911",
+        "#221503"
+      ],
+      "enamel": [
+        "#241F0E",
+        "#140F07",
+        "#0F0903"
+      ],
+      "rush": [
+        "#FFAD00",
+        "#A04603",
+        "#461601"
+      ],
+      "accent": "#FFB60A",
+      "glint": "#FFF8AD",
+      "title": "#FFDB3C",
+      "ink": "#FFF8DF",
+      "soft": "#FFE497",
+      "cloth": "#CA7104",
+      "electric": "#FFDB26",
+      "low": "#090502",
+      "forge": [
+        "#070402",
+        "#241607",
+        "#503007",
+        "#AC5D04",
+        "#FFAA05",
+        "#FFDF27",
+        "#FFFFC8"
+      ],
+      "plateGlow": "#FFD02C",
+      "glass": [
+        "#FFFFE3",
+        "#FFE86B",
+        "#F79917",
+        "#361901",
+        "#FFECAC"
+      ],
+      "metalMix": 0.77,
+      "forgeMix": 0.8,
+      "spark": "#FFB60A"
+    },
+    "frost": {
+      "id": "frost",
+      "name": "Frostbite cold",
+      "metal": [
+        "#071837",
+        "#235790",
+        "#509FCD",
+        "#8FE5FF",
+        "#DBFAFF",
+        "#FFFFFF"
+      ],
+      "face": [
+        "#324765",
+        "#203047",
+        "#111A30"
+      ],
+      "enamel": [
+        "#101F37",
+        "#0D1529",
+        "#070A13"
+      ],
+      "rush": [
+        "#08D6FF",
+        "#1453A2",
+        "#0B224B"
+      ],
+      "accent": "#36D8FF",
+      "glint": "#E9FCFF",
+      "title": "#9DEEFF",
+      "ink": "#F0FCFF",
+      "soft": "#C4CEFF",
+      "cloth": "#174FC0",
+      "electric": "#8DEAFF",
+      "low": "#040811",
+      "forge": [
+        "#020614",
+        "#0C1628",
+        "#123054",
+        "#175F99",
+        "#24AEF3",
+        "#70E3FF",
+        "#F4FFFF"
+      ],
+      "plateGlow": "#3EC7FF",
+      "glass": [
+        "#F2FFFF",
+        "#AAEFFF",
+        "#219DE5",
+        "#08193A",
+        "#A190FF"
+      ],
+      "metalMix": 0.95,
+      "forgeMix": 0.97,
+      "spark": "#36D8FF"
+    }
+  },
+  "levels": [
+    {
+      "id": "classic",
+      "name": "Classic warm",
+      "theme": "classic",
+      "banner": "standard",
+      "score": 189440,
+      "best": 189440,
+      "mode": "RUSH",
+      "seconds": 72,
+      "chain": 8,
+      "grip": 112,
+      "tools": {
+        "shuffle": "ready",
+        "swap": "ready",
+        "bomb": "ready"
+      }
+    },
+    {
+      "id": "gold",
+      "name": "Molten gold",
+      "theme": "gold",
+      "banner": "standard",
+      "score": 42850,
+      "best": 224600,
+      "mode": "RUSH",
+      "seconds": 111,
+      "chain": 5,
+      "grip": 94,
+      "tools": {
+        "shuffle": "ready",
+        "swap": "ready",
+        "bomb": "locked"
+      }
+    },
+    {
+      "id": "frost",
+      "name": "Frostbite",
+      "theme": "frost",
+      "banner": "standard",
+      "score": 76230,
+      "best": 246400,
+      "mode": "RUSH",
+      "seconds": 56,
+      "chain": 3,
+      "grip": 78,
+      "tools": {
+        "shuffle": "locked",
+        "swap": "ready",
+        "bomb": "ready"
+      }
+    },
+    {
+      "id": "emerald",
+      "name": "Emerald Run · Level 24",
+      "theme": "classic",
+      "banner": "event",
+      "score": 318750,
+      "best": 410650,
+      "mode": "FEVER",
+      "seconds": 42,
+      "chain": 12,
+      "grip": 94,
+      "tools": {
+        "shuffle": "ready",
+        "swap": "locked",
+        "bomb": "ready"
+      }
+    }
+  ],
+  "poses": {
+    "78": {
+      "orb": [
+        425.5,
+        340.06,
+        78
+      ],
+      "parts": {
+        "claw_left": {
+          "angle": -9.297839405714404,
+          "dx": 0,
+          "dy": 0
+        },
+        "claw_right": {
+          "angle": 9.297839405714404,
+          "dx": 0,
+          "dy": 0
+        }
+      }
+    },
+    "94": {
+      "orb": [
+        425.5,
+        339.9,
+        94
+      ],
+      "parts": {
+        "claw_left": {
+          "angle": -4.9337644745622,
+          "dx": 0,
+          "dy": 0
+        },
+        "claw_right": {
+          "angle": 4.9337644745622,
+          "dx": 0,
+          "dy": 0
+        }
+      }
+    },
+    "112": {
+      "orb": [
+        425.5,
+        339,
+        112
+      ],
+      "parts": {
+        "claw_left": {
+          "angle": 0,
+          "dx": 0,
+          "dy": 0
+        },
+        "claw_right": {
+          "angle": 0,
+          "dx": 0,
+          "dy": 0
+        }
+      }
+    }
+  },
+  "parts": {
+    "classic": [
+      {
+        "id": "forge_furnace",
+        "file": "parts/classic/forge_furnace.png",
+        "x": -2,
+        "y": -2,
+        "w": 430,
+        "h": 1391,
+        "anchor": [
+          2,
+          2
+        ],
+        "frameAnchor": [
+          0,
+          0
+        ],
+        "z": 1,
+        "state": "base",
+        "bounds": [
+          0,
+          0,
+          426,
+          1387
+        ],
+        "sha256": "9f40a19d7edc3c1504437302401fa5c75e8154f917db01283164fa7845b8365d"
+      },
+      {
+        "id": "forge_wall",
+        "file": "parts/classic/forge_wall.png",
+        "x": 424,
+        "y": -2,
+        "w": 430,
+        "h": 1391,
+        "anchor": [
+          428,
+          2
+        ],
+        "frameAnchor": [
+          852,
+          0
+        ],
+        "z": 2,
+        "state": "base",
+        "bounds": [
+          426,
+          0,
+          426,
+          1387
+        ],
+        "sha256": "a9f1d6d969a4cd09bdb44727d3b94ac9be87a2286dfb2686a39f0062e4b398af"
+      },
+      {
+        "id": "forge_bench",
+        "file": "parts/classic/forge_bench.png",
+        "x": -2,
+        "y": 1385,
+        "w": 856,
+        "h": 463,
+        "anchor": [
+          428,
+          72
+        ],
+        "frameAnchor": [
+          426,
+          1457
+        ],
+        "z": 3,
+        "state": "base",
+        "bounds": [
+          0,
+          1387,
+          852,
+          459
+        ],
+        "sha256": "60570624f9cbcbce6a7a513bfef6458afffecb4ad4ae9ed8008cdc5d191f3b2b"
+      },
+      {
+        "id": "forge_banner",
+        "file": "parts/classic/forge_banner.png",
+        "x": 698,
+        "y": 157,
+        "w": 156,
+        "h": 296,
+        "anchor": [
+          85,
+          27
+        ],
+        "frameAnchor": [
+          783,
+          184
+        ],
+        "z": 6,
+        "state": "standard",
+        "bounds": [
+          700,
+          159,
+          152,
+          292
+        ],
+        "sha256": "cc35e94014f89064c77fb9224e3135d59b71f62b484a94fb3787e80bc143f1b4"
+      },
+      {
+        "id": "forge_banner_event",
+        "file": "parts/classic/forge_banner_event.png",
+        "x": 698,
+        "y": 157,
+        "w": 156,
+        "h": 296,
+        "anchor": [
+          85,
+          27
+        ],
+        "frameAnchor": [
+          783,
+          184
+        ],
+        "z": 6,
+        "state": "event",
+        "bounds": [
+          700,
+          159,
+          152,
+          292
+        ],
+        "sha256": "d09108dd87a4311ab22fc8ff999ef26078ca6ec75f480b58e1e5019299f48f26"
+      },
+      {
+        "id": "forge_sparks",
+        "file": "parts/classic/forge_sparks.png",
+        "x": 13,
+        "y": 37,
+        "w": 828,
+        "h": 1811,
+        "anchor": [
+          -13,
+          -37
+        ],
+        "frameAnchor": [
+          0,
+          0
+        ],
+        "z": 7,
+        "state": "base",
+        "bounds": [
+          15,
+          39,
+          824,
+          1807
+        ],
+        "sha256": "205ea93b8940a03e3adc8abb78ca0904ce32608c1e2edc4c20e72288052cbfbc"
+      },
+      {
+        "id": "claw_post",
+        "file": "parts/classic/claw_post.png",
+        "x": 393,
+        "y": -2,
+        "w": 65,
+        "h": 195,
+        "anchor": [
+          32.5,
+          2
+        ],
+        "frameAnchor": [
+          425.5,
+          0
+        ],
+        "z": 20,
+        "state": "base",
+        "bounds": [
+          395,
+          0,
+          61,
+          191
+        ],
+        "sha256": "6f54d80640db8e1bf1a8ad12a553406360dc28d26f368a436687de07f4c4a01c"
+      },
+      {
+        "id": "claw_mount",
+        "file": "parts/classic/claw_mount.png",
+        "x": 375,
+        "y": 173,
+        "w": 101,
+        "h": 114,
+        "anchor": [
+          50.5,
+          11
+        ],
+        "frameAnchor": [
+          425.5,
+          184
+        ],
+        "z": 21,
+        "state": "base",
+        "bounds": [
+          377,
+          175,
+          97,
+          110
+        ],
+        "sha256": "bb61d0aa0fed29b7241737ed64b85a7265ce8e1cb1548bd88cc099c5db9038ef"
+      },
+      {
+        "id": "claw_left",
+        "file": "parts/classic/claw_left.png",
+        "x": 326,
+        "y": 212,
+        "w": 72,
+        "h": 151,
+        "anchor": [
+          58.5,
+          23
+        ],
+        "frameAnchor": [
+          384.5,
+          235
+        ],
+        "z": 22,
+        "state": "base",
+        "bounds": [
+          328,
+          214,
+          68,
+          147
+        ],
+        "sha256": "65f759694744e362ce87f8e9c7f4fdc73a56322aabaefc230a46bc7322fdc92a"
+      },
+      {
+        "id": "claw_right",
+        "file": "parts/classic/claw_right.png",
+        "x": 453,
+        "y": 212,
+        "w": 72,
+        "h": 151,
+        "anchor": [
+          13.5,
+          23
+        ],
+        "frameAnchor": [
+          466.5,
+          235
+        ],
+        "z": 23,
+        "state": "base",
+        "bounds": [
+          455,
+          214,
+          68,
+          147
+        ],
+        "sha256": "0ce44a54f292a41cba3e232e1410e3ffdc1e5c1599ad46542418f35119381392"
+      },
+      {
+        "id": "claw_hub",
+        "file": "parts/classic/claw_hub.png",
+        "x": 408,
+        "y": 195,
+        "w": 35,
+        "h": 66,
+        "anchor": [
+          17.5,
+          33
+        ],
+        "frameAnchor": [
+          425.5,
+          228
+        ],
+        "z": 24,
+        "state": "base",
+        "bounds": [
+          410,
+          197,
+          31,
+          62
+        ],
+        "sha256": "f5a95935e474ce61a36e7f1096b8de42d323ca08c06e65b79ed2bbb1139986ec"
+      },
+      {
+        "id": "hud_next",
+        "file": "parts/classic/hud_next.png",
+        "x": 569,
+        "y": 56,
+        "w": 129,
+        "h": 136,
+        "anchor": [
+          64.5,
+          67.5
+        ],
+        "frameAnchor": [
+          633.5,
+          123.5
+        ],
+        "z": 40,
+        "state": "base",
+        "bounds": [
+          571,
+          58,
+          125,
+          132
+        ],
+        "sha256": "fe8a50b94150e8e325bee512fda769a9363e993a04e761f14d57c82970692cbc"
+      },
+      {
+        "id": "hud_pause",
+        "file": "parts/classic/hud_pause.png",
+        "x": 684,
+        "y": 78,
+        "w": 90,
+        "h": 89,
+        "anchor": [
+          45,
+          44
+        ],
+        "frameAnchor": [
+          729,
+          122
+        ],
+        "z": 40,
+        "state": "base",
+        "bounds": [
+          686,
+          80,
+          86,
+          85
+        ],
+        "sha256": "f0d0aa2f5350589bcb40784788d14b7059c4817ef067decbb5df3fe31fc133e3"
+      },
+      {
+        "id": "hud_gear",
+        "file": "parts/classic/hud_gear.png",
+        "x": 762,
+        "y": 78,
+        "w": 89,
+        "h": 89,
+        "anchor": [
+          44.5,
+          44
+        ],
+        "frameAnchor": [
+          806.5,
+          122
+        ],
+        "z": 40,
+        "state": "base",
+        "bounds": [
+          764,
+          80,
+          85,
+          85
+        ],
+        "sha256": "108eda2f60cf8fd274efa5a14a82559f455a229329d6074a86143c23bc8d2d6f"
+      },
+      {
+        "id": "hud_chain",
+        "file": "parts/classic/hud_chain.png",
+        "x": 1,
+        "y": 199,
+        "w": 300,
+        "h": 104,
+        "anchor": [
+          150,
+          51.5
+        ],
+        "frameAnchor": [
+          151,
+          250.5
+        ],
+        "z": 40,
+        "state": "base",
+        "bounds": [
+          3,
+          201,
+          296,
+          100
+        ],
+        "sha256": "a8a3127cba709dcf5df8edd5af1a1f9d15b4e6a26d7dca914e0aa5b287c202ca"
+      },
+      {
+        "id": "tool_shuffle_ready",
+        "file": "parts/classic/tool_shuffle_ready.png",
+        "x": 41,
+        "y": 1469,
+        "w": 285,
+        "h": 181,
+        "anchor": [
+          142.5,
+          86.5
+        ],
+        "frameAnchor": [
+          183.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "ready",
+        "bounds": [
+          43,
+          1471,
+          281,
+          177
+        ],
+        "sha256": "8c2a4b23c178d79063d58dc41e09c925506fabd248d6d71884d76267bf6107a2"
+      },
+      {
+        "id": "tool_shuffle_locked",
+        "file": "parts/classic/tool_shuffle_locked.png",
+        "x": 41,
+        "y": 1469,
+        "w": 285,
+        "h": 181,
+        "anchor": [
+          142.5,
+          86.5
+        ],
+        "frameAnchor": [
+          183.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "locked",
+        "bounds": [
+          43,
+          1471,
+          281,
+          177
+        ],
+        "sha256": "dd33d943365baf3503e0654b4f2eb20c67162d1d22a01988a5a109397ab4bcb9"
+      },
+      {
+        "id": "tool_swap_ready",
+        "file": "parts/classic/tool_swap_ready.png",
+        "x": 285,
+        "y": 1469,
+        "w": 281,
+        "h": 181,
+        "anchor": [
+          140.5,
+          86.5
+        ],
+        "frameAnchor": [
+          425.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "ready",
+        "bounds": [
+          287,
+          1471,
+          277,
+          177
+        ],
+        "sha256": "c154f3a9dcf9a9e867b3d570ab68fbac07a343832d6b7c1bddd77a34f7bb35cf"
+      },
+      {
+        "id": "tool_swap_locked",
+        "file": "parts/classic/tool_swap_locked.png",
+        "x": 285,
+        "y": 1469,
+        "w": 281,
+        "h": 181,
+        "anchor": [
+          140.5,
+          86.5
+        ],
+        "frameAnchor": [
+          425.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "locked",
+        "bounds": [
+          287,
+          1471,
+          277,
+          177
+        ],
+        "sha256": "bb8c707d47ebbb770e022f481d11188cbd565512e476a12bb02c4fa27c8341fe"
+      },
+      {
+        "id": "tool_bomb_ready",
+        "file": "parts/classic/tool_bomb_ready.png",
+        "x": 528,
+        "y": 1469,
+        "w": 285,
+        "h": 181,
+        "anchor": [
+          142.5,
+          86.5
+        ],
+        "frameAnchor": [
+          670.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "ready",
+        "bounds": [
+          530,
+          1471,
+          281,
+          177
+        ],
+        "sha256": "ac6b3195fbedc946c09f91d79e7dc6ab73b84e42096e4c0a706dec124f180295"
+      },
+      {
+        "id": "tool_bomb_locked",
+        "file": "parts/classic/tool_bomb_locked.png",
+        "x": 528,
+        "y": 1469,
+        "w": 285,
+        "h": 181,
+        "anchor": [
+          142.5,
+          86.5
+        ],
+        "frameAnchor": [
+          670.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "locked",
+        "bounds": [
+          530,
+          1471,
+          281,
+          177
+        ],
+        "sha256": "f7c870e0a63d5d15454677f43af7bbfd3d0ad56fd6079c4efce31ffdf32f2984"
+      },
+      {
+        "id": "tier_rail",
+        "file": "parts/classic/tier_rail.png",
+        "x": 44,
+        "y": 1644,
+        "w": 764,
+        "h": 142,
+        "anchor": [
+          382,
+          68.5
+        ],
+        "frameAnchor": [
+          426,
+          1712.5
+        ],
+        "z": 40,
+        "state": "base",
+        "bounds": [
+          46,
+          1646,
+          760,
+          138
+        ],
+        "sha256": "3965cbb3421ad8b8c0fdc72451a36ebb5fedeb42165fe72eb2d435ddbe99041e"
+      },
+      {
+        "id": "hud_score",
+        "file": "parts/classic/hud_score.png",
+        "x": 14,
+        "y": 67,
+        "w": 233,
+        "h": 114,
+        "anchor": [
+          115.5,
+          57
+        ],
+        "frameAnchor": [
+          129.5,
+          124
+        ],
+        "z": 41,
+        "state": "base",
+        "bounds": [
+          16,
+          69,
+          229,
+          110
+        ],
+        "sha256": "7a9a3958683e3fa1a1553d38c2208012e8d64b8af7f82562b161d82e2356e626"
+      },
+      {
+        "id": "hud_best",
+        "file": "parts/classic/hud_best.png",
+        "x": 243,
+        "y": 67,
+        "w": 171,
+        "h": 114,
+        "anchor": [
+          85.5,
+          57
+        ],
+        "frameAnchor": [
+          328.5,
+          124
+        ],
+        "z": 41,
+        "state": "base",
+        "bounds": [
+          245,
+          69,
+          167,
+          110
+        ],
+        "sha256": "67910fc6e61954dd84b352f35d87206351c4352e1b90d5d6b1ee14db8c8bedf9"
+      },
+      {
+        "id": "hud_rush",
+        "file": "parts/classic/hud_rush.png",
+        "x": 410,
+        "y": 67,
+        "w": 163,
+        "h": 114,
+        "anchor": [
+          82.5,
+          57
+        ],
+        "frameAnchor": [
+          492.5,
+          124
+        ],
+        "z": 41,
+        "state": "base",
+        "bounds": [
+          412,
+          69,
+          159,
+          110
+        ],
+        "sha256": "edd83d8273c3e34021b987120434cfb94ec95dc2d07737e5278bcd05d4dd4670"
+      },
+      {
+        "id": "hud_bar_rim",
+        "file": "parts/classic/hud_bar_rim.png",
+        "x": -2,
+        "y": 51,
+        "w": 594,
+        "h": 151,
+        "anchor": [
+          295.5,
+          73
+        ],
+        "frameAnchor": [
+          293.5,
+          124
+        ],
+        "z": 44,
+        "state": "base",
+        "bounds": [
+          0,
+          53,
+          590,
+          147
+        ],
+        "sha256": "e2cc56418ac6426f51bc6cd554e04987e4e5ef6956c1f1141392b4e45be5928c"
+      },
+      {
+        "id": "tier_well_1",
+        "file": "parts/classic/tier_well_1.png",
+        "x": 97,
+        "y": 1681,
+        "w": 66,
+        "h": 66,
+        "anchor": [
+          33,
+          33
+        ],
+        "frameAnchor": [
+          130,
+          1714
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          99,
+          1683,
+          62,
+          62
+        ],
+        "sha256": "8eff7df20e02f06fe5b4960892b6fa841f94c58b9f922b9b8e313b0132014e60"
+      },
+      {
+        "id": "tier_well_2",
+        "file": "parts/classic/tier_well_2.png",
+        "x": 206,
+        "y": 1676,
+        "w": 72,
+        "h": 72,
+        "anchor": [
+          36,
+          36
+        ],
+        "frameAnchor": [
+          242,
+          1712
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          208,
+          1678,
+          68,
+          68
+        ],
+        "sha256": "a622d9561b07a0732fabad51e7ed3bfb8b8b003f84e1e8e9055a0395206bff60"
+      },
+      {
+        "id": "tier_well_3",
+        "file": "parts/classic/tier_well_3.png",
+        "x": 320,
+        "y": 1674,
+        "w": 74,
+        "h": 74,
+        "anchor": [
+          37,
+          37
+        ],
+        "frameAnchor": [
+          357,
+          1711
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          322,
+          1676,
+          70,
+          70
+        ],
+        "sha256": "7f7cef646e9499380c1adad859691fe4fb4566d0e0e5d9f485fd4a73a6a2da75"
+      },
+      {
+        "id": "tier_well_4",
+        "file": "parts/classic/tier_well_4.png",
+        "x": 433,
+        "y": 1672,
+        "w": 80,
+        "h": 80,
+        "anchor": [
+          40,
+          40
+        ],
+        "frameAnchor": [
+          473,
+          1712
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          435,
+          1674,
+          76,
+          76
+        ],
+        "sha256": "116d38e420a675a3ec46efab79917a8ce781c0371177149c2454e5a3277c64b8"
+      },
+      {
+        "id": "tier_well_5",
+        "file": "parts/classic/tier_well_5.png",
+        "x": 549,
+        "y": 1666,
+        "w": 90,
+        "h": 90,
+        "anchor": [
+          45,
+          45
+        ],
+        "frameAnchor": [
+          594,
+          1711
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          551,
+          1668,
+          86,
+          86
+        ],
+        "sha256": "7894ee90f39d05ec2556e134479c0ec4ae0f6887f1d7a8d8e359cb1eb13ee5e8"
+      },
+      {
+        "id": "tier_well_6",
+        "file": "parts/classic/tier_well_6.png",
+        "x": 674,
+        "y": 1659,
+        "w": 98,
+        "h": 98,
+        "anchor": [
+          49,
+          49
+        ],
+        "frameAnchor": [
+          723,
+          1708
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          676,
+          1661,
+          94,
+          94
+        ],
+        "sha256": "65d09004501ccfaff1ee3117ba5153fdee2a2028a19ca0c28d20898c1c76a14d"
+      },
+      {
+        "id": "hud_dividers",
+        "file": "parts/classic/hud_dividers.png",
+        "x": 241,
+        "y": 75,
+        "w": 175,
+        "h": 99,
+        "anchor": [
+          88,
+          49
+        ],
+        "frameAnchor": [
+          329,
+          124
+        ],
+        "z": 46,
+        "state": "base",
+        "bounds": [
+          243,
+          77,
+          171,
+          95
+        ],
+        "sha256": "beafa9c10141a714469291509d686146a919177191860dd9d4e3b9cc5dfbbf1e"
+      },
+      {
+        "id": "icon_pause",
+        "file": "parts/classic/icon_pause.png",
+        "x": 710,
+        "y": 102,
+        "w": 38,
+        "h": 43,
+        "anchor": [
+          19,
+          19.5
+        ],
+        "frameAnchor": [
+          729,
+          121.5
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          712,
+          104,
+          34,
+          39
+        ],
+        "sha256": "4a92c13ce69f655eb1661bad392e9ade611ea2e5a42064f370feb10173cd24c7"
+      },
+      {
+        "id": "icon_gear",
+        "file": "parts/classic/icon_gear.png",
+        "x": 782,
+        "y": 100,
+        "w": 48,
+        "h": 47,
+        "anchor": [
+          24,
+          21.5
+        ],
+        "frameAnchor": [
+          806,
+          121.5
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          784,
+          102,
+          44,
+          43
+        ],
+        "sha256": "e731b79fcf7866d81b35bf6b9d50d324dd560757618dfb9146b861016db10b39"
+      },
+      {
+        "id": "icon_chain",
+        "file": "parts/classic/icon_chain.png",
+        "x": 31,
+        "y": 220,
+        "w": 62,
+        "h": 62,
+        "anchor": [
+          31,
+          31
+        ],
+        "frameAnchor": [
+          62,
+          251
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          33,
+          222,
+          58,
+          58
+        ],
+        "sha256": "f87555859d8f9ef99b432b22a816355bed28f6b1cc9187d4a81436447a271e5a"
+      },
+      {
+        "id": "icon_fire",
+        "file": "parts/classic/icon_fire.png",
+        "x": 427,
+        "y": 72,
+        "w": 46,
+        "h": 49,
+        "anchor": [
+          23,
+          24
+        ],
+        "frameAnchor": [
+          450,
+          96
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          429,
+          74,
+          42,
+          45
+        ],
+        "sha256": "49ba02ad1f1dd9b197e3a220eecc7cd885fa8e24068c127a2530db1c5f22b2df"
+      },
+      {
+        "id": "icon_clock",
+        "file": "parts/classic/icon_clock.png",
+        "x": 427,
+        "y": 116,
+        "w": 44,
+        "h": 49,
+        "anchor": [
+          22,
+          23
+        ],
+        "frameAnchor": [
+          449,
+          139
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          429,
+          118,
+          40,
+          45
+        ],
+        "sha256": "42f8e84b786ed249376eb332efd6c2d4cf7a2c45cf2cf9254a0a323bed1c659a"
+      },
+      {
+        "id": "icon_shuffle",
+        "file": "parts/classic/icon_shuffle.png",
+        "x": 150,
+        "y": 1506,
+        "w": 72,
+        "h": 58,
+        "anchor": [
+          36,
+          27
+        ],
+        "frameAnchor": [
+          186,
+          1533
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          152,
+          1508,
+          68,
+          54
+        ],
+        "sha256": "315ee6932da3c6696dcad88a777bab4205af1a863216b7fb73073d8d14034cce"
+      },
+      {
+        "id": "icon_swap",
+        "file": "parts/classic/icon_swap.png",
+        "x": 393,
+        "y": 1505,
+        "w": 66,
+        "h": 60,
+        "anchor": [
+          33,
+          28
+        ],
+        "frameAnchor": [
+          426,
+          1533
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          395,
+          1507,
+          62,
+          56
+        ],
+        "sha256": "57f0b6231e0c99a5b643562874ae2842aff4d13431878fb2c34a9a3c02839e4c"
+      },
+      {
+        "id": "icon_bomb",
+        "file": "parts/classic/icon_bomb.png",
+        "x": 644,
+        "y": 1498,
+        "w": 57,
+        "h": 71,
+        "anchor": [
+          28,
+          35
+        ],
+        "frameAnchor": [
+          672,
+          1533
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          646,
+          1500,
+          53,
+          67
+        ],
+        "sha256": "97882a766566ad4ed197d6dab24fcab8879cf64ae0cfd51bfc706c3a3421e2a4"
+      },
+      {
+        "id": "icon_lock",
+        "file": "parts/classic/icon_lock.png",
+        "x": 160,
+        "y": 1507,
+        "w": 47,
+        "h": 56,
+        "anchor": [
+          23.5,
+          26
+        ],
+        "frameAnchor": [
+          183.5,
+          1533
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          162,
+          1509,
+          43,
+          52
+        ],
+        "sha256": "4cede1cc9ea1574fb11a1015d42b376a509c4e9afc08f257570669fa93218678"
+      },
+      {
+        "id": "icon_chevron_1",
+        "file": "parts/classic/icon_chevron_1.png",
+        "x": 173,
+        "y": 1698,
+        "w": 26,
+        "h": 34,
+        "anchor": [
+          13,
+          15
+        ],
+        "frameAnchor": [
+          186,
+          1713
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          175,
+          1700,
+          22,
+          30
+        ],
+        "sha256": "042a01ecdd031f08043ecb9406425767db793981a04fae2115138a967c851d7b"
+      },
+      {
+        "id": "icon_chevron_2",
+        "file": "parts/classic/icon_chevron_2.png",
+        "x": 288,
+        "y": 1698,
+        "w": 26,
+        "h": 34,
+        "anchor": [
+          13,
+          15
+        ],
+        "frameAnchor": [
+          301,
+          1713
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          290,
+          1700,
+          22,
+          30
+        ],
+        "sha256": "042a01ecdd031f08043ecb9406425767db793981a04fae2115138a967c851d7b"
+      },
+      {
+        "id": "icon_chevron_3",
+        "file": "parts/classic/icon_chevron_3.png",
+        "x": 403,
+        "y": 1698,
+        "w": 26,
+        "h": 34,
+        "anchor": [
+          13,
+          15
+        ],
+        "frameAnchor": [
+          416,
+          1713
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          405,
+          1700,
+          22,
+          30
+        ],
+        "sha256": "042a01ecdd031f08043ecb9406425767db793981a04fae2115138a967c851d7b"
+      },
+      {
+        "id": "icon_chevron_4",
+        "file": "parts/classic/icon_chevron_4.png",
+        "x": 520,
+        "y": 1698,
+        "w": 26,
+        "h": 34,
+        "anchor": [
+          13,
+          15
+        ],
+        "frameAnchor": [
+          533,
+          1713
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          522,
+          1700,
+          22,
+          30
+        ],
+        "sha256": "042a01ecdd031f08043ecb9406425767db793981a04fae2115138a967c851d7b"
+      },
+      {
+        "id": "icon_chevron_5",
+        "file": "parts/classic/icon_chevron_5.png",
+        "x": 646,
+        "y": 1698,
+        "w": 26,
+        "h": 34,
+        "anchor": [
+          13,
+          15
+        ],
+        "frameAnchor": [
+          659,
+          1713
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          648,
+          1700,
+          22,
+          30
+        ],
+        "sha256": "042a01ecdd031f08043ecb9406425767db793981a04fae2115138a967c851d7b"
+      }
+    ],
+    "gold": [
+      {
+        "id": "forge_furnace",
+        "file": "parts/gold/forge_furnace.png",
+        "x": -2,
+        "y": -2,
+        "w": 430,
+        "h": 1391,
+        "anchor": [
+          2,
+          2
+        ],
+        "frameAnchor": [
+          0,
+          0
+        ],
+        "z": 1,
+        "state": "base",
+        "bounds": [
+          0,
+          0,
+          426,
+          1387
+        ],
+        "sha256": "7d31a91136cb5dac3ca4f35a300b6cac931f2b8f86014bb8ae3829224ff23971"
+      },
+      {
+        "id": "forge_wall",
+        "file": "parts/gold/forge_wall.png",
+        "x": 424,
+        "y": -2,
+        "w": 430,
+        "h": 1391,
+        "anchor": [
+          428,
+          2
+        ],
+        "frameAnchor": [
+          852,
+          0
+        ],
+        "z": 2,
+        "state": "base",
+        "bounds": [
+          426,
+          0,
+          426,
+          1387
+        ],
+        "sha256": "c40df51224465b04b1c5259bc21392cfff5ef5097c878e5cb2d9c2a20b67eeb6"
+      },
+      {
+        "id": "forge_bench",
+        "file": "parts/gold/forge_bench.png",
+        "x": -2,
+        "y": 1385,
+        "w": 856,
+        "h": 463,
+        "anchor": [
+          428,
+          72
+        ],
+        "frameAnchor": [
+          426,
+          1457
+        ],
+        "z": 3,
+        "state": "base",
+        "bounds": [
+          0,
+          1387,
+          852,
+          459
+        ],
+        "sha256": "f44bd75e046bb06f30f7ac6e5555fdcaba9b3c0307134da230c879d033b193f0"
+      },
+      {
+        "id": "forge_banner",
+        "file": "parts/gold/forge_banner.png",
+        "x": 698,
+        "y": 157,
+        "w": 156,
+        "h": 296,
+        "anchor": [
+          85,
+          27
+        ],
+        "frameAnchor": [
+          783,
+          184
+        ],
+        "z": 6,
+        "state": "standard",
+        "bounds": [
+          700,
+          159,
+          152,
+          292
+        ],
+        "sha256": "76ee62de80ada502f3c1f64e12eabf44a17cd4ff35cbab05ca0ba53a87dc985d"
+      },
+      {
+        "id": "forge_banner_event",
+        "file": "parts/gold/forge_banner_event.png",
+        "x": 698,
+        "y": 157,
+        "w": 156,
+        "h": 296,
+        "anchor": [
+          85,
+          27
+        ],
+        "frameAnchor": [
+          783,
+          184
+        ],
+        "z": 6,
+        "state": "event",
+        "bounds": [
+          700,
+          159,
+          152,
+          292
+        ],
+        "sha256": "09d673acacc965a5a8da81caa39df3ae655f55dae1ea5a17614724b4b20809f2"
+      },
+      {
+        "id": "forge_sparks",
+        "file": "parts/gold/forge_sparks.png",
+        "x": 13,
+        "y": 37,
+        "w": 828,
+        "h": 1811,
+        "anchor": [
+          -13,
+          -37
+        ],
+        "frameAnchor": [
+          0,
+          0
+        ],
+        "z": 7,
+        "state": "base",
+        "bounds": [
+          15,
+          39,
+          824,
+          1807
+        ],
+        "sha256": "793e5cee2da3b83774bdbbf2cb117a5b2162d3e135fa6a84b524dfbee3ca1728"
+      },
+      {
+        "id": "claw_post",
+        "file": "parts/gold/claw_post.png",
+        "x": 393,
+        "y": -2,
+        "w": 65,
+        "h": 195,
+        "anchor": [
+          32.5,
+          2
+        ],
+        "frameAnchor": [
+          425.5,
+          0
+        ],
+        "z": 20,
+        "state": "base",
+        "bounds": [
+          395,
+          0,
+          61,
+          191
+        ],
+        "sha256": "24bc6a4aabbb0729b520d4f47fc4d727f8f9e6163168d7171c0dfb8e16d1e7c0"
+      },
+      {
+        "id": "claw_mount",
+        "file": "parts/gold/claw_mount.png",
+        "x": 375,
+        "y": 173,
+        "w": 101,
+        "h": 114,
+        "anchor": [
+          50.5,
+          11
+        ],
+        "frameAnchor": [
+          425.5,
+          184
+        ],
+        "z": 21,
+        "state": "base",
+        "bounds": [
+          377,
+          175,
+          97,
+          110
+        ],
+        "sha256": "88c0d4f744bbae2170b1f19e8ddcfa620b4caddb96e41e5f6e2ce0871e08aeb3"
+      },
+      {
+        "id": "claw_left",
+        "file": "parts/gold/claw_left.png",
+        "x": 326,
+        "y": 212,
+        "w": 72,
+        "h": 151,
+        "anchor": [
+          58.5,
+          23
+        ],
+        "frameAnchor": [
+          384.5,
+          235
+        ],
+        "z": 22,
+        "state": "base",
+        "bounds": [
+          328,
+          214,
+          68,
+          147
+        ],
+        "sha256": "d567a93cc1367ddc00837b68aa777c57ced0f99f33222f617595e083c85ed3f5"
+      },
+      {
+        "id": "claw_right",
+        "file": "parts/gold/claw_right.png",
+        "x": 453,
+        "y": 212,
+        "w": 72,
+        "h": 151,
+        "anchor": [
+          13.5,
+          23
+        ],
+        "frameAnchor": [
+          466.5,
+          235
+        ],
+        "z": 23,
+        "state": "base",
+        "bounds": [
+          455,
+          214,
+          68,
+          147
+        ],
+        "sha256": "c5838053d61c3759e4f7f1873132e642e0230e74e6910ad6440c781971a6f0d0"
+      },
+      {
+        "id": "claw_hub",
+        "file": "parts/gold/claw_hub.png",
+        "x": 408,
+        "y": 195,
+        "w": 35,
+        "h": 66,
+        "anchor": [
+          17.5,
+          33
+        ],
+        "frameAnchor": [
+          425.5,
+          228
+        ],
+        "z": 24,
+        "state": "base",
+        "bounds": [
+          410,
+          197,
+          31,
+          62
+        ],
+        "sha256": "ec69d7939bd01ca28a0c1a94c9178048e2c88463ee40ef4bfe89a6ea6f13fd8d"
+      },
+      {
+        "id": "hud_next",
+        "file": "parts/gold/hud_next.png",
+        "x": 569,
+        "y": 56,
+        "w": 129,
+        "h": 136,
+        "anchor": [
+          64.5,
+          67.5
+        ],
+        "frameAnchor": [
+          633.5,
+          123.5
+        ],
+        "z": 40,
+        "state": "base",
+        "bounds": [
+          571,
+          58,
+          125,
+          132
+        ],
+        "sha256": "3b76286331495a076330cc909620cc9472c249ee735aa60e16ae1cc4c57ba5e4"
+      },
+      {
+        "id": "hud_pause",
+        "file": "parts/gold/hud_pause.png",
+        "x": 684,
+        "y": 78,
+        "w": 90,
+        "h": 89,
+        "anchor": [
+          45,
+          44
+        ],
+        "frameAnchor": [
+          729,
+          122
+        ],
+        "z": 40,
+        "state": "base",
+        "bounds": [
+          686,
+          80,
+          86,
+          85
+        ],
+        "sha256": "c11d12004a93a39b7788417a9701ef8983f35c9cfd9cc92866791b0f46f5a737"
+      },
+      {
+        "id": "hud_gear",
+        "file": "parts/gold/hud_gear.png",
+        "x": 762,
+        "y": 78,
+        "w": 89,
+        "h": 89,
+        "anchor": [
+          44.5,
+          44
+        ],
+        "frameAnchor": [
+          806.5,
+          122
+        ],
+        "z": 40,
+        "state": "base",
+        "bounds": [
+          764,
+          80,
+          85,
+          85
+        ],
+        "sha256": "f2411bc49301b36e8c3ac3f664055b2026f959388778402cbd2b7f0f7001e5ad"
+      },
+      {
+        "id": "hud_chain",
+        "file": "parts/gold/hud_chain.png",
+        "x": 1,
+        "y": 199,
+        "w": 300,
+        "h": 104,
+        "anchor": [
+          150,
+          51.5
+        ],
+        "frameAnchor": [
+          151,
+          250.5
+        ],
+        "z": 40,
+        "state": "base",
+        "bounds": [
+          3,
+          201,
+          296,
+          100
+        ],
+        "sha256": "152d07cf351042854e532822bce9c126e57209c4f9c571c1c601b610e8cffb36"
+      },
+      {
+        "id": "tool_shuffle_ready",
+        "file": "parts/gold/tool_shuffle_ready.png",
+        "x": 41,
+        "y": 1469,
+        "w": 285,
+        "h": 181,
+        "anchor": [
+          142.5,
+          86.5
+        ],
+        "frameAnchor": [
+          183.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "ready",
+        "bounds": [
+          43,
+          1471,
+          281,
+          177
+        ],
+        "sha256": "085ef17959c68376ff386c0b83c0fcd1d38d9cb714a9fdf5ab5dd7d0819d2569"
+      },
+      {
+        "id": "tool_shuffle_locked",
+        "file": "parts/gold/tool_shuffle_locked.png",
+        "x": 41,
+        "y": 1469,
+        "w": 285,
+        "h": 181,
+        "anchor": [
+          142.5,
+          86.5
+        ],
+        "frameAnchor": [
+          183.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "locked",
+        "bounds": [
+          43,
+          1471,
+          281,
+          177
+        ],
+        "sha256": "cef3b144dbdb49582be38f96d9bb3e6cf78eb01809b9606177b42eeb0d43630a"
+      },
+      {
+        "id": "tool_swap_ready",
+        "file": "parts/gold/tool_swap_ready.png",
+        "x": 285,
+        "y": 1469,
+        "w": 281,
+        "h": 181,
+        "anchor": [
+          140.5,
+          86.5
+        ],
+        "frameAnchor": [
+          425.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "ready",
+        "bounds": [
+          287,
+          1471,
+          277,
+          177
+        ],
+        "sha256": "598d66744050427391659bb45f594d8910a919805d801087e67dbc1aff1fd7c7"
+      },
+      {
+        "id": "tool_swap_locked",
+        "file": "parts/gold/tool_swap_locked.png",
+        "x": 285,
+        "y": 1469,
+        "w": 281,
+        "h": 181,
+        "anchor": [
+          140.5,
+          86.5
+        ],
+        "frameAnchor": [
+          425.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "locked",
+        "bounds": [
+          287,
+          1471,
+          277,
+          177
+        ],
+        "sha256": "80b5292c39ea9ee824a3adf1d5149b7d42d18e63ddf25fe07be663763ef8eb36"
+      },
+      {
+        "id": "tool_bomb_ready",
+        "file": "parts/gold/tool_bomb_ready.png",
+        "x": 528,
+        "y": 1469,
+        "w": 285,
+        "h": 181,
+        "anchor": [
+          142.5,
+          86.5
+        ],
+        "frameAnchor": [
+          670.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "ready",
+        "bounds": [
+          530,
+          1471,
+          281,
+          177
+        ],
+        "sha256": "2a9861346d73458cb619d85243d032c1c2282fb990289794a61d7c23ced9097c"
+      },
+      {
+        "id": "tool_bomb_locked",
+        "file": "parts/gold/tool_bomb_locked.png",
+        "x": 528,
+        "y": 1469,
+        "w": 285,
+        "h": 181,
+        "anchor": [
+          142.5,
+          86.5
+        ],
+        "frameAnchor": [
+          670.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "locked",
+        "bounds": [
+          530,
+          1471,
+          281,
+          177
+        ],
+        "sha256": "e93052d285a500b5b800bf560b50fc5eca132561d076c8b2b6302bbed41926b8"
+      },
+      {
+        "id": "tier_rail",
+        "file": "parts/gold/tier_rail.png",
+        "x": 44,
+        "y": 1644,
+        "w": 764,
+        "h": 142,
+        "anchor": [
+          382,
+          68.5
+        ],
+        "frameAnchor": [
+          426,
+          1712.5
+        ],
+        "z": 40,
+        "state": "base",
+        "bounds": [
+          46,
+          1646,
+          760,
+          138
+        ],
+        "sha256": "1548086a30080169a7330eff1806535c52e072ec3b0feac6ef8ea061df8a56df"
+      },
+      {
+        "id": "hud_score",
+        "file": "parts/gold/hud_score.png",
+        "x": 14,
+        "y": 67,
+        "w": 233,
+        "h": 114,
+        "anchor": [
+          115.5,
+          57
+        ],
+        "frameAnchor": [
+          129.5,
+          124
+        ],
+        "z": 41,
+        "state": "base",
+        "bounds": [
+          16,
+          69,
+          229,
+          110
+        ],
+        "sha256": "97d2103cfa11381747b03b2ac996815551fde63291df50ab39e4590220b26582"
+      },
+      {
+        "id": "hud_best",
+        "file": "parts/gold/hud_best.png",
+        "x": 243,
+        "y": 67,
+        "w": 171,
+        "h": 114,
+        "anchor": [
+          85.5,
+          57
+        ],
+        "frameAnchor": [
+          328.5,
+          124
+        ],
+        "z": 41,
+        "state": "base",
+        "bounds": [
+          245,
+          69,
+          167,
+          110
+        ],
+        "sha256": "1df407171d195342f4cec0e2c09332c1ea037d7f04688fbd0538713f878448ce"
+      },
+      {
+        "id": "hud_rush",
+        "file": "parts/gold/hud_rush.png",
+        "x": 410,
+        "y": 67,
+        "w": 163,
+        "h": 114,
+        "anchor": [
+          82.5,
+          57
+        ],
+        "frameAnchor": [
+          492.5,
+          124
+        ],
+        "z": 41,
+        "state": "base",
+        "bounds": [
+          412,
+          69,
+          159,
+          110
+        ],
+        "sha256": "caf7259c268de2cf5aa278baea57dd7542eca505e887fc14c99b1479827eb26a"
+      },
+      {
+        "id": "hud_bar_rim",
+        "file": "parts/gold/hud_bar_rim.png",
+        "x": -2,
+        "y": 51,
+        "w": 594,
+        "h": 151,
+        "anchor": [
+          295.5,
+          73
+        ],
+        "frameAnchor": [
+          293.5,
+          124
+        ],
+        "z": 44,
+        "state": "base",
+        "bounds": [
+          0,
+          53,
+          590,
+          147
+        ],
+        "sha256": "70de2d07cadd981cbd22c460c2d6faaef75741d543ee29b310f689802c3453ec"
+      },
+      {
+        "id": "tier_well_1",
+        "file": "parts/gold/tier_well_1.png",
+        "x": 97,
+        "y": 1681,
+        "w": 66,
+        "h": 66,
+        "anchor": [
+          33,
+          33
+        ],
+        "frameAnchor": [
+          130,
+          1714
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          99,
+          1683,
+          62,
+          62
+        ],
+        "sha256": "bacfb09e7215ec98c85cac83710ddd4724954361d455a925450da34c2dd59807"
+      },
+      {
+        "id": "tier_well_2",
+        "file": "parts/gold/tier_well_2.png",
+        "x": 206,
+        "y": 1676,
+        "w": 72,
+        "h": 72,
+        "anchor": [
+          36,
+          36
+        ],
+        "frameAnchor": [
+          242,
+          1712
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          208,
+          1678,
+          68,
+          68
+        ],
+        "sha256": "54955df384842c8f28ca68b70d576c4f0dd564920d7902dcb4a7641a0b0b6f3e"
+      },
+      {
+        "id": "tier_well_3",
+        "file": "parts/gold/tier_well_3.png",
+        "x": 320,
+        "y": 1674,
+        "w": 74,
+        "h": 74,
+        "anchor": [
+          37,
+          37
+        ],
+        "frameAnchor": [
+          357,
+          1711
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          322,
+          1676,
+          70,
+          70
+        ],
+        "sha256": "f4cfc408fe9cd6f9c7e686432ac92267b0e6ef62c8a514b363213b3b7ec56ab5"
+      },
+      {
+        "id": "tier_well_4",
+        "file": "parts/gold/tier_well_4.png",
+        "x": 433,
+        "y": 1672,
+        "w": 80,
+        "h": 80,
+        "anchor": [
+          40,
+          40
+        ],
+        "frameAnchor": [
+          473,
+          1712
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          435,
+          1674,
+          76,
+          76
+        ],
+        "sha256": "dc00ff37f6eee58f349218b356510d7af9abadf0f5d96bdbb9a4e202d061fc88"
+      },
+      {
+        "id": "tier_well_5",
+        "file": "parts/gold/tier_well_5.png",
+        "x": 549,
+        "y": 1666,
+        "w": 90,
+        "h": 90,
+        "anchor": [
+          45,
+          45
+        ],
+        "frameAnchor": [
+          594,
+          1711
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          551,
+          1668,
+          86,
+          86
+        ],
+        "sha256": "1ccbe3141e4cee0a37859b53e9f49f31fa636e6a7dbf015ba3786772a1d9d6d3"
+      },
+      {
+        "id": "tier_well_6",
+        "file": "parts/gold/tier_well_6.png",
+        "x": 674,
+        "y": 1659,
+        "w": 98,
+        "h": 98,
+        "anchor": [
+          49,
+          49
+        ],
+        "frameAnchor": [
+          723,
+          1708
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          676,
+          1661,
+          94,
+          94
+        ],
+        "sha256": "4490d8f14148fcb1c1b76b0d77cd432c350cade65e3077cd24c6a7f58d0ce0e0"
+      },
+      {
+        "id": "hud_dividers",
+        "file": "parts/gold/hud_dividers.png",
+        "x": 241,
+        "y": 75,
+        "w": 175,
+        "h": 99,
+        "anchor": [
+          88,
+          49
+        ],
+        "frameAnchor": [
+          329,
+          124
+        ],
+        "z": 46,
+        "state": "base",
+        "bounds": [
+          243,
+          77,
+          171,
+          95
+        ],
+        "sha256": "f927ad19ca20fbd7cfcd939d65d94324dbba6e3847ac326d72b8ab264859a2af"
+      },
+      {
+        "id": "icon_pause",
+        "file": "parts/gold/icon_pause.png",
+        "x": 710,
+        "y": 102,
+        "w": 38,
+        "h": 43,
+        "anchor": [
+          19,
+          19.5
+        ],
+        "frameAnchor": [
+          729,
+          121.5
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          712,
+          104,
+          34,
+          39
+        ],
+        "sha256": "fd75a323d44ed651b2eb2886c11a662c82d839503476680585da48ec3e50fd93"
+      },
+      {
+        "id": "icon_gear",
+        "file": "parts/gold/icon_gear.png",
+        "x": 782,
+        "y": 100,
+        "w": 48,
+        "h": 47,
+        "anchor": [
+          24,
+          21.5
+        ],
+        "frameAnchor": [
+          806,
+          121.5
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          784,
+          102,
+          44,
+          43
+        ],
+        "sha256": "a058de160179179deecbb6ab8d3b1051f499648ff8c1e7261ce2bdd95a839dcb"
+      },
+      {
+        "id": "icon_chain",
+        "file": "parts/gold/icon_chain.png",
+        "x": 31,
+        "y": 220,
+        "w": 62,
+        "h": 62,
+        "anchor": [
+          31,
+          31
+        ],
+        "frameAnchor": [
+          62,
+          251
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          33,
+          222,
+          58,
+          58
+        ],
+        "sha256": "c5a8435f4076f6cb902e0d12c95a18fb91d59ab393aee8df27444bdb1f63e2d5"
+      },
+      {
+        "id": "icon_fire",
+        "file": "parts/gold/icon_fire.png",
+        "x": 427,
+        "y": 72,
+        "w": 46,
+        "h": 49,
+        "anchor": [
+          23,
+          24
+        ],
+        "frameAnchor": [
+          450,
+          96
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          429,
+          74,
+          42,
+          45
+        ],
+        "sha256": "c8be9fe9ab4d81aa82f7820a18c5c2bef1423c54ccc29cce00f4b41a48d0c323"
+      },
+      {
+        "id": "icon_clock",
+        "file": "parts/gold/icon_clock.png",
+        "x": 427,
+        "y": 116,
+        "w": 44,
+        "h": 49,
+        "anchor": [
+          22,
+          23
+        ],
+        "frameAnchor": [
+          449,
+          139
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          429,
+          118,
+          40,
+          45
+        ],
+        "sha256": "ef362312872a0b6fad09131c4165a25b3454ccf7a3694624134a95829aac1415"
+      },
+      {
+        "id": "icon_shuffle",
+        "file": "parts/gold/icon_shuffle.png",
+        "x": 150,
+        "y": 1506,
+        "w": 72,
+        "h": 58,
+        "anchor": [
+          36,
+          27
+        ],
+        "frameAnchor": [
+          186,
+          1533
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          152,
+          1508,
+          68,
+          54
+        ],
+        "sha256": "3974a7886a5525dcfbb01595f755cb2f979e4e1025f9d4dd0cca532640464ae4"
+      },
+      {
+        "id": "icon_swap",
+        "file": "parts/gold/icon_swap.png",
+        "x": 393,
+        "y": 1505,
+        "w": 66,
+        "h": 60,
+        "anchor": [
+          33,
+          28
+        ],
+        "frameAnchor": [
+          426,
+          1533
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          395,
+          1507,
+          62,
+          56
+        ],
+        "sha256": "a73402d6643181e56683bacb722436f6df0141258c1b86115f0e00e949fbca7f"
+      },
+      {
+        "id": "icon_bomb",
+        "file": "parts/gold/icon_bomb.png",
+        "x": 644,
+        "y": 1498,
+        "w": 57,
+        "h": 71,
+        "anchor": [
+          28,
+          35
+        ],
+        "frameAnchor": [
+          672,
+          1533
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          646,
+          1500,
+          53,
+          67
+        ],
+        "sha256": "19dda6ea1f93efdab90045593b22d142f5260c50ac9a49bc59f78ea40aef4b98"
+      },
+      {
+        "id": "icon_lock",
+        "file": "parts/gold/icon_lock.png",
+        "x": 160,
+        "y": 1507,
+        "w": 47,
+        "h": 56,
+        "anchor": [
+          23.5,
+          26
+        ],
+        "frameAnchor": [
+          183.5,
+          1533
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          162,
+          1509,
+          43,
+          52
+        ],
+        "sha256": "a5d53a68f1b2f848fce5ae2118d5fc4b5e0724c9f7d7f3488fc0d2547ecf427c"
+      },
+      {
+        "id": "icon_chevron_1",
+        "file": "parts/gold/icon_chevron_1.png",
+        "x": 173,
+        "y": 1698,
+        "w": 26,
+        "h": 34,
+        "anchor": [
+          13,
+          15
+        ],
+        "frameAnchor": [
+          186,
+          1713
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          175,
+          1700,
+          22,
+          30
+        ],
+        "sha256": "eda9bc1f80fb9be38d987a02e302023b1d3dd6c49ae0e3142278dacc98f48feb"
+      },
+      {
+        "id": "icon_chevron_2",
+        "file": "parts/gold/icon_chevron_2.png",
+        "x": 288,
+        "y": 1698,
+        "w": 26,
+        "h": 34,
+        "anchor": [
+          13,
+          15
+        ],
+        "frameAnchor": [
+          301,
+          1713
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          290,
+          1700,
+          22,
+          30
+        ],
+        "sha256": "eda9bc1f80fb9be38d987a02e302023b1d3dd6c49ae0e3142278dacc98f48feb"
+      },
+      {
+        "id": "icon_chevron_3",
+        "file": "parts/gold/icon_chevron_3.png",
+        "x": 403,
+        "y": 1698,
+        "w": 26,
+        "h": 34,
+        "anchor": [
+          13,
+          15
+        ],
+        "frameAnchor": [
+          416,
+          1713
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          405,
+          1700,
+          22,
+          30
+        ],
+        "sha256": "eda9bc1f80fb9be38d987a02e302023b1d3dd6c49ae0e3142278dacc98f48feb"
+      },
+      {
+        "id": "icon_chevron_4",
+        "file": "parts/gold/icon_chevron_4.png",
+        "x": 520,
+        "y": 1698,
+        "w": 26,
+        "h": 34,
+        "anchor": [
+          13,
+          15
+        ],
+        "frameAnchor": [
+          533,
+          1713
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          522,
+          1700,
+          22,
+          30
+        ],
+        "sha256": "eda9bc1f80fb9be38d987a02e302023b1d3dd6c49ae0e3142278dacc98f48feb"
+      },
+      {
+        "id": "icon_chevron_5",
+        "file": "parts/gold/icon_chevron_5.png",
+        "x": 646,
+        "y": 1698,
+        "w": 26,
+        "h": 34,
+        "anchor": [
+          13,
+          15
+        ],
+        "frameAnchor": [
+          659,
+          1713
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          648,
+          1700,
+          22,
+          30
+        ],
+        "sha256": "eda9bc1f80fb9be38d987a02e302023b1d3dd6c49ae0e3142278dacc98f48feb"
+      }
+    ],
+    "frost": [
+      {
+        "id": "forge_furnace",
+        "file": "parts/frost/forge_furnace.png",
+        "x": -2,
+        "y": -2,
+        "w": 430,
+        "h": 1391,
+        "anchor": [
+          2,
+          2
+        ],
+        "frameAnchor": [
+          0,
+          0
+        ],
+        "z": 1,
+        "state": "base",
+        "bounds": [
+          0,
+          0,
+          426,
+          1387
+        ],
+        "sha256": "3dc0f069c6fc8602b5f90fe711a40d08b3fcabaa96b88eee16c86e466d5fa700"
+      },
+      {
+        "id": "forge_wall",
+        "file": "parts/frost/forge_wall.png",
+        "x": 424,
+        "y": -2,
+        "w": 430,
+        "h": 1391,
+        "anchor": [
+          428,
+          2
+        ],
+        "frameAnchor": [
+          852,
+          0
+        ],
+        "z": 2,
+        "state": "base",
+        "bounds": [
+          426,
+          0,
+          426,
+          1387
+        ],
+        "sha256": "19a11fef8e8c5a3e5c11e4674043302309d602072730047ee42006800f616d72"
+      },
+      {
+        "id": "forge_bench",
+        "file": "parts/frost/forge_bench.png",
+        "x": -2,
+        "y": 1385,
+        "w": 856,
+        "h": 463,
+        "anchor": [
+          428,
+          72
+        ],
+        "frameAnchor": [
+          426,
+          1457
+        ],
+        "z": 3,
+        "state": "base",
+        "bounds": [
+          0,
+          1387,
+          852,
+          459
+        ],
+        "sha256": "20e3dbdd276084c088e03222f320b894d7d9b7bdade2c9a9cc0d5ec157be7e8c"
+      },
+      {
+        "id": "forge_banner",
+        "file": "parts/frost/forge_banner.png",
+        "x": 698,
+        "y": 157,
+        "w": 156,
+        "h": 296,
+        "anchor": [
+          85,
+          27
+        ],
+        "frameAnchor": [
+          783,
+          184
+        ],
+        "z": 6,
+        "state": "standard",
+        "bounds": [
+          700,
+          159,
+          152,
+          292
+        ],
+        "sha256": "732cc9dc2291d55d7674722eef388d173343559ad6b842ef2b28f9dceb31876a"
+      },
+      {
+        "id": "forge_banner_event",
+        "file": "parts/frost/forge_banner_event.png",
+        "x": 698,
+        "y": 157,
+        "w": 156,
+        "h": 296,
+        "anchor": [
+          85,
+          27
+        ],
+        "frameAnchor": [
+          783,
+          184
+        ],
+        "z": 6,
+        "state": "event",
+        "bounds": [
+          700,
+          159,
+          152,
+          292
+        ],
+        "sha256": "005d9991464eba0b41d056ef11064fcd241eaa775fd9023e7f8bc29990dc811c"
+      },
+      {
+        "id": "forge_sparks",
+        "file": "parts/frost/forge_sparks.png",
+        "x": 13,
+        "y": 37,
+        "w": 828,
+        "h": 1811,
+        "anchor": [
+          -13,
+          -37
+        ],
+        "frameAnchor": [
+          0,
+          0
+        ],
+        "z": 7,
+        "state": "base",
+        "bounds": [
+          15,
+          39,
+          824,
+          1807
+        ],
+        "sha256": "aa39fd11603688d3b8ced3b272db8d208aeacca6bd9b69273c0251658e5e1eeb"
+      },
+      {
+        "id": "claw_post",
+        "file": "parts/frost/claw_post.png",
+        "x": 393,
+        "y": -2,
+        "w": 65,
+        "h": 195,
+        "anchor": [
+          32.5,
+          2
+        ],
+        "frameAnchor": [
+          425.5,
+          0
+        ],
+        "z": 20,
+        "state": "base",
+        "bounds": [
+          395,
+          0,
+          61,
+          191
+        ],
+        "sha256": "b8ca05af1a4db7fe0a86dd9858dda111d87b36e9d49aef21dfe4d241a52ea8b6"
+      },
+      {
+        "id": "claw_mount",
+        "file": "parts/frost/claw_mount.png",
+        "x": 375,
+        "y": 173,
+        "w": 101,
+        "h": 114,
+        "anchor": [
+          50.5,
+          11
+        ],
+        "frameAnchor": [
+          425.5,
+          184
+        ],
+        "z": 21,
+        "state": "base",
+        "bounds": [
+          377,
+          175,
+          97,
+          110
+        ],
+        "sha256": "62b9daecc2d449d4464005248350a0f8acbe0932ad76d3e6277f795c5d9c4d0a"
+      },
+      {
+        "id": "claw_left",
+        "file": "parts/frost/claw_left.png",
+        "x": 326,
+        "y": 212,
+        "w": 72,
+        "h": 151,
+        "anchor": [
+          58.5,
+          23
+        ],
+        "frameAnchor": [
+          384.5,
+          235
+        ],
+        "z": 22,
+        "state": "base",
+        "bounds": [
+          328,
+          214,
+          68,
+          147
+        ],
+        "sha256": "cb9570d2fe2e4e6a1ae23c3f89e99e2ac8f8ceeccd711e438da62ff7c85b8f3f"
+      },
+      {
+        "id": "claw_right",
+        "file": "parts/frost/claw_right.png",
+        "x": 453,
+        "y": 212,
+        "w": 72,
+        "h": 151,
+        "anchor": [
+          13.5,
+          23
+        ],
+        "frameAnchor": [
+          466.5,
+          235
+        ],
+        "z": 23,
+        "state": "base",
+        "bounds": [
+          455,
+          214,
+          68,
+          147
+        ],
+        "sha256": "6053f506bda2e5901d8f36db386f2cde96556b2cffd01515aea66fdf2b63f367"
+      },
+      {
+        "id": "claw_hub",
+        "file": "parts/frost/claw_hub.png",
+        "x": 408,
+        "y": 195,
+        "w": 35,
+        "h": 66,
+        "anchor": [
+          17.5,
+          33
+        ],
+        "frameAnchor": [
+          425.5,
+          228
+        ],
+        "z": 24,
+        "state": "base",
+        "bounds": [
+          410,
+          197,
+          31,
+          62
+        ],
+        "sha256": "62df5eae464cb6505f69e1d5e80a0a5b25edff6f829f8a0d08ae2eb1b19465ac"
+      },
+      {
+        "id": "hud_next",
+        "file": "parts/frost/hud_next.png",
+        "x": 569,
+        "y": 56,
+        "w": 129,
+        "h": 136,
+        "anchor": [
+          64.5,
+          67.5
+        ],
+        "frameAnchor": [
+          633.5,
+          123.5
+        ],
+        "z": 40,
+        "state": "base",
+        "bounds": [
+          571,
+          58,
+          125,
+          132
+        ],
+        "sha256": "2fcbbff3c0bfd12eb7961185dfe4be9adafad72f741e1b4bef8a37a464308fc4"
+      },
+      {
+        "id": "hud_pause",
+        "file": "parts/frost/hud_pause.png",
+        "x": 684,
+        "y": 78,
+        "w": 90,
+        "h": 89,
+        "anchor": [
+          45,
+          44
+        ],
+        "frameAnchor": [
+          729,
+          122
+        ],
+        "z": 40,
+        "state": "base",
+        "bounds": [
+          686,
+          80,
+          86,
+          85
+        ],
+        "sha256": "13b97e3393e5ac6e3c33a7a097aecda3a07ea3e9460ce34bc5019867eea7187f"
+      },
+      {
+        "id": "hud_gear",
+        "file": "parts/frost/hud_gear.png",
+        "x": 762,
+        "y": 78,
+        "w": 89,
+        "h": 89,
+        "anchor": [
+          44.5,
+          44
+        ],
+        "frameAnchor": [
+          806.5,
+          122
+        ],
+        "z": 40,
+        "state": "base",
+        "bounds": [
+          764,
+          80,
+          85,
+          85
+        ],
+        "sha256": "eabd0c2d5bd31655d2df93b736629acf9e813ddaca352a82958a4d44e4766110"
+      },
+      {
+        "id": "hud_chain",
+        "file": "parts/frost/hud_chain.png",
+        "x": 1,
+        "y": 199,
+        "w": 300,
+        "h": 104,
+        "anchor": [
+          150,
+          51.5
+        ],
+        "frameAnchor": [
+          151,
+          250.5
+        ],
+        "z": 40,
+        "state": "base",
+        "bounds": [
+          3,
+          201,
+          296,
+          100
+        ],
+        "sha256": "bd36a7636573c6cc7f9dd3cd7be238a4da5e1a72d0660a9ab0c778a570ffe63d"
+      },
+      {
+        "id": "tool_shuffle_ready",
+        "file": "parts/frost/tool_shuffle_ready.png",
+        "x": 41,
+        "y": 1469,
+        "w": 285,
+        "h": 181,
+        "anchor": [
+          142.5,
+          86.5
+        ],
+        "frameAnchor": [
+          183.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "ready",
+        "bounds": [
+          43,
+          1471,
+          281,
+          177
+        ],
+        "sha256": "a8959f4e84714efe156eac71df3ff738d560d212d87c0980a583133d83e712e6"
+      },
+      {
+        "id": "tool_shuffle_locked",
+        "file": "parts/frost/tool_shuffle_locked.png",
+        "x": 41,
+        "y": 1469,
+        "w": 285,
+        "h": 181,
+        "anchor": [
+          142.5,
+          86.5
+        ],
+        "frameAnchor": [
+          183.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "locked",
+        "bounds": [
+          43,
+          1471,
+          281,
+          177
+        ],
+        "sha256": "8b4a196f57f9b74784f1757331e52fa02d6b8ed2b30c0e17825d95917db1e885"
+      },
+      {
+        "id": "tool_swap_ready",
+        "file": "parts/frost/tool_swap_ready.png",
+        "x": 285,
+        "y": 1469,
+        "w": 281,
+        "h": 181,
+        "anchor": [
+          140.5,
+          86.5
+        ],
+        "frameAnchor": [
+          425.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "ready",
+        "bounds": [
+          287,
+          1471,
+          277,
+          177
+        ],
+        "sha256": "437f508318e88a7ff745dfea96d5ae4e0721c9d6c0cf49827eb5bb238d6ffdc9"
+      },
+      {
+        "id": "tool_swap_locked",
+        "file": "parts/frost/tool_swap_locked.png",
+        "x": 285,
+        "y": 1469,
+        "w": 281,
+        "h": 181,
+        "anchor": [
+          140.5,
+          86.5
+        ],
+        "frameAnchor": [
+          425.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "locked",
+        "bounds": [
+          287,
+          1471,
+          277,
+          177
+        ],
+        "sha256": "8486f14fb7f39669f132d983dae406b0571925369fb436228e4a09b898fd60e5"
+      },
+      {
+        "id": "tool_bomb_ready",
+        "file": "parts/frost/tool_bomb_ready.png",
+        "x": 528,
+        "y": 1469,
+        "w": 285,
+        "h": 181,
+        "anchor": [
+          142.5,
+          86.5
+        ],
+        "frameAnchor": [
+          670.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "ready",
+        "bounds": [
+          530,
+          1471,
+          281,
+          177
+        ],
+        "sha256": "75ca2f5571b75e654c4a307dcc0ad9fb1b925961ffb8d9596ca012499712a41f"
+      },
+      {
+        "id": "tool_bomb_locked",
+        "file": "parts/frost/tool_bomb_locked.png",
+        "x": 528,
+        "y": 1469,
+        "w": 285,
+        "h": 181,
+        "anchor": [
+          142.5,
+          86.5
+        ],
+        "frameAnchor": [
+          670.5,
+          1555.5
+        ],
+        "z": 40,
+        "state": "locked",
+        "bounds": [
+          530,
+          1471,
+          281,
+          177
+        ],
+        "sha256": "c6f99368afd5c7a3b3ee643ffd276714e4fcf11b7a47115045404a7b6b22bdb2"
+      },
+      {
+        "id": "tier_rail",
+        "file": "parts/frost/tier_rail.png",
+        "x": 44,
+        "y": 1644,
+        "w": 764,
+        "h": 142,
+        "anchor": [
+          382,
+          68.5
+        ],
+        "frameAnchor": [
+          426,
+          1712.5
+        ],
+        "z": 40,
+        "state": "base",
+        "bounds": [
+          46,
+          1646,
+          760,
+          138
+        ],
+        "sha256": "56e270cbde49ac153ac0f24ae7a081cd27df3f9a01528597980c63f0673e18eb"
+      },
+      {
+        "id": "hud_score",
+        "file": "parts/frost/hud_score.png",
+        "x": 14,
+        "y": 67,
+        "w": 233,
+        "h": 114,
+        "anchor": [
+          115.5,
+          57
+        ],
+        "frameAnchor": [
+          129.5,
+          124
+        ],
+        "z": 41,
+        "state": "base",
+        "bounds": [
+          16,
+          69,
+          229,
+          110
+        ],
+        "sha256": "cf718bcad193df533baed61438051c0b7525984ec9d98ad423013fc1ba8f8648"
+      },
+      {
+        "id": "hud_best",
+        "file": "parts/frost/hud_best.png",
+        "x": 243,
+        "y": 67,
+        "w": 171,
+        "h": 114,
+        "anchor": [
+          85.5,
+          57
+        ],
+        "frameAnchor": [
+          328.5,
+          124
+        ],
+        "z": 41,
+        "state": "base",
+        "bounds": [
+          245,
+          69,
+          167,
+          110
+        ],
+        "sha256": "29126ec105976d7ea4d4be5ee53cc6df9175f6087113395fefc5babd4419a949"
+      },
+      {
+        "id": "hud_rush",
+        "file": "parts/frost/hud_rush.png",
+        "x": 410,
+        "y": 67,
+        "w": 163,
+        "h": 114,
+        "anchor": [
+          82.5,
+          57
+        ],
+        "frameAnchor": [
+          492.5,
+          124
+        ],
+        "z": 41,
+        "state": "base",
+        "bounds": [
+          412,
+          69,
+          159,
+          110
+        ],
+        "sha256": "b7d6d985ad91c9be3df21076f78f875715113392c0d75a84451b411247d6dc72"
+      },
+      {
+        "id": "hud_bar_rim",
+        "file": "parts/frost/hud_bar_rim.png",
+        "x": -2,
+        "y": 51,
+        "w": 594,
+        "h": 151,
+        "anchor": [
+          295.5,
+          73
+        ],
+        "frameAnchor": [
+          293.5,
+          124
+        ],
+        "z": 44,
+        "state": "base",
+        "bounds": [
+          0,
+          53,
+          590,
+          147
+        ],
+        "sha256": "0a3df868f1e2f6e8dc51ac6d68d96b7047e0346e7f8bf6fb92e9c02aafe65fb5"
+      },
+      {
+        "id": "tier_well_1",
+        "file": "parts/frost/tier_well_1.png",
+        "x": 97,
+        "y": 1681,
+        "w": 66,
+        "h": 66,
+        "anchor": [
+          33,
+          33
+        ],
+        "frameAnchor": [
+          130,
+          1714
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          99,
+          1683,
+          62,
+          62
+        ],
+        "sha256": "5406bb0faaa0efad863fb91423ada6db6f701c20db533245116eb5cd95279a23"
+      },
+      {
+        "id": "tier_well_2",
+        "file": "parts/frost/tier_well_2.png",
+        "x": 206,
+        "y": 1676,
+        "w": 72,
+        "h": 72,
+        "anchor": [
+          36,
+          36
+        ],
+        "frameAnchor": [
+          242,
+          1712
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          208,
+          1678,
+          68,
+          68
+        ],
+        "sha256": "89a1e2424ab93a399c6a151920401738971a36b6777edb5635cb9f39c2f874c2"
+      },
+      {
+        "id": "tier_well_3",
+        "file": "parts/frost/tier_well_3.png",
+        "x": 320,
+        "y": 1674,
+        "w": 74,
+        "h": 74,
+        "anchor": [
+          37,
+          37
+        ],
+        "frameAnchor": [
+          357,
+          1711
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          322,
+          1676,
+          70,
+          70
+        ],
+        "sha256": "a988ee7a26ea651c0a64434a628aa1f93bb4ac22e9279143cf77d92cbf5092e8"
+      },
+      {
+        "id": "tier_well_4",
+        "file": "parts/frost/tier_well_4.png",
+        "x": 433,
+        "y": 1672,
+        "w": 80,
+        "h": 80,
+        "anchor": [
+          40,
+          40
+        ],
+        "frameAnchor": [
+          473,
+          1712
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          435,
+          1674,
+          76,
+          76
+        ],
+        "sha256": "901b23df607b55e414a7f1ddbbb75611ece715cb7e95dcbba67d95de92cc9bcc"
+      },
+      {
+        "id": "tier_well_5",
+        "file": "parts/frost/tier_well_5.png",
+        "x": 549,
+        "y": 1666,
+        "w": 90,
+        "h": 90,
+        "anchor": [
+          45,
+          45
+        ],
+        "frameAnchor": [
+          594,
+          1711
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          551,
+          1668,
+          86,
+          86
+        ],
+        "sha256": "81ff52a38763c25ac212c7e8187fac249336f6eaee0e44c69372156ffada1340"
+      },
+      {
+        "id": "tier_well_6",
+        "file": "parts/frost/tier_well_6.png",
+        "x": 674,
+        "y": 1659,
+        "w": 98,
+        "h": 98,
+        "anchor": [
+          49,
+          49
+        ],
+        "frameAnchor": [
+          723,
+          1708
+        ],
+        "z": 45,
+        "state": "base",
+        "bounds": [
+          676,
+          1661,
+          94,
+          94
+        ],
+        "sha256": "1942f61c5cce080d7f97e45e229380bf3008a308100041102f364a6ab884216b"
+      },
+      {
+        "id": "hud_dividers",
+        "file": "parts/frost/hud_dividers.png",
+        "x": 241,
+        "y": 75,
+        "w": 175,
+        "h": 99,
+        "anchor": [
+          88,
+          49
+        ],
+        "frameAnchor": [
+          329,
+          124
+        ],
+        "z": 46,
+        "state": "base",
+        "bounds": [
+          243,
+          77,
+          171,
+          95
+        ],
+        "sha256": "7be4f453ec005d72a6f1168d23ebefeeaefaf5705d12cf67a5947053b8194331"
+      },
+      {
+        "id": "icon_pause",
+        "file": "parts/frost/icon_pause.png",
+        "x": 710,
+        "y": 102,
+        "w": 38,
+        "h": 43,
+        "anchor": [
+          19,
+          19.5
+        ],
+        "frameAnchor": [
+          729,
+          121.5
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          712,
+          104,
+          34,
+          39
+        ],
+        "sha256": "4a82fbcfc41762f92bc080f383df1797b5ce4955e423a7ac1d2ebc7115d515a8"
+      },
+      {
+        "id": "icon_gear",
+        "file": "parts/frost/icon_gear.png",
+        "x": 782,
+        "y": 100,
+        "w": 48,
+        "h": 47,
+        "anchor": [
+          24,
+          21.5
+        ],
+        "frameAnchor": [
+          806,
+          121.5
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          784,
+          102,
+          44,
+          43
+        ],
+        "sha256": "7ffe43484371c2c9470ff228e6f2c7ba90c2a9c76ce33ae93a29bef3724eefab"
+      },
+      {
+        "id": "icon_chain",
+        "file": "parts/frost/icon_chain.png",
+        "x": 31,
+        "y": 220,
+        "w": 62,
+        "h": 62,
+        "anchor": [
+          31,
+          31
+        ],
+        "frameAnchor": [
+          62,
+          251
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          33,
+          222,
+          58,
+          58
+        ],
+        "sha256": "65e73b5d0aaab4ece30df8f83cb5f32a086de15f70806c2efc628a94cb1169a6"
+      },
+      {
+        "id": "icon_fire",
+        "file": "parts/frost/icon_fire.png",
+        "x": 427,
+        "y": 72,
+        "w": 46,
+        "h": 49,
+        "anchor": [
+          23,
+          24
+        ],
+        "frameAnchor": [
+          450,
+          96
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          429,
+          74,
+          42,
+          45
+        ],
+        "sha256": "ea6ce9207e8adf7e0763f6d5764c5dd1a2865ad613c90cb5aaeb9a39d0645fdd"
+      },
+      {
+        "id": "icon_clock",
+        "file": "parts/frost/icon_clock.png",
+        "x": 427,
+        "y": 116,
+        "w": 44,
+        "h": 49,
+        "anchor": [
+          22,
+          23
+        ],
+        "frameAnchor": [
+          449,
+          139
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          429,
+          118,
+          40,
+          45
+        ],
+        "sha256": "984007b503f46df65149ce94af1d0f466ffbbce7fec32982239fec31dd03fd86"
+      },
+      {
+        "id": "icon_shuffle",
+        "file": "parts/frost/icon_shuffle.png",
+        "x": 150,
+        "y": 1506,
+        "w": 72,
+        "h": 58,
+        "anchor": [
+          36,
+          27
+        ],
+        "frameAnchor": [
+          186,
+          1533
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          152,
+          1508,
+          68,
+          54
+        ],
+        "sha256": "570b71287acde6bff99127daabd5cd01d1206547ad4e209e67d651be5d503644"
+      },
+      {
+        "id": "icon_swap",
+        "file": "parts/frost/icon_swap.png",
+        "x": 393,
+        "y": 1505,
+        "w": 66,
+        "h": 60,
+        "anchor": [
+          33,
+          28
+        ],
+        "frameAnchor": [
+          426,
+          1533
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          395,
+          1507,
+          62,
+          56
+        ],
+        "sha256": "5c5939c2bb03158e77acf49c446c2a230651ed580c6306363ea2c5c69f407c7c"
+      },
+      {
+        "id": "icon_bomb",
+        "file": "parts/frost/icon_bomb.png",
+        "x": 644,
+        "y": 1498,
+        "w": 57,
+        "h": 71,
+        "anchor": [
+          28,
+          35
+        ],
+        "frameAnchor": [
+          672,
+          1533
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          646,
+          1500,
+          53,
+          67
+        ],
+        "sha256": "98e9a36ab99c90527ddc5ee1016861ef668046ded1b38f91aeac0bcc7ba149fb"
+      },
+      {
+        "id": "icon_lock",
+        "file": "parts/frost/icon_lock.png",
+        "x": 160,
+        "y": 1507,
+        "w": 47,
+        "h": 56,
+        "anchor": [
+          23.5,
+          26
+        ],
+        "frameAnchor": [
+          183.5,
+          1533
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          162,
+          1509,
+          43,
+          52
+        ],
+        "sha256": "07504d5abac4bbd79be5d74c59ea958074c41b5ff91e0afd6e2a813924fa9ba6"
+      },
+      {
+        "id": "icon_chevron_1",
+        "file": "parts/frost/icon_chevron_1.png",
+        "x": 173,
+        "y": 1698,
+        "w": 26,
+        "h": 34,
+        "anchor": [
+          13,
+          15
+        ],
+        "frameAnchor": [
+          186,
+          1713
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          175,
+          1700,
+          22,
+          30
+        ],
+        "sha256": "778bec0cec0932e40c263069858dc1307a93da67b3703efe272ee4ea1591e81e"
+      },
+      {
+        "id": "icon_chevron_2",
+        "file": "parts/frost/icon_chevron_2.png",
+        "x": 288,
+        "y": 1698,
+        "w": 26,
+        "h": 34,
+        "anchor": [
+          13,
+          15
+        ],
+        "frameAnchor": [
+          301,
+          1713
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          290,
+          1700,
+          22,
+          30
+        ],
+        "sha256": "778bec0cec0932e40c263069858dc1307a93da67b3703efe272ee4ea1591e81e"
+      },
+      {
+        "id": "icon_chevron_3",
+        "file": "parts/frost/icon_chevron_3.png",
+        "x": 403,
+        "y": 1698,
+        "w": 26,
+        "h": 34,
+        "anchor": [
+          13,
+          15
+        ],
+        "frameAnchor": [
+          416,
+          1713
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          405,
+          1700,
+          22,
+          30
+        ],
+        "sha256": "778bec0cec0932e40c263069858dc1307a93da67b3703efe272ee4ea1591e81e"
+      },
+      {
+        "id": "icon_chevron_4",
+        "file": "parts/frost/icon_chevron_4.png",
+        "x": 520,
+        "y": 1698,
+        "w": 26,
+        "h": 34,
+        "anchor": [
+          13,
+          15
+        ],
+        "frameAnchor": [
+          533,
+          1713
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          522,
+          1700,
+          22,
+          30
+        ],
+        "sha256": "778bec0cec0932e40c263069858dc1307a93da67b3703efe272ee4ea1591e81e"
+      },
+      {
+        "id": "icon_chevron_5",
+        "file": "parts/frost/icon_chevron_5.png",
+        "x": 646,
+        "y": 1698,
+        "w": 26,
+        "h": 34,
+        "anchor": [
+          13,
+          15
+        ],
+        "frameAnchor": [
+          659,
+          1713
+        ],
+        "z": 68,
+        "state": "overlay",
+        "bounds": [
+          648,
+          1700,
+          22,
+          30
+        ],
+        "sha256": "778bec0cec0932e40c263069858dc1307a93da67b3703efe272ee4ea1591e81e"
+      }
+    ]
+  },
+  "proofs": [
+    {
+      "file": "proofs/classic.png",
+      "level": "classic",
+      "blank": false,
+      "sha256": "793843ea5ae651e478abbde539a71e2b7cd10803251683753c392103004b17a5",
+      "drawn": [
+        {
+          "id": "forge_furnace",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_wall",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_bench",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_banner",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_sparks",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_post",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_mount",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_left",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_right",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_hub",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_next",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_pause",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_gear",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_chain",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tool_shuffle_ready",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tool_swap_ready",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tool_bomb_ready",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_rail",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_score",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_best",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_rush",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_bar_rim",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_1",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_2",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_3",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_4",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_5",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_6",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_dividers",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_pause",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_gear",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chain",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_fire",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_clock",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_shuffle",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_swap",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_bomb",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_1",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_2",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_3",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_4",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_5",
+          "offsetX": 0,
+          "angle": 0
+        }
+      ],
+      "fields": [
+        {
+          "field": "SCORE",
+          "text": "SCORE",
+          "cx": 126,
+          "cy": 95,
+          "width": 90.23999919891358,
+          "inkHeight": 19,
+          "scale": 1
+        },
+        {
+          "field": "score",
+          "text": "189,440",
+          "cx": 130,
+          "cy": 143,
+          "width": 179.1699996948242,
+          "inkHeight": 40,
+          "scale": 1
+        },
+        {
+          "field": "BEST",
+          "text": "BEST",
+          "cx": 328,
+          "cy": 97,
+          "width": 62.48000011444092,
+          "inkHeight": 18,
+          "scale": 1
+        },
+        {
+          "field": "best",
+          "text": "189,440",
+          "cx": 330,
+          "cy": 139,
+          "width": 125.42999858856201,
+          "inkHeight": 27,
+          "scale": 1
+        },
+        {
+          "field": "mode",
+          "text": "RUSH",
+          "cx": 508,
+          "cy": 97,
+          "width": 74.1200008392334,
+          "inkHeight": 19,
+          "scale": 1
+        },
+        {
+          "field": "timer",
+          "text": "1:12",
+          "cx": 515,
+          "cy": 140,
+          "width": 62.070000648498535,
+          "inkHeight": 24,
+          "scale": 1
+        },
+        {
+          "field": "NEXT",
+          "text": "NEXT",
+          "cx": 633,
+          "cy": 94,
+          "width": 64.26999969482422,
+          "inkHeight": 16,
+          "scale": 1
+        },
+        {
+          "field": "CHAIN",
+          "text": "CHAIN",
+          "cx": 143,
+          "cy": 250,
+          "width": 102.82167933312775,
+          "inkHeight": 22.785418544786044,
+          "scale": 0.9906703715124368
+        },
+        {
+          "field": "chain",
+          "text": "×8",
+          "cx": 231,
+          "cy": 250,
+          "width": 54.54999923706055,
+          "inkHeight": 33,
+          "scale": 1
+        },
+        {
+          "field": "shuffle",
+          "text": "Shuffle",
+          "cx": 186,
+          "cy": 1579,
+          "width": 111.19999965667725,
+          "inkHeight": 24,
+          "scale": 1
+        },
+        {
+          "field": "swap",
+          "text": "Swap",
+          "cx": 426,
+          "cy": 1582,
+          "width": 86.32999877929687,
+          "inkHeight": 30,
+          "scale": 1
+        },
+        {
+          "field": "bomb",
+          "text": "Bomb",
+          "cx": 672,
+          "cy": 1579,
+          "width": 92.06000022888183,
+          "inkHeight": 24,
+          "scale": 1
+        }
+      ],
+      "grip": [
+        425.5,
+        339,
+        112
+      ]
+    },
+    {
+      "file": "proofs/classic_blank.png",
+      "level": "classic",
+      "blank": true,
+      "sha256": "ee2342b358a241edaa737d3074f37ad2a6266600754ab81b5f661f1e5d99ea5a",
+      "drawn": [
+        {
+          "id": "forge_furnace",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_wall",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_bench",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_banner",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_sparks",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_post",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_mount",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_left",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_right",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_hub",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_next",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_pause",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_gear",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_chain",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tool_shuffle_ready",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tool_swap_ready",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tool_bomb_ready",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_rail",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_score",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_best",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_rush",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_bar_rim",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_1",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_2",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_3",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_4",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_5",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_6",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_dividers",
+          "offsetX": 0,
+          "angle": 0
+        }
+      ],
+      "fields": [],
+      "grip": [
+        425.5,
+        339,
+        112
+      ]
+    },
+    {
+      "file": "proofs/emerald.png",
+      "level": "emerald",
+      "blank": false,
+      "sha256": "cdb1018380a50888b274573f9a4c8ecb6934a65a5191ae90b92b5076a137935d",
+      "drawn": [
+        {
+          "id": "forge_furnace",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_wall",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_bench",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_banner_event",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_sparks",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_post",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_mount",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_left",
+          "offsetX": 0,
+          "angle": -4.9337644745622
+        },
+        {
+          "id": "claw_right",
+          "offsetX": 0,
+          "angle": 4.9337644745622
+        },
+        {
+          "id": "claw_hub",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_next",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_pause",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_gear",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_chain",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tool_shuffle_ready",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tool_swap_locked",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tool_bomb_ready",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_rail",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_score",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_best",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_rush",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_bar_rim",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_1",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_2",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_3",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_4",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_5",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_6",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_dividers",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_pause",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_gear",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chain",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_fire",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_clock",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_shuffle",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_bomb",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_1",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_2",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_3",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_4",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_5",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_lock",
+          "offsetX": 242,
+          "angle": 0
+        }
+      ],
+      "fields": [
+        {
+          "field": "SCORE",
+          "text": "SCORE",
+          "cx": 126,
+          "cy": 95,
+          "width": 90.23999919891358,
+          "inkHeight": 19,
+          "scale": 1
+        },
+        {
+          "field": "score",
+          "text": "318,750",
+          "cx": 130,
+          "cy": 143,
+          "width": 171.2100025177002,
+          "inkHeight": 40,
+          "scale": 1
+        },
+        {
+          "field": "BEST",
+          "text": "BEST",
+          "cx": 328,
+          "cy": 97,
+          "width": 62.48000011444092,
+          "inkHeight": 18,
+          "scale": 1
+        },
+        {
+          "field": "best",
+          "text": "410,650",
+          "cx": 330,
+          "cy": 139,
+          "width": 126.77000064849854,
+          "inkHeight": 27,
+          "scale": 1
+        },
+        {
+          "field": "mode",
+          "text": "FEVER",
+          "cx": 508,
+          "cy": 97,
+          "width": 84.8236717762695,
+          "inkHeight": 18.61242361599596,
+          "scale": 0.9796012429471558
+        },
+        {
+          "field": "timer",
+          "text": "0:42",
+          "cx": 515,
+          "cy": 140,
+          "width": 83.98000049591064,
+          "inkHeight": 24,
+          "scale": 1
+        },
+        {
+          "field": "NEXT",
+          "text": "NEXT",
+          "cx": 633,
+          "cy": 94,
+          "width": 64.26999969482422,
+          "inkHeight": 16,
+          "scale": 1
+        },
+        {
+          "field": "CHAIN",
+          "text": "CHAIN",
+          "cx": 143,
+          "cy": 250,
+          "width": 102.82167933312775,
+          "inkHeight": 22.785418544786044,
+          "scale": 0.9906703715124368
+        },
+        {
+          "field": "chain",
+          "text": "×12",
+          "cx": 231,
+          "cy": 250,
+          "width": 61.550137847530294,
+          "inkHeight": 28.79117775806122,
+          "scale": 0.8997243049394131
+        },
+        {
+          "field": "shuffle",
+          "text": "Shuffle",
+          "cx": 186,
+          "cy": 1579,
+          "width": 111.19999965667725,
+          "inkHeight": 24,
+          "scale": 1
+        },
+        {
+          "field": "swap",
+          "text": "Swap",
+          "cx": 426,
+          "cy": 1582,
+          "width": 86.32999877929687,
+          "inkHeight": 30,
+          "scale": 1
+        },
+        {
+          "field": "bomb",
+          "text": "Bomb",
+          "cx": 672,
+          "cy": 1579,
+          "width": 92.06000022888183,
+          "inkHeight": 24,
+          "scale": 1
+        }
+      ],
+      "grip": [
+        425.5,
+        339.9,
+        94
+      ]
+    },
+    {
+      "file": "proofs/gold.png",
+      "level": "gold",
+      "blank": false,
+      "sha256": "b5ba44f9c11d44f175dc3db653d4725f5a4eca37f53a851ad1ea58916d3ab023",
+      "drawn": [
+        {
+          "id": "forge_furnace",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_wall",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_bench",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_banner",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_sparks",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_post",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_mount",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_left",
+          "offsetX": 0,
+          "angle": -4.9337644745622
+        },
+        {
+          "id": "claw_right",
+          "offsetX": 0,
+          "angle": 4.9337644745622
+        },
+        {
+          "id": "claw_hub",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_next",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_pause",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_gear",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_chain",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tool_shuffle_ready",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tool_swap_ready",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tool_bomb_locked",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_rail",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_score",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_best",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_rush",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_bar_rim",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_1",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_2",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_3",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_4",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_5",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_6",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_dividers",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_pause",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_gear",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chain",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_fire",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_clock",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_shuffle",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_swap",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_1",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_2",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_3",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_4",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_5",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_lock",
+          "offsetX": 487,
+          "angle": 0
+        }
+      ],
+      "fields": [
+        {
+          "field": "SCORE",
+          "text": "SCORE",
+          "cx": 126,
+          "cy": 95,
+          "width": 90.23999919891358,
+          "inkHeight": 19,
+          "scale": 1
+        },
+        {
+          "field": "score",
+          "text": "42,850",
+          "cx": 130,
+          "cy": 143,
+          "width": 158.37000274658203,
+          "inkHeight": 40,
+          "scale": 1
+        },
+        {
+          "field": "BEST",
+          "text": "BEST",
+          "cx": 328,
+          "cy": 97,
+          "width": 62.48000011444092,
+          "inkHeight": 18,
+          "scale": 1
+        },
+        {
+          "field": "best",
+          "text": "224,600",
+          "cx": 330,
+          "cy": 139,
+          "width": 132.1399995803833,
+          "inkHeight": 27,
+          "scale": 1
+        },
+        {
+          "field": "mode",
+          "text": "RUSH",
+          "cx": 508,
+          "cy": 97,
+          "width": 74.1200008392334,
+          "inkHeight": 19,
+          "scale": 1
+        },
+        {
+          "field": "timer",
+          "text": "1:51",
+          "cx": 515,
+          "cy": 140,
+          "width": 63.640000343322754,
+          "inkHeight": 24,
+          "scale": 1
+        },
+        {
+          "field": "NEXT",
+          "text": "NEXT",
+          "cx": 633,
+          "cy": 94,
+          "width": 64.26999969482422,
+          "inkHeight": 16,
+          "scale": 1
+        },
+        {
+          "field": "CHAIN",
+          "text": "CHAIN",
+          "cx": 143,
+          "cy": 250,
+          "width": 102.82167933312775,
+          "inkHeight": 22.785418544786044,
+          "scale": 0.9906703715124368
+        },
+        {
+          "field": "chain",
+          "text": "×5",
+          "cx": 231,
+          "cy": 250,
+          "width": 54.04999923706055,
+          "inkHeight": 32,
+          "scale": 1
+        },
+        {
+          "field": "shuffle",
+          "text": "Shuffle",
+          "cx": 186,
+          "cy": 1579,
+          "width": 111.19999965667725,
+          "inkHeight": 24,
+          "scale": 1
+        },
+        {
+          "field": "swap",
+          "text": "Swap",
+          "cx": 426,
+          "cy": 1582,
+          "width": 86.32999877929687,
+          "inkHeight": 30,
+          "scale": 1
+        },
+        {
+          "field": "bomb",
+          "text": "Bomb",
+          "cx": 672,
+          "cy": 1579,
+          "width": 92.06000022888183,
+          "inkHeight": 24,
+          "scale": 1
+        }
+      ],
+      "grip": [
+        425.5,
+        339.9,
+        94
+      ]
+    },
+    {
+      "file": "proofs/frost.png",
+      "level": "frost",
+      "blank": false,
+      "sha256": "c459c34eab16bdecc35d1c5c884c3f5d8113e8412f4f0bceabcae26ed36970d7",
+      "drawn": [
+        {
+          "id": "forge_furnace",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_wall",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_bench",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_banner",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "forge_sparks",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_post",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_mount",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "claw_left",
+          "offsetX": 0,
+          "angle": -9.297839405714404
+        },
+        {
+          "id": "claw_right",
+          "offsetX": 0,
+          "angle": 9.297839405714404
+        },
+        {
+          "id": "claw_hub",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_next",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_pause",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_gear",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_chain",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tool_shuffle_locked",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tool_swap_ready",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tool_bomb_ready",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_rail",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_score",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_best",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_rush",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_bar_rim",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_1",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_2",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_3",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_4",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_5",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "tier_well_6",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "hud_dividers",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_pause",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_gear",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chain",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_fire",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_clock",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_swap",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_bomb",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_1",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_2",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_3",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_4",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_chevron_5",
+          "offsetX": 0,
+          "angle": 0
+        },
+        {
+          "id": "icon_lock",
+          "offsetX": 0,
+          "angle": 0
+        }
+      ],
+      "fields": [
+        {
+          "field": "SCORE",
+          "text": "SCORE",
+          "cx": 126,
+          "cy": 95,
+          "width": 90.23999919891358,
+          "inkHeight": 19,
+          "scale": 1
+        },
+        {
+          "field": "score",
+          "text": "76,230",
+          "cx": 130,
+          "cy": 143,
+          "width": 152.34000205993652,
+          "inkHeight": 40,
+          "scale": 1
+        },
+        {
+          "field": "BEST",
+          "text": "BEST",
+          "cx": 328,
+          "cy": 97,
+          "width": 62.48000011444092,
+          "inkHeight": 18,
+          "scale": 1
+        },
+        {
+          "field": "best",
+          "text": "246,400",
+          "cx": 330,
+          "cy": 139,
+          "width": 134.47999973297118,
+          "inkHeight": 27,
+          "scale": 1
+        },
+        {
+          "field": "mode",
+          "text": "RUSH",
+          "cx": 508,
+          "cy": 97,
+          "width": 74.1200008392334,
+          "inkHeight": 19,
+          "scale": 1
+        },
+        {
+          "field": "timer",
+          "text": "0:56",
+          "cx": 515,
+          "cy": 140,
+          "width": 84.99000072479248,
+          "inkHeight": 24,
+          "scale": 1
+        },
+        {
+          "field": "NEXT",
+          "text": "NEXT",
+          "cx": 633,
+          "cy": 94,
+          "width": 64.26999969482422,
+          "inkHeight": 16,
+          "scale": 1
+        },
+        {
+          "field": "CHAIN",
+          "text": "CHAIN",
+          "cx": 143,
+          "cy": 250,
+          "width": 102.82167933312775,
+          "inkHeight": 22.785418544786044,
+          "scale": 0.9906703715124368
+        },
+        {
+          "field": "chain",
+          "text": "×3",
+          "cx": 231,
+          "cy": 250,
+          "width": 53.19999885559082,
+          "inkHeight": 33,
+          "scale": 1
+        },
+        {
+          "field": "shuffle",
+          "text": "Shuffle",
+          "cx": 186,
+          "cy": 1579,
+          "width": 111.19999965667725,
+          "inkHeight": 24,
+          "scale": 1
+        },
+        {
+          "field": "swap",
+          "text": "Swap",
+          "cx": 426,
+          "cy": 1582,
+          "width": 86.32999877929687,
+          "inkHeight": 30,
+          "scale": 1
+        },
+        {
+          "field": "bomb",
+          "text": "Bomb",
+          "cx": 672,
+          "cy": 1579,
+          "width": 92.06000022888183,
+          "inkHeight": 24,
+          "scale": 1
+        }
+      ],
+      "grip": [
+        425.5,
+        340.06,
+        78
+      ]
+    }
+  ]
+}

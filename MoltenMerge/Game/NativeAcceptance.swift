@@ -60,46 +60,40 @@ enum NativeAcceptance {
         }
     }
 
-    /// Score/BEST/RUSH fit their fused design-kit segments at the
-    /// narrowest phone (360pt) at their scale floors: score 21pt
-    /// rounded bold at 0.5 in the score segment, BEST/RUSH labels
-    /// 10pt black and values 16pt rounded bold at 0.5 in theirs
-    /// (label above value now, not inline). 7-digit values included.
-    /// Segment widths come from HUDParams — the same numbers the
-    /// view allocates, so check and view cannot drift.
+    /// Live HUD text fits the painted plates at the narrowest
+    /// phone (360pt): each manifest text field measured with
+    /// real font metrics at sizePx * s (s = 360/852), against
+    /// maxWidth * s at the view's 0.5 minimumScaleFactor floor.
+    /// Field specs come from KitLayout — the same numbers the
+    /// view renders with, so check and view cannot drift.
     static func hudScoreColumnFits() -> Bool {
         func textWidth(_ text: String, _ font: UIFont) -> CGFloat {
             (text as NSString).size(withAttributes: [.font: font]).width
         }
-        func roundedFont(_ size: CGFloat) -> UIFont {
-            let descriptor = UIFont.systemFont(ofSize: size, weight: .bold)
-                .fontDescriptor.withDesign(.rounded)
-            return descriptor.map { UIFont(descriptor: $0, size: size) }
-                ?? UIFont.systemFont(ofSize: size, weight: .bold)
+        let s = KitLayout.scale(screenWidth: 360)
+        let fields: [(String, String)] = [
+            ("SCORE", "SCORE"), ("score", "9,999,999"),
+            ("BEST", "BEST"), ("best", "9,999,999"),
+            ("mode", "FEVER"), ("timer", "1:51"),
+            ("NEXT", "NEXT"),
+        ]
+        return fields.allSatisfy { field, sample in
+            guard let spec = KitLayout.textFields[field] else { return false }
+            let font = UIFont.systemFont(ofSize: spec.sizePx * s,
+                                         weight: .bold)
+            let tracking = spec.trackingPx * s
+                * CGFloat(max(sample.count - 1, 0))
+            return (textWidth(sample, font) + tracking) * 0.5
+                <= spec.maxWidth * s
         }
-        let widths = HUDParams.standard.segmentWidths(screenWidth: 360)
-        let scoreFits = ["189,440", "1,000,000", "9,999,999"].allSatisfy {
-            textWidth($0, roundedFont(DesignTokens.scoreSize)) * 0.5
-                <= widths.score
-        }
-        let labelFont = UIFont.systemFont(
-            ofSize: DesignTokens.labelSize, weight: .black)
-        let valueFont = roundedFont(DesignTokens.segmentValueSize)
-        let bestFits = textWidth("BEST", labelFont) <= widths.best
-            && ["189,440", "9,999,999"].allSatisfy {
-                textWidth($0, valueFont) * 0.5 <= widths.best
-            }
-        let rushFits = textWidth("RUSH", labelFont) + 12 <= widths.rush
-            && ["72,300", "9,999,999"].allSatisfy {
-                textWidth($0, valueFont) * 0.5 <= widths.rush
-            }
-        return scoreFits && bestFits && rushFits
     }
 
-    /// Design-kit contract (Dec 15): four variants from the same
-    /// components, locked anchors, chain pill threshold, large tier
-    /// orbs, mixed tool states, four-prong claw geometry + nodes,
-    /// texture-slot fallback, event variant = parameters only.
+    /// Painted design-kit contract (kit-01, Dec 15): four
+    /// variants from the same painted components, all 141 parts
+    /// resolve per theme, locked HUD/footer anchors, anchoring
+    /// math, chain pill threshold, painted tier wells, tool
+    /// states, claw grip pose + painted nodes, texture-slot
+    /// fallback, emerald event = classic parts + event banner.
     static func designKitChecks() -> [String: Bool] {
         var checks: [String: Bool] = [:]
         let variants = LevelVariant.all
@@ -108,57 +102,156 @@ enum NativeAcceptance {
             && Set(variants.map(\.id)).count == 4
             && variants.map(\.stagingArgument) == [
                 "--show-design-kit-classic", "--show-design-kit-gold",
-                "--show-design-kit-frost", "--show-design-kit-ember-festival"]
+                "--show-design-kit-frost", "--show-design-kit-emerald"]
             && LevelVariant.staged(from: ["--show-design-kit-gold"])?.id == "gold"
+            && LevelVariant.staged(from: ["--show-design-kit-emerald"])?.id
+                == "emerald"
             && LevelVariant.staged(from: ["--show-design-kit-nope"]) == nil
+            && variants.allSatisfy { $0.isStaged }
+            && !LevelVariant.live(theme: .classic,
+                                  backgroundStyle: .classic,
+                                  glowLevel: 0,
+                                  bannerText: "MOLTEN\nFORGE").isStaged
+        // Every painted part resolves in every theme (141 images),
+        // and the three themes are distinct art, not one set
+        // renamed: a sample part's bytes differ across themes.
+        checks["design_kit_painted_parts_resolve_all_themes"] =
+            KitLayout.parts.count == 47
+            && DesignThemeKind.allCases.count == 3
+            && DesignThemeKind.allCases.allSatisfy {
+                KitLayout.allPartsResolve(theme: $0)
+            }
+            && KitLayout.image(theme: .classic, id: "claw_left")?
+                .pngData() != KitLayout.image(theme: .frost,
+                                              id: "claw_left")?.pngData()
+            && KitLayout.image(theme: .classic, id: "hud_score")?
+                .pngData() != KitLayout.image(theme: .gold,
+                                              id: "hud_score")?.pngData()
         let hud = HUDParams.standard
-        let widths360 = hud.segmentWidths(screenWidth: 360)
-        let widths393 = hud.segmentWidths(screenWidth: 393)
+        let s393 = KitLayout.scale(screenWidth: 393)
+        let scorePlate = KitLayout.part("hud_score")
         checks["design_kit_hud_anchors_locked"] =
             hud.totalHeight == 82
             && DesignTokens.footerHeight == 94
-            && DesignTokens.toolPlateHeight == 52
-            && DesignTokens.tierStripHeight == 34
-            && abs(widths360.score + widths360.best + widths360.rush - 188) < 0.01
-            && widths393.score > widths360.score
-            && widths360.score > widths360.best
-            && widths360.best > widths360.rush
-            && widths360.rush > 50
+            && MergeScene.hudHeight == 82
+            && MergeScene.footerActualHeight == 94
+            // Painted plate row fits row 1 at frame scale: plate
+            // top y=67 lands 1pt in, bottom 1 + 114*s <= 54.
+            && scorePlate?.y == 67
+            && 1 + (scorePlate?.h ?? 0) * s393 <= hud.row1Height
+            && KitLayout.nextSlot.x == 632
+            && KitLayout.nextSlot.diameter == 40
+        // Anchoring math: s = W/852 top-anchored; bench
+        // bottom-anchored y' = y*s + (H - 1846*s) lands its
+        // bottom on the screen bottom; the tools+tier group
+        // fit-scales uniformly into the 94pt footer.
+        let bench = KitLayout.part("forge_bench")
+        let benchY = bench.map {
+            KitLayout.bottomAnchoredY($0, scale: s393, screenHeight: 759)
+        } ?? -1
+        let bottomScale = KitLayout.bottomChromeScale(
+            screenWidth: 393, bandHeight: DesignTokens.footerHeight)
+        checks["design_kit_anchoring_math"] =
+            abs(s393 - 393.0 / 852.0) < 0.0001
+            && bench != nil
+            && abs(benchY + (bench?.h ?? 0) * s393 - 759) < 0.01
+            && abs(KitLayout.bottomGroupHeightPx * bottomScale - 94) < 0.01
+            && bottomScale < s393
+            && KitLayout.bottomGroupTopPx == 1469
         checks["design_kit_chain_pill_threshold"] =
             !hud.chainPillVisible(chain: 0)
             && !hud.chainPillVisible(chain: 1)
             && hud.chainPillVisible(chain: 2)
             && hud.chainPillVisible(chain: 8)
-            && LevelVariant.emberFestival.staging.chain == 8
+            && LevelVariant.emerald.staging.chain == 8
+            && KitLayout.part("hud_chain")?.y == 199
+            && KitLayout.chainPartIDs.allSatisfy {
+                KitLayout.image(theme: .classic, id: $0) != nil
+            }
         let strip = TierStripParams.standard
-        checks["design_kit_tier_orb_sizes_large"] =
-            strip.orbDiameters.count == BlobTier.allCases.count
-            && strip.orbDiameters.allSatisfy { $0 >= 20 }
-            && strip.diameter(for: .prism) == 30
-            && strip.diameter(for: .spark) == 20
-            && strip.contentWidth(labelWidth: 40) <= 360
+        checks["design_kit_tier_wells_painted"] =
+            strip.orbDiametersPx == [54, 60, 62, 69, 79, 87]
+            && KitLayout.tierSlots.count == BlobTier.allCases.count
+            && zip(KitLayout.tierSlots, strip.orbDiametersPx)
+                .allSatisfy { $0.2 == $1 }
+            // Largest well orb stays large in the footer band.
+            && strip.diameterPx(for: .prism) * bottomScale >= 24
+            && strip.diameterPx(for: .spark) * bottomScale >= 15
+            && KitLayout.tierPartIDs.allSatisfy { id in
+                DesignThemeKind.allCases.allSatisfy {
+                    KitLayout.image(theme: $0, id: id) != nil
+                }
+            }
         checks["design_kit_tool_states_mixed_event"] =
-            LevelVariant.emberFestival.staging.state(for: .shuffle) == .used
-            && LevelVariant.emberFestival.staging.state(for: .swap) == .ready
-            && LevelVariant.emberFestival.staging.state(for: .bomb) == .ready
+            LevelVariant.emerald.staging.state(for: .shuffle) == .ready
+            && LevelVariant.emerald.staging.state(for: .swap) == .locked
+            && LevelVariant.emerald.staging.state(for: .bomb) == .ready
+            && LevelVariant.classic.staging.toolStates.values
+                .allSatisfy { $0 == .ready }
+            && LevelVariant.gold.staging.state(for: .bomb) == .locked
+            && LevelVariant.frost.staging.state(for: .shuffle) == .locked
             && ToolPlateState.live(earned: false, used: false) == .locked
             && ToolPlateState.live(earned: true, used: false) == .ready
             && ToolPlateState.live(earned: true, used: true) == .used
+            // Ready and locked are distinct painted plates; the
+            // locked glyph is the padlock.
+            && JarTool.allCases.allSatisfy { tool in
+                KitLayout.toolPlateID(tool: tool, state: .ready)
+                    != KitLayout.toolPlateID(tool: tool, state: .locked)
+                    && KitLayout.toolIconID(tool: tool, state: .locked)
+                        == "icon_lock"
+                    && KitLayout.toolIconID(tool: tool, state: .ready)
+                        == "icon_\(tool.rawValue)"
+            }
         let claw = ClawParams.standard
+        // Grip pose angles match claw-guide.md's measured table
+        // (canvas degrees, sign-flipped into SpriteKit space).
+        func poseDegrees(_ diameter: CGFloat) -> (CGFloat, CGFloat) {
+            let pose = KitLayout.gripPose(diameterPx: diameter)
+            return (pose.leftAngle * 180 / .pi, pose.orbCenterY)
+        }
+        let pose78 = poseDegrees(78)
+        let pose94 = poseDegrees(94)
+        let pose112 = poseDegrees(112)
         checks["design_kit_claw_geometry_locked"] =
-            claw.prongCount == 4
+            claw.prongCount == 2
             && claw.halfWidth == MergeScene.clawHalfWidth
-            && claw.topOffset == 26
             && claw.gripScale == 0.88
             && variants.allSatisfy { $0.claw == claw }
-        checks["design_kit_claw_nodes_four_prongs"] = variants.allSatisfy { variant in
+            && abs(pose78.0 - 9.29784) < 0.001
+            && abs(pose78.1 - 340.06) < 0.01
+            && abs(pose94.0 - 4.93376) < 0.001
+            && abs(pose94.1 - 339.90) < 0.01
+            && abs(pose112.0) < 0.001
+            && abs(pose112.1 - 339) < 0.01
+            // Held-tier grip diameters clamp into the pose range.
+            && KitLayout.gripDiameterPx(displayDiameter: 24.64,
+                                        scale: s393) == 78
+            && KitLayout.gripDiameterPx(displayDiameter: 63.36,
+                                        scale: s393) == 112
+        checks["design_kit_claw_nodes_painted"] = variants.allSatisfy { variant in
             let node = GlassRenderer.dropperContents(
                 radius: BlobTier.ruby.radius, tier: .ruby,
-                theme: variant.theme, variant: variant)
-            return ["//heldOrb", "//prongL", "//prongR",
-                    "//prongInnerL", "//prongInnerR",
-                    "//clawPost", "//clawMount", "//clawHub", "//clawGem"]
+                theme: variant.theme, variant: variant, frameWidth: 393)
+            let pose = KitLayout.gripPose(
+                diameterPx: variant.staging.gripDiameterPx)
+            let prongL = node.childNode(withName: "//prongL")
+            let prongR = node.childNode(withName: "//prongR")
+            return ["//heldOrb", "//paintedClaw", "//clawPost",
+                    "//clawMount", "//clawHub", "//claw_left",
+                    "//claw_right"]
                 .allSatisfy { node.childNode(withName: $0) != nil }
+                && prongL != nil && prongR != nil
+                && abs((prongL?.zRotation ?? 0) - pose.leftAngle) < 0.0001
+                && abs((prongR?.zRotation ?? 0) - pose.rightAngle) < 0.0001
+                // Shoulder pivots at the manifest frameAnchors,
+                // grip centre at the local origin.
+                && abs((prongL?.position.x ?? 0)
+                       - (384.5 - 425.5) * s393) < 0.01
+                && abs((prongR?.position.x ?? 0)
+                       - (466.5 - 425.5) * s393) < 0.01
+                && abs((prongL?.position.y ?? 0)
+                       - (pose.orbCenterY - 235) * s393) < 0.01
         }
         var overrideSlot = DesignTextureSlot.clawPlate
         overrideSlot.overrideImage = UIImage()
@@ -173,19 +266,24 @@ enum NativeAcceptance {
             LevelVariant.classic.backdrop.bannerText == "MOLTEN\nFORGE"
             && LevelVariant.gold.backdrop.bannerText == "GOLDEN\nFORGE"
             && LevelVariant.frost.backdrop.bannerText == "FROST\nFORGE"
-            && LevelVariant.emberFestival.backdrop.bannerText == "EMBER\nFESTIVAL"
-            && LevelVariant.emberFestival.backdrop.bannerTintHex != nil
-            && LevelVariant.emberFestival.backdrop.furnaceIntensity
-                > LevelVariant.classic.backdrop.furnaceIntensity
+            && LevelVariant.emerald.backdrop.bannerText == "EMERALD\nRUN"
+            && LevelVariant.emerald.backdrop.eventBanner
+            && !LevelVariant.classic.backdrop.eventBanner
+            && KitLayout.backdropPartIDs(eventBanner: true)
+                .contains("forge_banner_event")
+            && KitLayout.backdropPartIDs(eventBanner: false)
+                .contains("forge_banner")
             && LevelVariant.gold.palette != LevelVariant.classic.palette
             && LevelVariant.frost.palette != LevelVariant.classic.palette
         checks["design_kit_event_variant_same_components"] =
-            LevelVariant.emberFestival.hud == LevelVariant.classic.hud
-            && LevelVariant.emberFestival.tools == LevelVariant.classic.tools
-            && LevelVariant.emberFestival.tierStrip == LevelVariant.classic.tierStrip
-            && LevelVariant.emberFestival.claw == LevelVariant.classic.claw
-            && LevelVariant.emberFestival.staging.score
+            LevelVariant.emerald.hud == LevelVariant.classic.hud
+            && LevelVariant.emerald.tools == LevelVariant.classic.tools
+            && LevelVariant.emerald.tierStrip == LevelVariant.classic.tierStrip
+            && LevelVariant.emerald.claw == LevelVariant.classic.claw
+            && LevelVariant.emerald.kind == LevelVariant.classic.kind
+            && LevelVariant.emerald.staging.score
                 != LevelVariant.classic.staging.score
+            && LevelVariant.emerald.staging.modeLabel == "FEVER"
         return checks
     }
     private static var ran = false

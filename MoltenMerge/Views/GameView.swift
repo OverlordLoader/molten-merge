@@ -1556,10 +1556,11 @@ struct GameView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .top) {
-                // Design-kit procedural forge backdrop behind a
-                // transparent SpriteView (furnace left, banner
-                // right, bench, vignette — BackdropParams).
-                DesignBackdropView(variant: designVariant)
+                // Painted kit forge backdrop behind a transparent
+                // SpriteView (furnace left, banner right, bench
+                // bottom-anchored, sparks — BackdropParams).
+                DesignBackdropView(variant: designVariant,
+                                   safeTop: geo.safeAreaInsets.top)
                     .ignoresSafeArea()
                 SpriteView(scene: viewModel.scene(for: geo.size, safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom),
                            options: [.allowsTransparency])
@@ -1643,68 +1644,65 @@ struct GameView: View {
                 HUDView(viewModel: viewModel, variant: designVariant,
                         stagedVariant: stagedVariant)
                     .fixedSize(horizontal: false, vertical: true)
-                // EXCEED 2's rising flame column is REMOVED (Package F,
-                // defect f — it was clipped at the right screen edge).
-                // The chain lives in the headspace badge (scene, left of
-                // the claw) and the status line; the flame column's job
-                // is done by those two, without covering the pile.
-                // The Bomb bar and Quench button live in the HUD
-                // row-2 notification slot, never here, so no
-                // conditional row can grow the footer into the jar.
-                // Footer is ALWAYS 94pt (Package P: tools 52 +
-                // bottom 2 + spacing 2 + tier strip 34 + bottom 4);
-                // the scene reserves 104pt below the jar foot, so
-                // the foot sits 14pt clear of the tools row.
-                VStack(spacing: 2) {
+                // Painted CHAIN pill at its manifest position
+                // (top-anchored below the HUD band, left), live
+                // from the combo count, visible at the kit
+                // threshold. EXCEED 2's rising flame column stays
+                // removed; the pill never covers the pile centre.
+                let chainCount = stagedVariant?.staging.chain
+                    ?? viewModel.combo
+                if designVariant.hud.chainPillVisible(chain: chainCount) {
+                    DesignChainPill(variant: designVariant,
+                                    chain: chainCount,
+                                    screenWidth: geo.size.width)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                // Footer is ALWAYS 94pt: the painted tool plates
+                // + tier rail as one bottom-anchored group
+                // fit-scaled into the band (KitLayout); the scene
+                // reserves 104pt below the jar foot, so the foot
+                // sits 14pt clear of the chrome. Jar tools: all
+                // three, always visible during a run — a locked
+                // tool shows the locked plate + padlock and
+                // tapping it explains its earning rule; a ready
+                // tool is highlighted; a used one is dimmed with
+                // a check. Per-tool state, never a shared badge.
+                VStack(spacing: 0) {
                     Spacer()
-                    // Jar tools: all three, always visible during a
-                    // run — never covering physics, below the jar.
-                    // Each (width - 30) / 3 x 52pt. A locked tool is dimmed
-                    // with a lock; tapping it explains its earning rule
-                    // in the notification slot (review §4D). A ready
-                    // tool is highlighted; a used one shows a checkmark.
-                    // Per-tool state, never a shared "1 USE LEFT" badge
-                    // (Package F delegated decision: one use of EACH
-                    // tool per run — the mock's shared badge was drawn
-                    // under the overridden one-total reading).
-                    if !viewModel.isGameOver {
-                        let toolWidth = designVariant.tools
-                            .plateWidth(screenWidth: geo.size.width)
-                        HStack(spacing: designVariant.tools.spacing) {
-                            ForEach(JarTool.allCases) { tool in
-                                let earned = viewModel.earnedTools.contains(tool)
-                                let used = viewModel.usedTools.contains(tool)
-                                let ready = earned && !used
-                                let state = stagedVariant?.staging.state(for: tool)
-                                    ?? ToolPlateState.live(earned: earned, used: used)
-                                let stateText = used ? "Used." : (earned ? "Ready." : "Locked. " + tool.earningRule)
-                                // Design-kit octagonal beveled plate:
-                                // ready/locked/used/pressed states
-                                // from ToolPlateState; action and
-                                // accessibility unchanged.
-                                DesignToolPlate(
-                                    variant: designVariant, tool: tool,
-                                    state: state, width: toolWidth,
-                                    accessibilityLabel: tool.name + " tool: "
-                                        + tool.detail + " " + stateText) {
-                                    SoundManager.shared.play(.click)
-                                    Haptics.selection()
-                                    if !earned {
-                                        viewModel.showNotification(tool.earningRule, priority: 1)
-                                    } else if ready {
-                                        _ = viewModel.useTool(tool)
-                                    }
-                                }
+                    DesignBottomChromeView(
+                        variant: designVariant,
+                        showTools: !viewModel.isGameOver,
+                        state: { tool in
+                            stagedVariant?.staging.state(for: tool)
+                                ?? ToolPlateState.live(
+                                    earned: viewModel.earnedTools
+                                        .contains(tool),
+                                    used: viewModel.usedTools
+                                        .contains(tool))
+                        },
+                        accessibilityLabel: { tool in
+                            let earned = viewModel.earnedTools
+                                .contains(tool)
+                            let used = viewModel.usedTools.contains(tool)
+                            let stateText = used ? "Used."
+                                : (earned ? "Ready."
+                                   : "Locked. " + tool.earningRule)
+                            return tool.name + " tool: " + tool.detail
+                                + " " + stateText
+                        },
+                        action: { tool in
+                            SoundManager.shared.play(.click)
+                            Haptics.selection()
+                            let earned = viewModel.earnedTools
+                                .contains(tool)
+                            let used = viewModel.usedTools.contains(tool)
+                            if !earned {
+                                viewModel.showNotification(
+                                    tool.earningRule, priority: 1)
+                            } else if !used {
+                                _ = viewModel.useTool(tool)
                             }
-                        }
-                        .padding(.bottom, 2)
-                    }
-                    // Tier strip: the miniature progression ladder.
-                    // Bottom padding is 4, NOT safeBottom+4 — the
-                    // GeometryReader already sits inside the safe
-                    // area. Footer total 94pt; scene reserve 104pt.
-                    DesignTierStrip(variant: designVariant)
-                        .padding(.bottom, 4)
+                        })
                 }
             }
             .onAppear {
@@ -1867,22 +1865,36 @@ private struct HUDView: View {
     // design-kit capture (same components, parameters only).
     private var score: Int { stagedVariant?.staging.score ?? viewModel.score }
     private var best: Int { stagedVariant?.staging.best ?? viewModel.best }
-    private var rushBest: Int {
-        stagedVariant?.staging.rushBest ?? viewModel.bestRushScore
+    /// Painted mode/timer segment: staged kit values in a
+    /// capture; live, the segment keeps its existing semantics —
+    /// RUSH best in Classic/Rush/Daily, best clear time in
+    /// Rescue (Rush itself is untimed, Package F).
+    private var modeLabel: String {
+        if let stagedVariant { return stagedVariant.staging.modeLabel }
+        return viewModel.mode == .rescue ? "RESCUE" : "RUSH"
     }
-    private var chain: Int { stagedVariant?.staging.chain ?? viewModel.combo }
+    private var timerText: String {
+        if let stagedVariant { return stagedVariant.staging.timerText }
+        if viewModel.mode == .rescue {
+            return viewModel.bestRescueTime > 0
+                ? formatRescueTime(viewModel.bestRescueTime) : "--:--"
+        }
+        return viewModel.bestRushScore.formatted()
+    }
     private var nextTier: BlobTier {
         stagedVariant?.staging.nextTier ?? viewModel.nextTier
     }
 
     var body: some View {
-        // Design-kit HUD: fused score|best|rush plate, NEXT plate,
-        // pause + gear plates (row 1, 48pt); row-2 slot below
-        // (30pt) with the Forge button at its right end. Total is
-        // the locked 82pt anchor (2 + 48 + 2 + 30).
+        // Painted HUD: fused score|best|mode plates, NEXT plate,
+        // pause + gear plates (row 1, 54pt at frame scale);
+        // row-2 slot below (24pt) with the Forge button at its
+        // right end. Total is the locked 82pt anchor
+        // (2 + 54 + 2 + 24).
         DesignHUDView(
             variant: variant, score: score, best: best,
-            rushBest: rushBest, nextTier: nextTier,
+            modeLabel: modeLabel, timerText: timerText,
+            nextTier: nextTier,
             isPaused: viewModel.isPlayerPaused,
             onPause: { viewModel.togglePlayerPause() },
             onSettings: { viewModel.showSettings = true }
@@ -1916,7 +1928,7 @@ private struct HUDView: View {
             Image(systemName: "flame.fill")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundColor(Color(hex: variant.palette.accent))
-                .frame(width: HUDLayout.forgeButtonWidth, height: 26)
+                .frame(width: HUDLayout.forgeButtonWidth, height: 22)
                 .background {
                     OctagonShape(cut: 7)
                         .fill(DesignTokens.bevelGradient(variant.palette))
@@ -1933,8 +1945,8 @@ private struct HUDView: View {
     }
 
     /// Row-2 occupant, one at a time, priority order: Bomb bar >
-    /// Quench > notification pill > paused > CHAIN pill + retention
-    /// line > status + retention line. The row never changes height.
+    /// Quench > notification pill > paused > status + retention
+    /// line. The row never changes height.
     @ViewBuilder
     private var row2Occupant: some View {
         if viewModel.isBombTargeting {
@@ -1950,7 +1962,7 @@ private struct HUDView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .padding(.horizontal, 12)
-                .frame(height: 26)
+                .frame(height: 22)
                 .background(Color(hex: variant.palette.danger).opacity(0.85))
                 .clipShape(Capsule())
                 .overlay(Capsule().stroke(
@@ -1961,14 +1973,10 @@ private struct HUDView: View {
                 .font(.caption.weight(.black))
                 .foregroundColor(Color(hex: variant.palette.accent))
                 .lineLimit(1)
-        } else if variant.hud.chainPillVisible(chain: chain) {
-            DesignChainPill(variant: variant, chain: chain)
-            Text(retentionLine)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundColor(.white.opacity(0.92))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
         } else {
+            // The CHAIN pill renders at its painted manifest
+            // position below the HUD band (GameView overlay),
+            // not in this slot.
             statusLine
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)

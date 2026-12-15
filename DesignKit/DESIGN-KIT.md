@@ -426,3 +426,49 @@ rush on 1:12, tools ready/locked/ready. Zero new pixels.
     they reproduce exactly at frame scale, but alone they are not a single
     complete component. The kit + §6 slots are how the rest becomes buildable
     instead of another flat image.
+
+---
+
+## 9. Painted kit-01 integration (Dec 15, 2026)
+
+The §6 texture slots are filled by ChatGPT's painted kit-01
+(141 transparent PNGs, 47 ids × classic/gold/frost, 852×1846
+frame). Provenance: `DesignKit/kit-01/` (manifest, parts.csv,
+tokens, README coordinate contract, claw guide);
+`scripts/import-design-kit.py` re-imports a kit revision,
+hash-verifies every part against the manifest, copies parts
+byte-identical into `Assets.xcassets/kit-<theme>-<id>`, and
+regenerates the Swift part/text tables in `Game/DesignKit.swift`.
+
+Rendering: backdrop furnace/wall/banner/sparks, HUD plates,
+CHAIN pill top-anchored at s = screenWidth/852; bench
+bottom-anchored y' = y·s + (screenHeight − 1846·s); claw at
+frame scale about the grip centre, prongs rotating about their
+manifest frameAnchors for the held tier's grip diameter
+(78–112px pose range, claw-guide.md); live text over blank
+plates at manifest text positions; tool ready/locked painted
+plates + padlock glyph, used = locked plate dimmed with check,
+pressed = flash/dip overlay. Themes hot-swap classic/gold/
+frost; emerald event = classic parts + `forge_banner_event` +
+parameters (FEVER, chain ×8 in the staged capture, Swap
+locked). Staging: `--show-design-kit-{classic,gold,frost,
+emerald}`.
+
+Named deviations from the kit frame (live anchors win):
+- Tools + tier rail group fit-scales uniformly into the locked
+  94pt footer (scale 94/317 ≈ 0.297 at any phone width) instead
+  of frame scale — at frame scale the 146pt group would cover
+  the jar floor and pile, because the live jar sits lower than
+  the kit frame's jar. Jar geometry, footer reserve, and
+  aim/drop clearance are unchanged.
+- HUD plate row sits in the locked 82pt HUD band (row 1 54pt +
+  row-2 live slot 24pt); the CHAIN pill renders at its manifest
+  position below the band.
+- Grip pose clamps to 78–112px: Spark/Ember grip looser than
+  the orb, Flame exact, Ruby pads tuck under the orb.
+- Live mode/timer segment keeps existing semantics (RUSH best;
+  Rescue best clear time) — Rush is untimed; staged captures
+  show the kit levels' mode/timer values.
+- Painted banner carries the hammer emblem, no lettering;
+  run-context banner text is recorded in BackdropParams but
+  not rendered over the cloth.
