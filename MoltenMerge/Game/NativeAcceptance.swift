@@ -326,7 +326,9 @@ enum NativeAcceptance {
             let pose = KitLayout.gripPose(
                 diameterPx: KitLayout.gripDiameterPx(
                     displayDiameter: held.radius * 2 * claw.gripScale,
-                    scale: s393))
+                    scale: s393),
+                angleOffset: KitLayout.gripAngleOffset(
+                    for: DesignThemeKind(theme: variant.theme)))
             let prongL = node.childNode(withName: "//prongL")
             let prongR = node.childNode(withName: "//prongR")
             return ["//heldOrb", "//paintedClaw", "//clawPost",
@@ -447,21 +449,6 @@ enum NativeAcceptance {
         if let proof {
             vm.startLevelRun(proof)
         }
-        // Explicit timed-event case (Codex r24 P3): the
-        // generic proof above now resolves to Ladder 01 (name
-        // sort), an untimed non-event rung — Violet Fever pins
-        // the timed/event contract separately.
-        if let fever = catalog.first(
-            where: { $0.id == "violet-fever" }) {
-            vm.startLevelRun(fever)
-            checks["design_kit_level_timed_event_proof"] =
-                vm.activeLevel.isTimed
-                && vm.levelTimeRemaining != nil
-                && fever.eventBanner
-                && vm.levelModeLabel == "FEVER"
-        } else {
-            checks["design_kit_level_timed_event_proof"] = false
-        }
         checks["design_kit_level_json_apply_proof"] =
             classicToolsOK
             && proof != nil
@@ -490,10 +477,29 @@ enum NativeAcceptance {
             && JarTool.allCases.allSatisfy { tool in
                 guard let rule = proof?.toolRule(for: tool)
                 else { return false }
-                return vm.toolUsesRemaining(tool) == rule.maxUses
+                // Charges model (r24 P2-4): at run start the
+                // balance is exactly the authored starting
+                // grant; maxUses is the cap, not the grant.
+                return vm.toolUsesRemaining(tool) == rule.startingCount
                     && vm.earnedTools.contains(tool)
                         == (rule.startingCount > 0)
             }
+
+        // Explicit timed-event case (Codex r24 P3): the
+        // generic proof above now resolves to Ladder 01 (name
+        // sort), an untimed non-event rung — Violet Fever pins
+        // the timed/event contract separately.
+        if let fever = catalog.first(
+            where: { $0.id == "violet-fever" }) {
+            vm.startLevelRun(fever)
+            checks["design_kit_level_timed_event_proof"] =
+                vm.activeLevel.isTimed
+                && vm.levelTimeRemaining != nil
+                && fever.eventBanner
+                && vm.levelModeLabel == "FEVER"
+        } else {
+            checks["design_kit_level_timed_event_proof"] = false
+        }
 
         // Grip registration per droppable tier: nominal pad gap
         // within 0.5pt at 360/393/430pt widths, and the pose
@@ -1653,12 +1659,17 @@ enum NativeAcceptance {
             quenchScene.update(100)
             quenchScene.update(100.1)
             let quenchAvailableWhenCrowded = quenchVM.quenchAvailable
+            let toolBudgetBefore = JarTool.allCases.map {
+                quenchVM.toolUsesRemaining($0)
+            }
             let quenchUseOk = quenchVM.useQuench() == true && quenchVM.quenchActive
                 && quenchScene.physicsWorld.speed == 0
-            // The Quench is not a jar tool: using it leaves every tool
-            // budget untouched.
-            let quenchCostsNoToolBudget = JarTool.allCases.allSatisfy {
-                quenchVM.toolUsesRemaining($0) == JarTool.maxUsesPerToolPerRun
+            // The Quench is not a jar tool: using it leaves every
+            // tool charge untouched (r24 charges model: compare
+            // the balance before/after, not an absolute count).
+            let quenchCostsNoToolBudget = JarTool.allCases.indices.allSatisfy {
+                quenchVM.toolUsesRemaining(JarTool.allCases[$0])
+                    == toolBudgetBefore[$0]
             }
             // Package M (r4): full exclusivity matrix. Earn every
             // tool, then prove Swap/Shuffle/Bomb are all rejected

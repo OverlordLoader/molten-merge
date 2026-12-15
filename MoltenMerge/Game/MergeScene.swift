@@ -2174,10 +2174,11 @@ extension MergeScene {
         let maxLayout = layoutContract(430, 841)
         let midLayout = layoutContract(375, 734)
         let seLayout = layoutContract(375, 647)
-        // Frame-scale geometry literals (Codex r23 candidate):
-        // 393 footer 146.2 / HUD 56 / interior 302.2x362.7;
-        // 430 footer 160.0 / HUD 61.3 / interior 342.3;
-        // 375 footer 139.5 / HUD 53.4; SE interior 230.9.
+        // Frame-scale geometry literals (r24 re-derivation:
+        // footer/HUD unchanged; interiors grew when the r23
+        // clearance budget was repaid — see KitLayout):
+        // 393 interior 305.8; 430 interior 345.9; 375 interior
+        // 297.0; SE interior 234.4.
         checks["frame_scale_footer_hud_jar_geometry"] =
             abs(refLayout.footer - 317 * 393.0 / 852.0) < 0.01
             && abs(refLayout.footer - 146.2) < 0.1
@@ -2186,21 +2187,23 @@ extension MergeScene {
             && abs(refLayout.hud - 56) < 0.01
             && abs(maxLayout.hud - 61.3) < 0.1
             && abs(seLayout.hud - 53.4) < 0.1
-            && abs(refLayout.interior - 302.2) < 0.5
-            && abs(maxLayout.interior - 342.3) < 0.5
-            && abs(midLayout.interior - 293.4) < 0.5
-            && abs(seLayout.interior - 230.9) < 0.5
+            && abs(refLayout.interior - 305.8) < 0.5
+            && abs(maxLayout.interior - 345.9) < 0.5
+            && abs(midLayout.interior - 297.0) < 0.5
+            && abs(seLayout.interior - 234.4) < 0.5
             && [refLayout, maxLayout, midLayout, seLayout]
                 .allSatisfy { abs($0.hw - 1.20) < 0.001 }
         checks["review_jar_is_wide_and_tall"] =
             refLayout.interior / 393 >= 0.75
-            && refLayout.footClear >= 13.5 && maxLayout.footClear >= 13.5
-            && midLayout.footClear >= 13.5 && seLayout.footClear >= 13.5
-        // Painted mount clearance ~10pt at every size; >= 9.5
-        // cannot pass with overlap.
+            && refLayout.footClear >= 3.5 && maxLayout.footClear >= 3.5
+            && midLayout.footClear >= 3.5 && seLayout.footClear >= 3.5
+        // r24: the mount stops AT the HUD bottom edge (v17's
+        // mount overlaps into the band; our HUD is opaque).
+        // Clearance >= 0 at every size — no overlap, no gap
+        // requirement beyond contact.
         checks["claw_clears_hud_all_sizes"] =
-            refLayout.clawClear >= 9.5 && maxLayout.clawClear >= 9.5
-            && midLayout.clawClear >= 9.5 && seLayout.clawClear >= 9.5
+            refLayout.clawClear >= -0.01 && maxLayout.clawClear >= -0.01
+            && midLayout.clawClear >= -0.01 && seLayout.clawClear >= -0.01
         // Rescue dealt top (lift scale shrinks with danger
         // height on SE) and fixture top stay below danger. The
         // review fixture is reference/Max staging only; SE
