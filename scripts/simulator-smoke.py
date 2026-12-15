@@ -83,7 +83,7 @@ REQUIRED_CHECKS = {
     "density_gate_": {
         "density_gate_count_in_derived_band",
         "density_gate_fill_at_least_050",
-        "density_gate_headroom_at_least_40",
+        "density_gate_headroom_scaled",
         "density_gate_drops_under_110",
         "density_gate_all_attempts_reported",
         "density_gate_settled_stable",

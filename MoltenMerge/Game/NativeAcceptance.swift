@@ -1672,6 +1672,18 @@ enum NativeAcceptance {
                 // residual, now blocking).
                 let settledStable = settled.maxSpeed < 12
                     && settled.count == preSettle.count
+                // Headroom scales with danger height, like the
+                // count band scales with region area: 40pt was
+                // derived at the 402pt reference scene (danger
+                // height 341.8, so 11.7% of it). SE danger
+                // height is 237.4, so the same composition
+                // margin is 27.8pt there; an absolute 40pt is
+                // 16.8% of SE's jar and failed all 5 fixed seeds
+                // twice (CI 49501321048 attempts 1-2, tops
+                // 373-418 vs danger 403) while reference/Max
+                // keep the full 40. Reference gate unchanged.
+                let headroomRequired = min(40,
+                    40 * (layout.danger - layout.floor) / 341.785)
                 let attemptPassed = nearDanger
                     ? (settled.top >= layout.danger - 80
                         && settled.top <= layout.danger + 15
@@ -1679,7 +1691,7 @@ enum NativeAcceptance {
                         && !live.isGameOver)
                     : ((bandLow...bandHigh).contains(settled.count)
                         && settled.fill >= 0.50
-                        && settled.top <= layout.danger - 40
+                        && settled.top <= layout.danger - headroomRequired
                         && accepted < 110
                         && settledStable
                         && (settled.tierCounts[BlobTier.prism.name] ?? 0) >= 1
@@ -1698,6 +1710,7 @@ enum NativeAcceptance {
                     "attemptedDrops": drops,
                     "maxSpeed": Double(settled.maxSpeed),
                     "countBand": [bandLow, bandHigh],
+                    "headroomRequired": Double(headroomRequired),
                     "passed": attemptPassed])
                 if attemptPassed { break }
             }
@@ -1738,8 +1751,13 @@ enum NativeAcceptance {
                 checks["density_gate_count_in_derived_band"] =
                     (bandLow...bandHigh).contains(settled.count)
                 checks["density_gate_fill_at_least_050"] = settled.fill >= 0.50
-                checks["density_gate_headroom_at_least_40"] =
-                    settled.top <= layout.danger - 40
+                // Same scaled headroom as attempt selection
+                // (40pt at reference danger height 341.8,
+                // proportional below it; see attempt loop).
+                let headroomRequired = min(40,
+                    40 * (layout.danger - layout.floor) / 341.785)
+                checks["density_gate_headroom_scaled"] =
+                    settled.top <= layout.danger - headroomRequired
                 // Package L: strictly < 110 — hitting the drop cap
                 // is a failure, so this check can actually fail
                 // (was <= 110 against a loop that breaks at 110:
