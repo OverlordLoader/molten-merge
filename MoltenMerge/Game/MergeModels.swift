@@ -491,6 +491,10 @@ struct RunSnapshot: Codable {
     /// quench (which never survives a relaunch).
     var quenchEarned: Bool = false
     var quenchUsed: Bool = false
+    /// Authored level countdown remaining (r23 phase B). Nil for
+    /// untimed levels and for saves written before this field
+    /// existed (optional decodes as nil when absent).
+    var levelTimeRemaining: Double? = nil
 
     var isValid: Bool {
         version == 1 && score >= 0 && score <= 1_000_000_000 && blobs.count <= 500

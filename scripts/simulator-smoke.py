@@ -116,6 +116,14 @@ REQUIRED_CHECKS = {
         "design_kit_chain_mirrors_at_left_aim",
         "design_kit_dm_sans_bundled",
         "design_kit_staged_variant_applied",
+        # r23 phase B: level JSON authoring, grip registration,
+        # aim easing, demo mode resources.
+        "design_kit_level_json_bundled",
+        "design_kit_level_json_invalid_fallback",
+        "design_kit_level_json_apply_proof",
+        "design_kit_grip_registration_per_tier",
+        "design_kit_aim_easing_smooth",
+        "design_kit_demo_mode_resources",
     },
 }
 

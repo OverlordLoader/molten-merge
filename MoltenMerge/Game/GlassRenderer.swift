@@ -458,8 +458,10 @@ enum GlassRenderer {
     /// mechanism by default: post / mount / left+right prongs /
     /// hub sprites at frame scale s = frameWidth / 852, prongs
     /// rotating about their manifest shoulder frameAnchors for
-    /// the held tier's grip diameter (78...112px pose range,
-    /// KitLayout.gripPose). Local origin is the held orb's
+    /// the held tier's ACTUAL displayed diameter (grip
+    /// registration, KitLayout.gripPose — staging and production
+    /// share this contract; there is no staged grip diameter).
+    /// Local origin is the held orb's
     /// centre (the grip centre), so aim/drop geometry is
     /// unchanged: the orb spawns where the claw held it, at 0.88
     /// display scale. The painted post runs up behind the HUD
@@ -493,8 +495,6 @@ enum GlassRenderer {
         if let painted = paintedClawContents(
             kind: variant?.kind ?? DesignThemeKind(theme: theme),
             displayDiameter: displayRadius * 2,
-            stagedGripDiameterPx: variant?.isStaged == true
-                ? variant?.staging.gripDiameterPx : nil,
             frameWidth: frameWidth) {
             root.addChild(painted)
             held.zPosition = 23.5
@@ -743,11 +743,12 @@ enum GlassRenderer {
     /// (orbCenterY - frameY) * s (SpriteKit y-up).
     private static func paintedClawContents(
         kind: DesignThemeKind, displayDiameter: CGFloat,
-        stagedGripDiameterPx: CGFloat?, frameWidth: CGFloat) -> SKNode? {
+        frameWidth: CGFloat) -> SKNode? {
         let s = KitLayout.scale(screenWidth: frameWidth)
-        let gripPx = stagedGripDiameterPx
-            ?? KitLayout.gripDiameterPx(displayDiameter: displayDiameter,
-                                        scale: s)
+        // Grip registration: pose diameter = displayed held-orb
+        // diameter, every droppable tier, staging or production.
+        let gripPx = KitLayout.gripDiameterPx(
+            displayDiameter: displayDiameter, scale: s)
         let pose = KitLayout.gripPose(diameterPx: gripPx)
         let root = SKNode()
         root.name = "paintedClaw"
@@ -1611,6 +1612,31 @@ enum GlassRenderer {
             SKAction.removeFromParent(),
         ]))
         return root
+    }
+
+    /// Brief merge glow behind a newborn orb (r23 phase B
+    /// animation pass): additive soft dot, alpha 0.35, expands
+    /// 1.5x and fades in 0.28s, then removes itself. Sits under
+    /// the orb (z -1 relative to the world) so it reads as light
+    /// from the merge, never a cover over the pile. Caller
+    /// positions it; Reduce Motion callers skip it entirely.
+    static func mergeGlow(radius: CGFloat, color: SKColor) -> SKNode {
+        let glow = SKSpriteNode(
+            texture: softDotTexture,
+            size: CGSize(width: radius * 2.6, height: radius * 2.6))
+        glow.color = color
+        glow.colorBlendFactor = 1
+        glow.blendMode = .add
+        glow.alpha = 0.35
+        glow.zPosition = -1
+        glow.name = "mergeGlow"
+        let expand = SKAction.scale(to: 1.5, duration: 0.28)
+        expand.timingMode = .easeOut
+        glow.run(.sequence([
+            .group([expand, .fadeOut(withDuration: 0.28)]),
+            .removeFromParent(),
+        ]))
+        return glow
     }
 
     /// Expanding Supernova ring (Package H, review A3-15): a circle

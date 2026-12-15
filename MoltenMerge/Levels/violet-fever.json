@@ -1,0 +1,20 @@
+{
+  "id": "violet-fever",
+  "name": "Violet Fever",
+  "theme": "classic",
+  "eventBanner": true,
+  "bannerText": "VIOLET\nFEVER",
+  "modeLabel": "FEVER",
+  "target": { "type": "chain", "value": 6 },
+  "dropWeights": { "spark": 0.10, "ember": 0.20, "flame": 0.30, "ruby": 0.40 },
+  "tools": {
+    "shuffle": { "available": false, "startingCount": 0, "maxUses": 0 },
+    "swap": { "available": true, "startingCount": 1, "maxUses": 2 },
+    "bomb": { "available": true, "startingCount": 1, "maxUses": 1 }
+  },
+  "timer": { "mode": "countdown", "seconds": 180 },
+  "chain": { "comboWindowSeconds": 1.8, "heatThreshold": 4, "maxMultiplier": 12 },
+  "furnaceIntensity": 0.95,
+  "accentHex": "#B26BFF",
+  "bannerTintHex": "#5B2A86"
+}

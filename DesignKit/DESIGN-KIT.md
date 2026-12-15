@@ -379,12 +379,23 @@ composite. A composite cannot be built upon; slots can.
    banner + backdrop accent + row-2 pill + (optional) event skin.
 2. **Copy the token set** (`tokens.json`): duplicate palette/theme block,
    rename, change only §5 "changes" fields. Anchors/bounds/grip/danger untouched.
-3. **Level:** set target score/milestone, drop weights (within Spark…Ruby),
-   tool availability (ready/locked per tool), chain threshold. NOTE (r23):
-   native level JSON authoring (target/drop/timer parameters) is NOT
-   implemented — `LevelVariant` carries chrome/staging parameters only, and
-   Rush is untimed (no rush timer to set). This step is aspirational until
-   the level-data lane lands; do not claim it as delivered.
+3. **Level (implemented r23 phase B):** add one JSON file to
+   `MoltenMerge/Levels/` — no Swift, no project edit (folder
+   reference; `LevelCatalog` scans it at launch). Schema:
+   `id, name, theme, eventBanner, bannerText, modeLabel,
+   target {type: score|tier|chain|none, value, tier},
+   dropWeights` (Spark…Ruby only), `tools` per tool
+   `{available, startingCount, maxUses}`, `timer
+   {mode: untimed|countdown, seconds}` (Rush/FEVER untimed
+   unless data says countdown), `chain {comboWindowSeconds,
+   heatThreshold, maxMultiplier}`, optional `furnaceIntensity`,
+   `accentHex`, `bannerTintHex`. Applying a level (Forge →
+   Levels & Events) sets theme/banner/target/drop weights/tool
+   rules/timer/chain in the actual run. Invalid files are
+   skipped; unknown ids fall back to Classic. Validate with
+   `python3 scripts/verify-levels.py`. Bundled: classic, gold,
+   frost, emerald-fever (event), violet-fever (proof level —
+   JSON only, timed, ruby-heavy, Swap x2, no Shuffle).
 4. **Theme:** pick orb set (classic/gold/frost art already shipped) or define
    burst hexes per tier from sampled medians; set claw accent, HUD stroke,
    tool ready fill/stroke, theme wash, jar tint from §2.3 pattern
@@ -506,15 +517,42 @@ Implemented contract (r23 phase A, supersedes the Dec 15
   otherwise), so it never covers the claw mount.
 - **Live text is bundled DM Sans Bold** (`DMSans_700Bold.ttf`,
   OFL, UIAppFonts), the kit compositor font.
-- Grip pose still clamps to 78–112px: Spark/Ember grip looser
-  than the orb, Flame exact, Ruby pads tuck under the orb.
-  (Grip registration vs held-orb size is phase B, not fixed.)
+- **Grip registration (r23 phase B):** pose range extended
+  44–160px; grip diameter equals the held orb's displayed
+  diameter (radius x2 x0.88) for every droppable tier at
+  360/393/430pt widths — nominal pad gap 0.0pt per side
+  (acceptance `design_kit_grip_registration_per_tier`
+  recomputes the pad point from the pose angle). Staged
+  presets hold droppable tiers and use the same contract;
+  there is no staged grip diameter. `--show-grip-{spark,
+  ember,flame,ruby}` (DEBUG) stages each tier for captures.
+  Visual pad contact on glass is still phase C evidence, not
+  claimed here.
 - Painted banner carries the hammer emblem, no lettering;
   run-context banner text is recorded in BackdropParams but
   not rendered over the cloth. Palette/banner-tint parameters
   do not recolor painted PNGs.
-- Native level/event authoring by parameters (target/drop/
-  timer JSON) is NOT implemented; `LevelVariant` is chrome +
-  staging parameters, emerald FEVER is staging-only. Orb
-  art/tier-order vs v17 (green slot, faceted prism) is
-  unresolved. Neither is claimed as matching v17.
+- **Native level/event authoring (r23 phase B):** implemented
+  as JSON data (see §7 step 3). Emerald FEVER is a playable
+  production level (`emerald-fever.json`: event banner, chain
+  target x8, Shuffle+Bomb starting counts), not staging-only.
+  The four `LevelVariant` presets remain DEBUG capture
+  fixtures. Classic level follows the equipped theme cosmetic;
+  other levels pin their authored theme (Gold/Frost rows stay
+  locked in Forge until that theme is earned — no purchase
+  path). Timed levels count down in the HUD mode segment and
+  end the run at zero; untimed is the default contract.
+- **Animation pass (phase B):** claw aim eases toward the drag
+  target (exponential follow, ~45ms time constant, no snap;
+  drop spawns at the release column), prong open/close eased,
+  dropped orb starts at held 0.88 scale and settles to 1.0,
+  merge pop eased with a brief under-orb glow, CHAIN pill
+  springs in / count and mirror glide, NEXT orb cross-scales,
+  tool plate state fades. Reduce Motion disables aim easing
+  and pill motion.
+- **Demo mode (DEBUG `--show-demo`):** populated board, all
+  tools ready x3, live chain x4, Quench earned. In-memory
+  only, level selection not persisted, purchases remain
+  disabled; release builds ignore the argument.
+- Orb art/tier-order vs v17 (green slot, faceted prism) is
+  unresolved and not claimed as matching v17.

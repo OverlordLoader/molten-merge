@@ -1,0 +1,20 @@
+{
+  "id": "emerald-fever",
+  "name": "Emerald Run",
+  "theme": "classic",
+  "eventBanner": true,
+  "bannerText": "EMERALD\nRUN",
+  "modeLabel": "FEVER",
+  "target": { "type": "chain", "value": 8 },
+  "dropWeights": { "spark": 0.18, "ember": 0.26, "flame": 0.28, "ruby": 0.28 },
+  "tools": {
+    "shuffle": { "available": true, "startingCount": 1, "maxUses": 1 },
+    "swap": { "available": true, "startingCount": 0, "maxUses": 1 },
+    "bomb": { "available": true, "startingCount": 1, "maxUses": 1 }
+  },
+  "timer": { "mode": "untimed" },
+  "chain": { "comboWindowSeconds": 1.4, "heatThreshold": 5 },
+  "furnaceIntensity": 1.0,
+  "accentHex": "#00C896",
+  "bannerTintHex": "#00A084"
+}

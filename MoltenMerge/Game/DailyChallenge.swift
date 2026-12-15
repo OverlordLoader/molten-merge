@@ -27,6 +27,20 @@ struct SeededRNG {
     mutating func nextTier() -> BlobTier {
         BlobTier.dropTier(forRoll: Double(next() % 10_000) / 10_000)
     }
+
+    /// Next drop tier under an authored level's drop weights
+    /// (r23 phase B). Same seeded roll, level mix — a daily run
+    /// on a non-Classic level stays reproducible.
+    mutating func nextTier(
+        weights: [(tier: BlobTier, weight: Double)]) -> BlobTier {
+        let roll = Double(next() % 10_000) / 10_000
+        var cumulative = 0.0
+        for entry in weights {
+            cumulative += entry.weight
+            if roll < cumulative { return entry.tier }
+        }
+        return weights[weights.count - 1].tier
+    }
 }
 
 // MARK: - Daily Challenge (MATCH 13)

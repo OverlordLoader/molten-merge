@@ -33,6 +33,8 @@
 		00000000000000000000001A /* Game/SupernovaForge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/SupernovaForge.swift; sourceTree = "<group>"; };
 		000000000000000000000055 /* Game/DesignKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/DesignKit.swift; sourceTree = "<group>"; };
 		000000000000000000000057 /* Views/DesignKitViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/DesignKitViews.swift; sourceTree = "<group>"; };
+		00000000000000000000005D /* Game/LevelDefinition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game/LevelDefinition.swift; sourceTree = "<group>"; };
+		00000000000000000000005F /* Levels */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Levels; sourceTree = "<group>"; };
 		00000000000000000000001B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = wrapper.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		00000000000000000000001C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		00000000000000000000001D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -71,6 +73,8 @@
 		00000000000000000000003C /* Game/SupernovaForge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001A /* Game/SupernovaForge.swift */; };
 		000000000000000000000056 /* Game/DesignKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000055 /* Game/DesignKit.swift */; };
 		000000000000000000000058 /* Views/DesignKitViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000057 /* Views/DesignKitViews.swift */; };
+		00000000000000000000005E /* Game/LevelDefinition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000005D /* Game/LevelDefinition.swift */; };
+		000000000000000000000060 /* Levels in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000005F /* Levels */; };
 		00000000000000000000003D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001B /* Assets.xcassets */; };
 		00000000000000000000003E /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001C /* PrivacyInfo.xcprivacy */; };
 		00000000000000000000005B /* DMSans_700Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000059 /* DMSans_700Bold.ttf */; };
@@ -110,6 +114,7 @@
 			00000000000000000000003C /* Game/SupernovaForge.swift in Sources */,
 			000000000000000000000056 /* Game/DesignKit.swift in Sources */,
 			000000000000000000000058 /* Views/DesignKitViews.swift in Sources */,
+			00000000000000000000005E /* Game/LevelDefinition.swift in Sources */,
 		); runOnlyForDeploymentPostprocessing = 0; };
 		000000000000000000000046 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (
 			00000000000000000000003F /* SpriteKit.framework in Frameworks */,
@@ -122,6 +127,7 @@
 			00000000000000000000003E /* PrivacyInfo.xcprivacy in Resources */,
 			00000000000000000000005B /* DMSans_700Bold.ttf in Resources */,
 			00000000000000000000005C /* DMSans-OFL.txt in Resources */,
+			000000000000000000000060 /* Levels in Resources */,
 		); runOnlyForDeploymentPostprocessing = 0; };
 		000000000000000000000049 /* Views */ = {isa = PBXGroup; children = (
 			00000000000000000000000C,
@@ -152,6 +158,7 @@
 			000000000000000000000019,
 			00000000000000000000001A,
 			000000000000000000000055,
+			00000000000000000000005D,
 		); sourceTree = "<group>"; };
 		00000000000000000000004A /* MoltenMerge */ = {isa = PBXGroup; children = (
 			000000000000000000000001,
@@ -161,6 +168,7 @@
 			00000000000000000000001C,
 			000000000000000000000059,
 			00000000000000000000005A,
+			00000000000000000000005F,
 			000000000000000000000048,
 			000000000000000000000049,
 		); path = MoltenMerge; sourceTree = "<group>"; };

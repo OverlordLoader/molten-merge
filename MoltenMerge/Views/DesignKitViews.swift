@@ -241,6 +241,9 @@ struct DesignHUDView: View {
                 BlobPreviewView(tier: nextTier, theme: variant.theme,
                                 size: nextDiameter,
                                 orbDiameter: nextDiameter).equatable()
+                    .id(nextTier)
+                    .transition(.scale(scale: 0.7)
+                        .combined(with: .opacity))
                     .position(x: origin.x + KitLayout.nextSlot.x * s,
                               y: origin.y + KitLayout.nextSlot.y * s)
                     .allowsHitTesting(false)
@@ -266,6 +269,7 @@ struct DesignHUDView: View {
             }
         }
         .frame(height: variant.hud.totalHeight(screenWidth: screenWidth))
+        .animation(.easeOut(duration: 0.18), value: nextTier)
         .accessibilityElement(children: .contain)
     }
 
@@ -377,6 +381,9 @@ struct DesignBottomChromeView: View {
     var screenWidth: CGFloat
     var showTools: Bool
     var state: (JarTool) -> ToolPlateState
+    /// Uses left per tool (authored levels / demo may allow
+    /// more than one); caption shows READY xN when N > 1.
+    var usesRemaining: (JarTool) -> Int = { _ in 1 }
     var accessibilityLabel: (JarTool) -> String
     var action: (JarTool) -> Void
 
@@ -465,7 +472,7 @@ struct DesignBottomChromeView: View {
                     palette: variant.palette,
                     colorOverride: toolState == .locked ? 0xB6B3B7 : nil)
                     .opacity(toolState == .used ? 0.55 : 1)
-                Text(stateCaption(toolState))
+                Text(stateCaption(toolState, tool: tool))
                     .font(.custom(DesignTokens.kitFontName,
                                   size: 24 * scale))
                     .tracking(1)
@@ -496,15 +503,19 @@ struct DesignBottomChromeView: View {
         }
         .buttonStyle(KitPressStyle(silhouette: .octagon,
                                    flashRect: hit, cut: 14 * scale))
+        .animation(.easeInOut(duration: 0.2), value: toolState)
         .disabled(toolState == .used)
         .position(x: origin.x + centrePx.x * scale,
                   y: origin.y + centrePx.y * scale)
         .accessibilityLabel(accessibilityLabel(tool))
     }
 
-    private func stateCaption(_ state: ToolPlateState) -> String {
+    private func stateCaption(_ state: ToolPlateState,
+                              tool: JarTool) -> String {
         switch state {
-        case .ready, .pressed: return "READY"
+        case .ready, .pressed:
+            let remaining = usesRemaining(tool)
+            return remaining > 1 ? "READY ×\(remaining)" : "READY"
         case .locked: return "LOCKED"
         case .used: return "USED"
         }

@@ -57,10 +57,22 @@ SWIFT_SOURCES = [
     # Package E, EXCEED 1: appended at the end so existing object IDs stay
     # stable and the generated diff is additions-only.
     "Game/SupernovaForge.swift",
+    # Design kit (Dec 15) + level authoring (r23 phase B):
+    # appended so existing object IDs stay stable. NOTE: the
+    # committed pbxproj carries hand-appended IDs for these
+    # (055-060); regenerating renumbers — diff before committing.
+    "Game/DesignKit.swift",
+    "Views/DesignKitViews.swift",
+    "Game/LevelDefinition.swift",
 ]
 RESOURCE_FILES = [
     ("Assets.xcassets", "wrapper.assetcatalog"),
     ("PrivacyInfo.xcprivacy", "text.plist.xml"),
+    ("DMSans_700Bold.ttf", "file"),
+    ("DMSans-OFL.txt", "text"),
+    # Folder reference: new level JSON files ship with no
+    # project edit (LevelCatalog scans the folder at launch).
+    ("Levels", "folder"),
 ]
 FRAMEWORKS = ["SpriteKit.framework", "AVFoundation.framework", "StoreKit.framework", "GameKit.framework"]
 

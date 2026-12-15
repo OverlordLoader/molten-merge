@@ -39,8 +39,10 @@ import UIKit
 //   top-anchored, y' = y*s. Bench: bottom-anchored,
 //   y' = y*s + (screenHeight - 1846*s).
 // - Claw: frame scale s about the grip centre; prongs rotate about
-//   their manifest frameAnchors for the held tier's grip diameter
-//   (78...112px pose range, claw-guide.md). Aim/drop geometry and
+//   their manifest frameAnchors for the held tier's ACTUAL displayed
+//   diameter (r23 phase B grip registration: pose range extended
+//   44...160px so every droppable tier at 360...430pt width grips
+//   with nominal pad contact, no clamp gap). Aim/drop geometry and
 //   clearance contracts are unchanged: held orb centre is dropY,
 //   spawn point and clamps untouched. The painted post runs behind
 //   the HUD plate, as in the kit frame.
@@ -435,19 +437,40 @@ enum KitLayout {
         part.y * s + (screenHeight - frameHeight * s)
     }
 
-    // MARK: Claw grip pose (claw-guide.md)
+    // MARK: Claw grip pose (claw-guide.md, extended r23 phase B)
 
-    static let gripDiameterRange: ClosedRange<CGFloat> = 78...112
+    /// Supported grip diameter range in frame px. The kit guide
+    /// tested 78...112px; the pose formula itself is exact for
+    /// any diameter whose pad point stays on the shoulder circle
+    /// (|41 - d/2| <= hypot(15, 104)), so the range extends to
+    /// cover every droppable tier's displayed diameter
+    /// (tier radius x 2 x 0.88 gripScale) at phone widths:
+    /// Spark 24.64pt = 58.3px at 360pt width, 48.8px at 430;
+    /// Ruby 63.36pt = 150.0px at 360, 125.5px at 430. Inside
+    /// this range the grip diameter EQUALS the displayed orb
+    /// diameter — pads register on the orb equator (nominal gap
+    /// 0), instead of the old clamp leaving Spark ~5.7pt of free
+    /// space per side and tucking Ruby's pads under the orb.
+    static let gripDiameterRange: ClosedRange<CGFloat> = 44...160
 
     /// Grip diameter in frame px for a held orb display diameter
-    /// in points at frame scale s, clamped to the kit's tested
-    /// 78...112px pose range. Spark/Ember grip looser than the
-    /// orb, Flame exact, Ruby's pads tuck under the orb (the orb
-    /// draws over the pads, per the guide).
+    /// in points at frame scale s: the displayed diameter itself,
+    /// clamped only to the supported pose range above.
     static func gripDiameterPx(displayDiameter: CGFloat,
                                scale s: CGFloat) -> CGFloat {
         min(max(displayDiameter / s, gripDiameterRange.lowerBound),
             gripDiameterRange.upperBound)
+    }
+
+    /// Nominal pad gap per side in points for a held orb: half
+    /// the difference between the grip span and the displayed
+    /// orb diameter. 0 = pads on the equator; positive = loose,
+    /// negative = pads tucked under the orb. Acceptance asserts
+    /// |gap| <= 0.5pt for every droppable tier at 360/393/430.
+    static func gripPadGapPt(displayDiameter: CGFloat,
+                             scale s: CGFloat) -> CGFloat {
+        (gripDiameterPx(displayDiameter: displayDiameter, scale: s) * s
+            - displayDiameter) / 2
     }
 
     /// Prong pose for a grip diameter: rotation about each
@@ -456,7 +479,10 @@ enum KitLayout {
     /// canvas angles are clockwise-positive in y-down space, so
     /// left = +a, right = -a here. Formula from claw-guide.md:
     /// a = asin((41 - d/2) / hypot(15, 104)) + atan2(15, 104),
-    /// orbY = 235 + 104*cos(a) + 15*sin(a).
+    /// orbY = 235 + 104*cos(a) + 15*sin(a). By construction the
+    /// pad contact point lands at (centre +/- d/2, orbY) — the
+    /// orb equator — for every d in gripDiameterRange, which is
+    /// what makes the extended range a registration, not a guess.
     static func gripPose(diameterPx: CGFloat)
         -> (leftAngle: CGFloat, rightAngle: CGFloat, orbCenterY: CGFloat) {
         let d = min(max(diameterPx, gripDiameterRange.lowerBound),
@@ -598,7 +624,8 @@ struct DesignTextureSlot {
 /// shoulder frameAnchors. Invariants (asserted in
 /// NativeAcceptance): gripScale 0.88 (held orb display scale,
 /// locked), aim half-width contract 44pt (MergeScene), grip pose
-/// range 78...112px. The painted visual half-span is 98.5px
+/// range 44...160px (grip registration). The painted
+/// visual half-span is 98.5px
 /// (45.5pt at 393pt width); prongs overhang the rim at edge aim
 /// as in the locked frame and stay on screen.
 struct ClawParams: Equatable {
@@ -702,14 +729,16 @@ struct BackdropParams: Equatable {
 /// the HUD/tools read the view model; a staged variant (DEBUG
 /// launch argument) substitutes these so a capture proves the
 /// painted components with the kit level's known values — same
-/// components, parameters only.
+/// components, parameters only. The held tier is always a
+/// droppable tier (Spark...Ruby) and the claw grip derives from
+/// its displayed diameter — staging uses the production grip
+/// contract, never an independent grip diameter (r23 P1).
 struct DesignStagingValues: Equatable {
     var score: Int
     var best: Int
     var rushBest: Int
     var modeLabel: String
     var chain: Int
-    var gripDiameterPx: CGFloat
     var nextTier: BlobTier
     var currentTier: BlobTier
     /// Tool states by tool raw value ("shuffle" / "swap" / "bomb").
@@ -728,8 +757,11 @@ struct DesignStagingValues: Equatable {
 // MARK: - Level variant
 
 /// One reproducible level/event look: theme + palette + every
-/// component's parameters + staging values. Building a level is
-/// writing one of these; the painted components never change.
+/// component's parameters + staging values. The four presets
+/// below are DEBUG capture fixtures; production levels are JSON
+/// data (LevelDefinition, bundled Levels/ folder) converted by
+/// LevelVariant.from(level:) — a new level is a new JSON file,
+/// never new Swift. The painted components never change.
 struct LevelVariant: Equatable {
     var id: String
     var name: String
@@ -757,8 +789,7 @@ struct LevelVariant: Equatable {
         staging: DesignStagingValues(
             score: 189_440, best: 189_440, rushBest: 72_300,
             modeLabel: "RUSH", chain: 8,
-            gripDiameterPx: 112,
-            nextTier: .flame, currentTier: .star,
+            nextTier: .flame, currentTier: .ruby,
             toolStates: ["shuffle": .ready, "swap": .ready, "bomb": .ready]),
         isStaged: true)
 
@@ -770,8 +801,7 @@ struct LevelVariant: Equatable {
         staging: DesignStagingValues(
             score: 42_850, best: 224_600, rushBest: 48_900,
             modeLabel: "RUSH", chain: 5,
-            gripDiameterPx: 94,
-            nextTier: .flame, currentTier: .ruby,
+            nextTier: .ruby, currentTier: .flame,
             toolStates: ["shuffle": .ready, "swap": .ready, "bomb": .locked]),
         isStaged: true)
 
@@ -783,8 +813,7 @@ struct LevelVariant: Equatable {
         staging: DesignStagingValues(
             score: 76_230, best: 246_400, rushBest: 31_200,
             modeLabel: "RUSH", chain: 3,
-            gripDiameterPx: 78,
-            nextTier: .spark, currentTier: .flame,
+            nextTier: .ember, currentTier: .spark,
             toolStates: ["shuffle": .locked, "swap": .ready, "bomb": .ready]),
         isStaged: true)
 
@@ -807,12 +836,66 @@ struct LevelVariant: Equatable {
         staging: DesignStagingValues(
             score: 318_750, best: 410_650, rushBest: 90_100,
             modeLabel: "FEVER", chain: 8,
-            gripDiameterPx: 94,
-            nextTier: .ruby, currentTier: .star,
+            nextTier: .flame, currentTier: .ruby,
             toolStates: ["shuffle": .ready, "swap": .locked, "bomb": .ready]),
         isStaged: true)
 
     static let all: [LevelVariant] = [.classic, .gold, .frost, .emerald]
+
+    /// Production variant for an authored level (LevelDefinition
+    /// JSON): theme family chrome, event banner cloth, banner
+    /// label, furnace intensity and palette accent overrides all
+    /// come from the data. `themeOverride` is the equipped theme
+    /// cosmetic, used only for the Classic level (which pins
+    /// rules, not the skin — see LevelDefinition). Staging values
+    /// are inert placeholders: isStaged is false, so production
+    /// HUD/tools read the view model, never these.
+    static func from(level: LevelDefinition,
+                     themeOverride: BlobTheme? = nil,
+                     backgroundStyle: ForgeBackgroundStyle,
+                     glowLevel: Int) -> LevelVariant {
+        let theme = themeOverride ?? level.blobTheme ?? .classic
+        let kind = DesignThemeKind(theme: theme)
+        var variant: LevelVariant
+        switch kind {
+        case .gold: variant = .gold
+        case .frost: variant = .frost
+        case .classic: variant = .classic
+        }
+        variant.id = level.id
+        variant.name = level.name
+        variant.theme = theme
+        variant.isStaged = false
+        variant.backdrop.bannerText = level.bannerText
+        variant.backdrop.eventBanner = level.eventBanner
+        variant.backdrop.bannerTintHex =
+            LevelDefinition.hexValue(level.bannerTintHex)
+        if let accent = LevelDefinition.hexValue(level.accentHex) {
+            variant.palette.accent = accent
+            variant.palette.banner =
+                LevelDefinition.hexValue(level.bannerTintHex) ?? accent
+        }
+        // Restored Forge pieces stoke the furnace glow overlay on
+        // top of the level's authored intensity.
+        let base = level.furnaceIntensity.map { CGFloat($0) }
+            ?? (backgroundStyle == .emberGlow ? 0.85 : 0.65)
+        variant.backdrop.furnaceIntensity =
+            min(1, base + 0.05 * CGFloat(min(max(glowLevel, 0), 6)))
+        if backgroundStyle == .prismHall {
+            variant.backdrop.vignetteAlpha = 0.45
+        }
+        variant.staging = DesignStagingValues(
+            score: 0, best: 0, rushBest: 0,
+            modeLabel: level.modeLabel, chain: 0,
+            nextTier: .ember, currentTier: .spark,
+            toolStates: Dictionary(uniqueKeysWithValues:
+                JarTool.allCases.map { tool in
+                    (tool.rawValue,
+                     level.toolRule(for: tool).startingCount > 0
+                        ? ToolPlateState.ready : .locked)
+                }))
+        return variant
+    }
 
     /// The live (non-staged) variant for the player's selected
     /// theme, equipped background, and restored Forge pieces.
@@ -863,6 +946,43 @@ enum DesignKit {
         return LevelVariant.staged(from: ProcessInfo.processInfo.arguments)
         #else
         return nil
+        #endif
+    }
+
+    /// Grip-registration staging route (DEBUG only):
+    /// --show-grip-{spark,ember,flame,ruby} holds that droppable
+    /// tier in the claw over an empty jar, so a capture proves
+    /// pad contact per tier (phase C contact sheet). Production
+    /// grip derivation, no staged diameter.
+    static var gripStagingTier: BlobTier? {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        for tier in [BlobTier.spark, .ember, .flame, .ruby] {
+            let key = LevelDefinition.tierKeys.first {
+                $0.value == tier
+            }?.key ?? ""
+            if arguments.contains("--show-grip-\(key)") {
+                return tier
+            }
+        }
+        return nil
+        #else
+        return nil
+        #endif
+    }
+
+    /// Demo/test mode route (DEBUG only): --show-demo starts a
+    /// run with every tool ready (3 uses each), a live chain, a
+    /// populated board and Quench earned, so gameplay can be
+    /// checked end to end. It grants nothing persistent, never
+    /// touches purchases (StoreManager.purchasesEnabled stays
+    /// false), and a release build ignores the argument.
+    static var demoRequested: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments
+            .contains("--show-demo")
+        #else
+        return false
         #endif
     }
 }

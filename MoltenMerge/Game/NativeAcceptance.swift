@@ -273,17 +273,29 @@ enum NativeAcceptance {
             && abs(pose94.1 - 339.90) < 0.01
             && abs(pose112.0) < 0.001
             && abs(pose112.1 - 339) < 0.01
-            // Held-tier grip diameters clamp into the pose range.
-            && KitLayout.gripDiameterPx(displayDiameter: 24.64,
-                                        scale: s393) == 78
-            && KitLayout.gripDiameterPx(displayDiameter: 63.36,
-                                        scale: s393) == 112
+            // Grip registration (r23 phase B): grip diameter IS
+            // the displayed held diameter for the extreme
+            // droppable tiers (Spark 24.64pt, Ruby 63.36pt at
+            // 393pt) — no 78...112 clamp gap/tuck any more.
+            && abs(KitLayout.gripDiameterPx(displayDiameter: 24.64,
+                                            scale: s393)
+                   - 24.64 / s393) < 0.01
+            && abs(KitLayout.gripDiameterPx(displayDiameter: 63.36,
+                                            scale: s393)
+                   - 63.36 / s393) < 0.01
+            && KitLayout.gripDiameterRange == 44...160
         checks["design_kit_claw_nodes_painted"] = variants.allSatisfy { variant in
+            // Staged presets hold droppable tiers and grip by the
+            // production contract: pose from the held tier's
+            // displayed diameter, not a staged diameter.
+            let held = variant.staging.currentTier
             let node = GlassRenderer.dropperContents(
-                radius: BlobTier.ruby.radius, tier: .ruby,
+                radius: held.radius, tier: held,
                 theme: variant.theme, variant: variant, frameWidth: 393)
             let pose = KitLayout.gripPose(
-                diameterPx: variant.staging.gripDiameterPx)
+                diameterPx: KitLayout.gripDiameterPx(
+                    displayDiameter: held.radius * 2 * claw.gripScale,
+                    scale: s393))
             let prongL = node.childNode(withName: "//prongL")
             let prongR = node.childNode(withName: "//prongR")
             return ["//heldOrb", "//paintedClaw", "//clawPost",
@@ -333,6 +345,175 @@ enum NativeAcceptance {
             && LevelVariant.emerald.staging.score
                 != LevelVariant.classic.staging.score
             && LevelVariant.emerald.staging.modeLabel == "FEVER"
+
+        // MARK: Level authoring (r23 phase B)
+        // Bundled JSON levels: classic/gold/frost + emerald FEVER
+        // event as data, every file valid, Classic mix identical
+        // to the production drop table.
+        let catalog = LevelCatalog.bundled
+        let catalogIDs = Set(catalog.map(\.id))
+        let classicLevel = LevelCatalog.level(id: "classic")
+        checks["design_kit_level_json_bundled"] =
+            catalogIDs.isSuperset(of: ["classic", "gold", "frost",
+                                       "emerald-fever"])
+            && catalog.allSatisfy { $0.isValid }
+            && classicLevel.dropWeightTable.count
+                == BlobTier.dropWeights.count
+            && zip(classicLevel.dropWeightTable,
+                   BlobTier.dropWeights).allSatisfy {
+                $0.tier == $1.tier && abs($0.weight - $1.weight) < 0.0001
+            }
+            && LevelCatalog.level(id: "gold").blobTheme == .moltenGold
+            && LevelCatalog.level(id: "frost").blobTheme == .frostbite
+            && LevelCatalog.level(id: "emerald-fever").eventBanner
+            && LevelCatalog.level(id: "emerald-fever").modeLabel
+                == "FEVER"
+            && !classicLevel.isTimed
+        // Invalid JSON / invalid schema / unknown id all fall
+        // back safely to Classic — never a crash, never half a
+        // level applied.
+        let badDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent(
+                "molten-levels-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(
+            at: badDir, withIntermediateDirectories: true)
+        try? Data("{not json".utf8).write(
+            to: badDir.appendingPathComponent("bad.json"))
+        try? Data(#"{"id":"x"}"#.utf8).write(
+            to: badDir.appendingPathComponent("partial.json"))
+        let badCatalog = LevelCatalog.load(from: badDir)
+        checks["design_kit_level_json_invalid_fallback"] =
+            badCatalog.isEmpty
+            && LevelCatalog.decode(Data("{".utf8)) == nil
+            && LevelCatalog.level(id: "no-such-level").id == "classic"
+            && LevelCatalog.level(id: nil, in: []).id == "classic"
+            && LevelCatalog.level(id: "x", in: badCatalog).id
+                == "classic"
+        try? FileManager.default.removeItem(at: badDir)
+
+        // Proof level: a bundled level beyond the known four,
+        // authored as JSON only (no Swift names it). Applying it
+        // through the production path must set theme, banner,
+        // mode label, target, drop weights, tool rules, timer
+        // and chain parameters in the actual run.
+        let knownIDs: Set<String> = ["classic", "gold", "frost",
+                                     "emerald-fever"]
+        let proof = catalog.first { !knownIDs.contains($0.id) }
+        let suite = "moltenmerge.levels.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let vm = GameViewModel(defaults: defaults)
+        let levelScene = vm.scene(for: CGSize(width: 393, height: 759))
+        let classicToolsOK =
+            vm.activeLevel.id == "classic"
+            && JarTool.allCases.allSatisfy {
+                vm.toolUsesRemaining($0) == 1
+                    && !vm.earnedTools.contains($0)
+            }
+        if let proof {
+            vm.startLevelRun(proof)
+        }
+        checks["design_kit_level_json_apply_proof"] =
+            classicToolsOK
+            && proof != nil
+            && vm.activeLevel.id == proof?.id
+            && levelScene.levelID == proof?.id
+            && levelScene.theme == proof?.blobTheme
+            && levelScene.designVariant.id == proof?.id
+            && levelScene.designVariant.backdrop.eventBanner
+                == proof?.eventBanner
+            && vm.levelModeLabel == proof?.modeLabel
+            && !vm.levelTargetMet
+            && vm.levelTimeRemaining == proof?.timeLimit
+            && levelScene.levelTimeRemaining == proof?.timeLimit
+            && levelScene.comboWindowSeconds
+                == proof?.chain.comboWindowSeconds
+            && levelScene.chainHeatThresholdLevel
+                == proof?.chain.heatThreshold
+            && levelScene.maxChainMultiplier
+                == proof?.chain.maxMultiplier
+            && levelScene.levelDropWeights.count
+                == proof?.dropWeightTable.count
+            && zip(levelScene.levelDropWeights,
+                   proof?.dropWeightTable ?? []).allSatisfy {
+                $0.tier == $1.tier && abs($0.weight - $1.weight) < 0.0001
+            }
+            && JarTool.allCases.allSatisfy { tool in
+                guard let rule = proof?.toolRule(for: tool)
+                else { return false }
+                return vm.toolUsesRemaining(tool) == rule.maxUses
+                    && vm.earnedTools.contains(tool)
+                        == (rule.startingCount > 0)
+            }
+
+        // Grip registration per droppable tier: nominal pad gap
+        // within 0.5pt at 360/393/430pt widths, and the pose
+        // angle implies the same diameter (pad point recomputed
+        // from the shoulder circle, not node existence).
+        let droppable: [BlobTier] = [.spark, .ember, .flame, .ruby]
+        checks["design_kit_grip_registration_per_tier"] =
+            [360.0, 393.0, 430.0].allSatisfy { width in
+                let scale = KitLayout.scale(screenWidth: width)
+                return droppable.allSatisfy { tier in
+                    let display = tier.radius * 2 * claw.gripScale
+                    let gripPx = KitLayout.gripDiameterPx(
+                        displayDiameter: display, scale: scale)
+                    let pose = KitLayout.gripPose(diameterPx: gripPx)
+                    let padDx = hypot(15, 104)
+                        * sin(pose.leftAngle - atan2(15, 104))
+                    let impliedDiameter = 2 * (41 - padDx)
+                    return KitLayout.gripDiameterRange.contains(gripPx)
+                        && abs(KitLayout.gripPadGapPt(
+                            displayDiameter: display, scale: scale))
+                            <= 0.5
+                        && abs(impliedDiameter - gripPx) < 0.01
+                }
+            }
+            && variants.allSatisfy {
+                $0.staging.currentTier.rawValue
+                    <= BlobTier.ruby.rawValue
+            }
+
+        // Aim easing: displayed column approaches the target
+        // monotonically, never overshoots, and converges; the
+        // dropper node rides the displayed column.
+        let aimScene = MergeScene(size: CGSize(width: 393, height: 759))
+        aimScene.prepareIfNeeded()
+        aimScene.setAimX(80, animated: false)
+        aimScene.setAimX(320)
+        var aimMonotonic = aimScene.aimColumns.displayed == 80
+        var lastAim = aimScene.aimColumns.displayed
+        for _ in 0..<40 {
+            aimScene.updateAimAnimation(dt: 1.0 / 60)
+            let shown = aimScene.aimColumns.displayed
+            if shown < lastAim
+                || shown > aimScene.aimColumns.target + 0.001 {
+                aimMonotonic = false
+            }
+            lastAim = shown
+        }
+        checks["design_kit_aim_easing_smooth"] =
+            aimMonotonic
+            && aimScene.aimColumns.displayed
+                == aimScene.aimColumns.target
+            && abs((aimScene.childNode(withName: "dropper")?
+                        .position.x ?? 0)
+                   - aimScene.aimColumns.displayed) < 0.001
+
+        // Demo mode resources (DEBUG route): tools ready with
+        // counts, live chain, populated board, Quench earned —
+        // and purchases still disabled, grants in-memory only.
+        vm.applyDemoMode()
+        checks["design_kit_demo_mode_resources"] =
+            vm.isDemoMode
+            && JarTool.allCases.allSatisfy {
+                vm.earnedTools.contains($0)
+                    && vm.toolUsesRemaining($0) == 3
+            }
+            && vm.combo >= 2
+            && levelScene.blobCount() > 0
+            && vm.quenchEarned
+            && !StoreManager.purchasesEnabled
         return checks
     }
     private static var ran = false
@@ -2102,10 +2283,21 @@ enum NativeAcceptance {
                 }))
             live.applyDesignStaging(variant)
             live.setAppActive(true)
+            // Passes by construction (r23 CI root cause fixed):
+            // setSuspended only clears the chain when actually
+            // suspending, applyDesignStaging unpauses before
+            // substituting values, staged held tiers are
+            // droppable (snapshot restore accepts them), and the
+            // scene tiers sync with the view model.
             checks["design_kit_staged_variant_applied"] =
                 live.score == variant.staging.score
                 && live.best == variant.staging.best
                 && live.combo == variant.staging.chain
+                && live.currentTier == variant.staging.currentTier
+                && live.nextTier == variant.staging.nextTier
+                && liveScene.snapshot(continueUsed: false,
+                                      isNewBest: false).current
+                    == variant.staging.currentTier
                 && liveScene.theme == variant.theme
                 && liveScene.designVariant.id == variant.id
                 && JarTool.allCases.allSatisfy { tool in

@@ -20,6 +20,7 @@ struct ForgeView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
+                        levelsSection
                         modesSection
                         rankSection
                         embersSection
@@ -135,6 +136,90 @@ struct ForgeView: View {
                 .font(.caption)
                 .foregroundColor(.white.opacity(0.6))
         }
+    }
+
+    /// Authored levels (r23 phase B): every bundled Levels/*.json
+    /// is a playable run — theme, banner, target, drop mix, tool
+    /// rules and timer all come from the data. Levels pinned to
+    /// an earned theme (Gold/Frost) stay locked until that theme
+    /// is owned; nothing here is purchasable.
+    private var levelsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("LEVELS & EVENTS")
+                .font(.caption2.weight(.semibold))
+                .foregroundColor(.white.opacity(0.55))
+            ForEach(LevelCatalog.bundled) { level in
+                let theme = level.blobTheme ?? .classic
+                let unlocked = level.id == "classic"
+                    || store.isThemeOwned(theme)
+                let isCurrent = viewModel.activeLevel.id == level.id
+                HStack(spacing: 10) {
+                    Image(systemName: unlocked
+                          ? (level.eventBanner
+                             ? "flame.fill" : "hammer.fill")
+                          : "lock.fill")
+                        .foregroundColor(isCurrent
+                            ? Palette.best.swiftUIColor
+                            : .white.opacity(0.6))
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(level.name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(.white)
+                            if isCurrent {
+                                Text("PLAYING")
+                                    .font(.caption2.weight(.black))
+                                    .foregroundColor(
+                                        Palette.best.swiftUIColor)
+                            }
+                        }
+                        Text(levelLine(level))
+                            .font(.caption)
+                            .foregroundColor(.white.opacity(0.6))
+                        if !unlocked {
+                            Text("Earn the \(theme.displayName) theme to play")
+                                .font(.caption2.weight(.bold))
+                                .foregroundColor(
+                                    Palette.score.swiftUIColor)
+                        }
+                    }
+                    Spacer()
+                    if unlocked, !isCurrent {
+                        Button {
+                            SoundManager.shared.play(.click)
+                            Haptics.selection()
+                            viewModel.startLevelRun(level)
+                            dismiss()
+                        } label: {
+                            Text("Play")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(Palette.score.swiftUIColor)
+                                .cornerRadius(10)
+                        }
+                    }
+                }
+                .padding(12)
+                .background(Color(white: 0.08))
+                .cornerRadius(12)
+            }
+            Text("Levels are data: theme, target, drop mix, tools and timer come from the level file. Events stay untimed unless the level says otherwise.")
+                .font(.caption)
+                .foregroundColor(.white.opacity(0.6))
+        }
+    }
+
+    private func levelLine(_ level: LevelDefinition) -> String {
+        var parts = ["Target: \(level.targetText)"]
+        if level.isTimed, let seconds = level.timeLimit {
+            parts.append("\(Int(seconds) / 60) min")
+        } else {
+            parts.append("Untimed")
+        }
+        if level.eventBanner { parts.append("Event") }
+        return parts.joined(separator: " · ")
     }
 
     private func modeBestLine(_ mode: GameMode) -> String {

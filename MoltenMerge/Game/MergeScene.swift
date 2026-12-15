@@ -26,6 +26,12 @@ protocol MergeSceneDelegate: AnyObject {
     func mergeSceneQuenchDidCancel(_ scene: MergeScene)
     func mergeSceneCheckpoint(_ scene: MergeScene)
     func mergeSceneDidEnd(_ scene: MergeScene)
+    /// Authored level countdown ticked (whole seconds) or was
+    /// cleared (nil = untimed level). Only levels whose JSON
+    /// timer says countdown ever report a value; Rush/FEVER
+    /// stay untimed by default.
+    func mergeScene(_ scene: MergeScene,
+                    didChangeLevelTime remaining: TimeInterval?)
 }
 
 extension MergeSceneDelegate {
@@ -36,6 +42,8 @@ extension MergeSceneDelegate {
     /// Default: Quench end is optional; GameViewModel implements it.
     func mergeSceneQuenchDidEnd(_ scene: MergeScene) {}
     func mergeSceneQuenchDidCancel(_ scene: MergeScene) {}
+    func mergeScene(_ scene: MergeScene,
+                    didChangeLevelTime remaining: TimeInterval?) {}
 }
 
 private enum PhysicsCategory {
@@ -130,7 +138,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private var dangerLine: SKSpriteNode?
     private var dangerLabelNode: SKLabelNode?
     private var guideLine: SKSpriteNode?
+    /// Displayed aim column (claw + guide). Eases toward
+    /// aimTargetX every frame (updateAimAnimation) so drag aim
+    /// never snaps; the drop spawns at the release column.
     private var aimX: CGFloat = 0
+    private var aimTargetX: CGFloat = 0
     /// Claw prong visual half-width in points (prong path max
     /// |x| 40 + stroke 7/2, rounded up; Package P r20 shrank the
     /// claw span 120 -> 88pt to match locked v17's ~83pt claw at
@@ -392,6 +404,21 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     }
     #endif
 
+    // Authored level rules (r23 phase B): set by applyLevelRules
+    // from LevelDefinition JSON; defaults are the shipped Classic
+    // constants, so an unlevelled scene plays Classic exactly.
+    private(set) var levelID = "classic"
+    private(set) var levelDropWeights:
+        [(tier: BlobTier, weight: Double)] = BlobTier.dropWeights
+    private(set) var comboWindowSeconds: TimeInterval =
+        MergeGame.comboWindow
+    private(set) var chainHeatThresholdLevel =
+        MergeGame.chainHeatThreshold
+    private(set) var maxChainMultiplier: Int?
+    private(set) var levelTimeLimit: TimeInterval?
+    private(set) var levelTimeRemaining: TimeInterval?
+    private var lastReportedLevelSecond = -1
+
     // Run state.
     private var score = 0
     private var currentTier: BlobTier = .spark
@@ -598,7 +625,55 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     var dailySeed: UInt64? { dailySeedValue }
 
     private func drawDropTier() -> BlobTier {
-        seededRNG?.nextTier() ?? BlobTier.randomDropTier()
+        if var rng = seededRNG {
+            let tier = rng.nextTier(weights: levelDropWeights)
+            seededRNG = rng
+            return tier
+        }
+        return levelDropWeights.count == BlobTier.dropWeights.count
+            && zip(levelDropWeights, BlobTier.dropWeights)
+                .allSatisfy { $0.tier == $1.tier && $0.weight == $1.weight }
+            ? BlobTier.randomDropTier()
+            : dropTierFromLevelWeights(
+                roll: Double.random(in: 0..<1))
+    }
+
+    private func dropTierFromLevelWeights(roll: Double) -> BlobTier {
+        var cumulative = 0.0
+        for entry in levelDropWeights {
+            cumulative += entry.weight
+            if roll < cumulative { return entry.tier }
+        }
+        return levelDropWeights[levelDropWeights.count - 1].tier
+    }
+
+    /// Applies an authored level's rules to the scene: drop
+    /// weights, chain window/heat threshold/multiplier cap and
+    /// timer rule. Theme/banner ride applyDesignVariant (the
+    /// view model calls both). Timer resets to the level limit;
+    /// untimed levels clear it. Safe before prepareIfNeeded.
+    func applyLevelRules(_ level: LevelDefinition) {
+        levelID = level.id
+        levelDropWeights = level.dropWeightTable
+        comboWindowSeconds = level.chain.comboWindowSeconds
+        chainHeatThresholdLevel = level.chain.heatThreshold
+        maxChainMultiplier = level.chain.maxMultiplier
+        levelTimeLimit = level.timeLimit
+        levelTimeRemaining = level.timeLimit
+        lastReportedLevelSecond = -1
+        gameDelegate?.mergeScene(self,
+                                didChangeLevelTime: levelTimeRemaining)
+    }
+
+    /// Sets held/next tiers directly (DEBUG grip staging and
+    /// design staging sync): claw rebuilds for the held tier so
+    /// its grip pose registers on that tier's diameter.
+    func setHeldTiers(current: BlobTier, next: BlobTier) {
+        currentTier = current
+        nextTier = next
+        rebuildDropperOrb()
+        gameDelegate?.mergeScene(self, didChangeTiers: current,
+                                next: next)
     }
 
     private func layoutJar() {
@@ -730,6 +805,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // so it stops at the first predicted contact (review §4B),
         // never a long bright dashed line over the whole pile.
         aimX = midX
+        aimTargetX = midX
         let guideHeight = dropY - floorY
         let guide: SKSpriteNode
         if let guideArt = GlassRenderer.dropGuideArtTexture() {
@@ -844,22 +920,52 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         dropper.addChild(GlassRenderer.dropperContents(radius: currentTier.radius, tier: currentTier, theme: theme, variant: designVariant, frameWidth: size.width))
     }
 
-    /// Moves the drop guide line to a scene-space x (clamped to the jar).
-    /// Called on drag-aim from SwiftUI; the drop itself also re-aims here.
-    /// The dropper claw tracks the same aim column. The chain badge
-    /// follows the aim too (it sits left of the claw).
-    func setAimX(_ x: CGFloat) {
+    /// Aim follow rate (1/s): exponential approach with a ~45ms
+    /// time constant — fast enough that the claw feels attached
+    /// to the finger, smooth enough that direction changes and
+    /// touch jitter never snap the mechanism (r23 phase B
+    /// animation pass). 60fps-friendly: one lerp per frame.
+    static let aimFollowRate: CGFloat = 22
+
+    /// Moves the aim target to a scene-space x (clamped to the
+    /// jar). Called on drag-aim from SwiftUI. The claw + guide
+    /// ease toward the target in update(); `animated: false`
+    /// snaps (layout, reset, acceptance geometry). The drop
+    /// itself spawns at the release column and retargets here.
+    func setAimX(_ x: CGFloat, animated: Bool = true) {
         guard prepared, !gameOver else { return }
         // r20: clamp by orb radius + 8 (8pt corner dead zone
         // every tier); prongs overhang the rim at edge aim like
         // the locked art. Drop clamp matches, so the orb spawns
         // under the claw centre.
         let r = Self.aimClamp(radius: currentTier.radius)
-        aimX = min(max(x, jarLeft + r), jarRight - r)
+        aimTargetX = min(max(x, jarLeft + r), jarRight - r)
+        if !animated || reduceMotion {
+            aimX = aimTargetX
+            guideLine?.position.x = aimX
+            dropperNode?.position.x = aimX
+            updateChainBadge()
+            updateGuideLength()
+        }
+    }
+
+    /// One eased aim step toward aimTargetX. Exponential decay:
+    /// monotonic, no overshoot, frame-rate independent. Called
+    /// from update(); internal so acceptance can step it.
+    func updateAimAnimation(dt: TimeInterval) {
+        guard aimX != aimTargetX else { return }
+        let blend = 1 - exp(-Self.aimFollowRate * CGFloat(dt))
+        aimX += (aimTargetX - aimX) * blend
+        if abs(aimTargetX - aimX) < 0.05 { aimX = aimTargetX }
         guideLine?.position.x = aimX
         dropperNode?.position.x = aimX
         updateChainBadge()
         updateGuideLength()
+    }
+
+    /// Current displayed / target aim columns (acceptance).
+    var aimColumns: (displayed: CGFloat, target: CGFloat) {
+        (aimX, aimTargetX)
     }
 
     /// Deals the deterministic Rescue pile (see RescueDeal).
@@ -926,15 +1032,26 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
         let r = Self.aimClamp(radius: currentTier.radius)
         let cx = min(max(x, jarLeft + r), jarRight - r)
-        aimX = cx
-        guideLine?.position.x = aimX
-        dropperNode?.position.x = aimX
+        // Spawn at the release column; the claw eases to it
+        // during the prong-open beat instead of snapping.
+        aimTargetX = cx
+        if reduceMotion {
+            aimX = cx
+            guideLine?.position.x = aimX
+            dropperNode?.position.x = aimX
+        }
         let blob = BlobNode(tier: currentTier, theme: theme)
         blob.position = CGPoint(x: cx, y: dropY)
         world.addChild(blob)
         if !reduceMotion, let visual = blob.childNode(withName: "visual") {
-            visual.setScale(0.6)
-            visual.run(.scale(to: 1.0, duration: 0.18))
+            // Release continuity: the held orb displayed at 0.88
+            // grip scale, so the dropped orb starts at 0.88 and
+            // settles to full size — no shrink-pop on release
+            // (the old 0.6 start visibly shrank the orb).
+            visual.setScale(ClawParams.standard.gripScale)
+            let settle = SKAction.scale(to: 1.0, duration: 0.16)
+            settle.timingMode = .easeOut
+            visual.run(settle)
         }
 
         SoundManager.shared.play(.drop)
@@ -967,10 +1084,24 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             for (prong, delta) in prongs {
                 guard let prong else { continue }
                 let pose = prong.zRotation
-                prong.run(.sequence([
-                    .rotate(toAngle: pose + delta, duration: 0.12),
-                    .rotate(toAngle: pose, duration: 0.18),
-                ]))
+                // Eased open/close (was linear): fast release,
+                // gentle seat onto the next orb's grip pose.
+                let open = SKAction.rotate(
+                    toAngle: pose + delta, duration: 0.10)
+                open.timingMode = .easeOut
+                let close = SKAction.rotate(
+                    toAngle: pose, duration: 0.16)
+                close.timingMode = .easeInEaseOut
+                prong.run(.sequence([open, close]))
+            }
+            // Next held orb seats with a small pop-in instead of
+            // appearing at full size mid-release.
+            if let held = dropperNode?.childNode(withName: "//heldOrb") {
+                let base = held.xScale
+                held.setScale(base * 0.92)
+                let seat = SKAction.scale(to: base, duration: 0.16)
+                seat.timingMode = .easeOut
+                held.run(seat)
             }
         }
         return true
@@ -1233,7 +1364,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         b.removeFromParent()
 
         let now = clock()
-        if now - lastMergeAt < MergeGame.comboWindow {
+        if now - lastMergeAt < comboWindowSeconds {
             comboCount += 1
         } else {
             comboCount = 1
@@ -1248,7 +1379,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // refreshes it to full; otherwise it cools over ~4s. The ignition
         // moment gets the combo arpeggio + a heavy haptic — the same
         // announcement shape as the Supernova, smaller.
-        if comboCount >= MergeGame.chainHeatThreshold {
+        if comboCount >= chainHeatThresholdLevel {
             let justIgnited = chainHeat == 0
             chainHeat = 1.0
             refreshChainHeatPresentation()
@@ -1302,18 +1433,28 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         applyMergeShockwave(at: mid, newbornRadius: next.radius)
         gameDelegate?.mergeScene(self, didMerge: .tier(next))
         if !reduceMotion, let visual = blob.childNode(withName: "visual") {
+            // Eased pop (was linear): quick overshoot, soft land.
             visual.setScale(0.55)
-            visual.run(.sequence([
-                .scale(to: 1.12, duration: 0.12),
-                .scale(to: 1.0, duration: 0.10),
-            ]))
+            let overshoot = SKAction.scale(to: 1.10, duration: 0.11)
+            overshoot.timingMode = .easeOut
+            let land = SKAction.scale(to: 1.0, duration: 0.10)
+            land.timingMode = .easeInEaseOut
+            visual.run(.sequence([overshoot, land]))
+            // Brief merge glow behind the newborn: expands and
+            // fades in 0.28s, under the orb, never obscuring the
+            // pile (additive, alpha <= 0.35).
+            let glow = GlassRenderer.mergeGlow(
+                radius: next.radius, color: theme.skColor(for: next))
+            glow.position = mid
+            world.addChild(glow)
         }
 
         world.addChild(GlassRenderer.burst(at: mid, color: theme.skColor(for: next), tier: next))
         // EXCEED 1: while the Forge is fired, every merge pays double.
         // The heat refreshes here too — this merge IS the event the
         // presentation scalar consumes (see update() for the decay).
-        let points = next.scoreValue * comboCount * (forgeFired ? 2 : 1)
+        let multiplier = min(comboCount, maxChainMultiplier ?? comboCount)
+        let points = next.scoreValue * multiplier * (forgeFired ? 2 : 1)
         if forgeFired {
             forgeHeat = min(1, forgeHeat + 0.2)
             refreshForgePresentation()
@@ -1490,9 +1631,34 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // physics stays frozen until the drag ends or is cancelled.
         if quenchActive { return }
 
+        // Claw aim easing (one lerp; see setAimX).
+        updateAimAnimation(dt: dt)
+
+        // Authored level countdown: only levels whose JSON timer
+        // says countdown tick; expiry ends the run through the
+        // same game-over path as overflow. Paused/suspended
+        // scenes never reach here (guard above), so pause and
+        // sheets freeze the clock too.
+        if let remaining = levelTimeRemaining {
+            let next = remaining - dt
+            if next <= 0 {
+                levelTimeRemaining = 0
+                gameDelegate?.mergeScene(self, didChangeLevelTime: 0)
+                triggerGameOver()
+                return
+            }
+            levelTimeRemaining = next
+            let second = Int(ceil(next))
+            if second != lastReportedLevelSecond {
+                lastReportedLevelSecond = second
+                gameDelegate?.mergeScene(self,
+                                        didChangeLevelTime: next)
+            }
+        }
+
         // The chain dies when the combo window lapses with no merge: the
         // HUD multiplier falls back to x1 instead of lingering.
-        if comboCount > 0 && clock() - lastMergeAt >= MergeGame.comboWindow {
+        if comboCount > 0 && clock() - lastMergeAt >= comboWindowSeconds {
             comboCount = 0
             gameDelegate?.mergeScene(self, didChangeCombo: 0)
             updateChainBadge()
@@ -1615,8 +1781,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         nextTier = drawDropTier()
         dangerLine?.alpha = 0.85
         aimX = (jarLeft + jarRight) / 2
+        aimTargetX = aimX
         guideLine?.position.x = aimX
         dropperNode?.position.x = aimX
+        // Fresh run, fresh authored clock (untimed stays nil).
+        levelTimeRemaining = levelTimeLimit
+        lastReportedLevelSecond = -1
+        gameDelegate?.mergeScene(self,
+                                didChangeLevelTime: levelTimeRemaining)
         rebuildDropperOrb()
         gameDelegate?.mergeScene(self, didChangeScore: 0)
         gameDelegate?.mergeScene(self, didChangeCombo: 0)
@@ -1728,11 +1900,17 @@ extension MergeScene {
     func setSuspended(_ suspended: Bool) {
         isPaused = suspended || gameOver
         lastUpdate = 0
+        // EXCEED 2: SUSPENDING (Settings, Forge, background, pause)
+        // ends the chain — and the heat with it, so the jar never
+        // resumes hot with no chain on screen. Unsuspending must
+        // NOT clear it: r23 CI root cause — updateSuspension()
+        // re-fires on every didSet (even same-value assignments),
+        // and the old unconditional clear zeroed the staged chain
+        // after applyDesignStaging set it, failing
+        // design_kit_staged_variant_applied by construction.
+        guard suspended else { return }
         lastMergeAt = -10
         comboCount = 0
-        // EXCEED 2: suspending (Settings, Forge, background) ends the
-        // chain — and the heat with it, so the jar never resumes hot with
-        // no chain on screen.
         clearChainHeat()
         gameDelegate?.mergeScene(self, didChangeCombo: 0)
     }
@@ -1750,7 +1928,8 @@ extension MergeScene {
         },
                     // Memberwise-init order is declaration order: forgeFired
                     // is declared after blobs, so it goes last.
-                    forgeFired: forgeFired)
+                    forgeFired: forgeFired,
+                    levelTimeRemaining: levelTimeRemaining)
     }
 
     func restore(_ saved: RunSnapshot) {
@@ -1778,6 +1957,15 @@ extension MergeScene {
         lastDropAt = -10
         lastMergeAt = -10
         comboCount = 0
+        // Authored countdown rides the snapshot so a relaunch
+        // resumes the clock instead of resetting it.
+        if let remaining = saved.levelTimeRemaining,
+           levelTimeLimit != nil {
+            levelTimeRemaining = remaining
+            lastReportedLevelSecond = -1
+            gameDelegate?.mergeScene(self,
+                                    didChangeLevelTime: remaining)
+        }
         for item in saved.blobs {
             let blob = BlobNode(tier: item.tier, theme: theme)
             blob.position = CGPoint(
@@ -1977,7 +2165,7 @@ extension MergeScene {
         let dropper = scene.childNode(withName: "dropper")
         checks["lookfix_dropper_holds_current_orb"] =
             dropper?.childNode(withName: "//heldOrb") != nil
-        scene.setAimX(120)
+        scene.setAimX(120, animated: false)
         checks["lookfix_dropper_follows_aim"] = dropper?.position.x == 120
         let jarFrame = scene.childNode(withName: "jarFrame")
         // Package O (r18): foreground glass is 4 layer containers x
@@ -2004,9 +2192,9 @@ extension MergeScene {
         testTime += MergeGame.dropCooldown
         scene.dropBlob(atX: 1000)
         checks["drop_allowed_at_cooldown_boundary"] = scene.world.children.compactMap { $0 as? BlobNode }.count == 2
-        scene.setAimX(120)
+        scene.setAimX(120, animated: false)
         checks["drop_guide_follows_aim"] = scene.guideLine?.position.x == 120
-        scene.setAimX(-1000)
+        scene.setAimX(-1000, animated: false)
         // Current tier here is Spark (reset in merge loop above
         // leaves tier state; aim clamp = radius + 8, asserted
         // against the tier the scene actually holds via guide x
@@ -2017,7 +2205,7 @@ extension MergeScene {
                 - (scene.jarLeft + aimClampNow)) < 0.5
             && abs((dropper?.position.x ?? 0)
                 - (scene.jarLeft + aimClampNow)) < 0.5
-        scene.setAimX(1000)
+        scene.setAimX(1000, animated: false)
         checks["claw_clamped_right_wall"] =
             abs((dropper?.position.x ?? 0)
                 - (scene.jarRight - aimClampNow)) < 0.5
@@ -2195,13 +2383,13 @@ extension MergeScene {
         // overlapped prongs for 38-42% of the aim range and the
         // old check passed anyway (62 > 30 and 62 < 300).
         scene.reset()
-        scene.setAimX(30)
+        scene.setAimX(30, animated: false)
         for _ in 0..<2 { mergeSparks() }
         let badgeLeftAim = scene.chainBadgeNode?.position.x ?? 0
         let aimLeftClamped = scene.jarLeft
             + MergeScene.aimClamp(radius: scene.currentTier.radius)
         scene.reset()
-        scene.setAimX(300)
+        scene.setAimX(300, animated: false)
         for _ in 0..<2 { mergeSparks() }
         let badgeRightAim = scene.chainBadgeNode?.position.x ?? 0
         checks["chain_badge_goes_right_of_claw_at_left_edge"] =

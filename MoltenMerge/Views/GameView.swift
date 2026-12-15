@@ -137,6 +137,24 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// toolUsesRemaining).
     @Published var earnedTools: Set<JarTool> = []
     @Published var usedTools: Set<JarTool> = []
+    /// Per-tool uses spent this run (authored levels may allow
+    /// more than one use; Classic allows one — JarTool budget).
+    /// usedTools mirrors "no uses remaining" for plate state.
+    @Published var toolUseCounts: [JarTool: Int] = [:]
+    // MARK: - Authored level state (r23 phase B)
+    /// The level this run plays (bundled Levels/*.json data).
+    /// Classic by default; selection persists across relaunch.
+    /// Applying a level sets theme/banner/target/drop weights/
+    /// tool rules/timer/chain in the actual run (applyLevel).
+    @Published var activeLevel: LevelDefinition = .classicFallback
+    /// True once this run met the level target (score/chain/tier).
+    @Published var levelTargetMet = false
+    /// Authored countdown remaining; nil = untimed level.
+    @Published var levelTimeRemaining: TimeInterval?
+    /// DEBUG demo mode (--show-demo): tools/chain/board granted
+    /// for end-to-end gameplay checks. Never set in release,
+    /// never persisted, never touches purchases.
+    @Published var isDemoMode = false
     /// Bomb target selection (Package F, review §4D): true while the
     /// player is picking the orb to remove. The scene is paused and
     /// taps select instead of dropping. Confirm removes the orb and
@@ -308,6 +326,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
            let parsed = GameMode(rawValue: savedMode) {
             mode = parsed
         }
+        activeLevel = LevelCatalog.level(
+            id: defaults.string(forKey: "moltenmerge.level.selected"))
+        levelTimeRemaining = activeLevel.timeLimit
         bestRushScore = defaults.integer(forKey: MergeGame.bestRushScoreKey)
         bestRescueTime = defaults.double(forKey: MergeGame.bestRescueTimeKey)
         if let data = defaults.data(forKey: MergeGame.achievementsKey),
@@ -407,13 +428,12 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         }
         let scene = MergeScene(size: size)
         scene.scaleMode = .resizeFill
-        scene.theme = StoreManager.shared.selectedTheme
-        scene.designVariant = LevelVariant.live(
-            theme: scene.theme,
-            backgroundStyle: Cosmetics.backgroundStyle(
-                forEquippedBackgroundID: equippedBackgroundID),
-            glowLevel: forgePiecesOwned.count,
-            bannerText: "MOLTEN\nFORGE")
+        scene.theme = activeLevel.id == "classic"
+            ? StoreManager.shared.selectedTheme
+            : (activeLevel.blobTheme ?? .classic)
+        scene.designVariant = levelVariant(
+            selectedTheme: StoreManager.shared.selectedTheme)
+        scene.applyLevelRules(activeLevel)
         scene.safeTop = safeTop
         scene.safeBottom = safeBottom
         self.scene = scene
@@ -729,6 +749,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         mode = .classic
         persistModes()
         showForge = false
+        // Daily is a Classic-level run: authored level rules
+        // (timer/weights/tools) never leak into the seeded deal.
+        applyLevel(LevelCatalog.level(id: "classic"))
         restart()
     }
 
@@ -739,6 +762,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         mode = .classic
         persistModes()
         showForge = false
+        applyLevel(LevelCatalog.level(id: "classic"))
         restart()
     }
 
@@ -757,6 +781,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         isDailyRun = false
         dailySeed = 0
         showForge = false
+        // Modes play on the Classic level (Rescue deal / Rush
+        // best keep their shipped rules).
+        applyLevel(LevelCatalog.level(id: "classic"))
         restart()
         return true
     }
@@ -892,6 +919,10 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// Earns a tool for this run (at most one of each). Also records it
     /// lifetime for the Toolbelt / Prism Breaker achievements.
     private func earnTool(_ tool: JarTool) {
+        // Authored level rules: an unavailable tool cannot be
+        // earned this level (demo mode grants all, DEBUG only).
+        guard isDemoMode || activeLevel.toolRule(for: tool).available
+        else { return }
         guard !earnedTools.contains(tool) else { return }
         earnedTools.insert(tool)
         if toolsEarnedEver.insert(tool.rawValue).inserted {
@@ -904,7 +935,20 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// each tool per run — JarTool.maxUsesPerToolPerRun). Nothing else
     /// in the app counts tool uses.
     func toolUsesRemaining(_ tool: JarTool) -> Int {
-        JarTool.maxUsesPerToolPerRun - (usedTools.contains(tool) ? 1 : 0)
+        // Demo mode: 3 uses of every tool (DEBUG only, granted
+        // by applyDemoMode; production reads the level rule,
+        // whose Classic maxUses is the Package F budget of 1).
+        let cap = isDemoMode
+            ? 3 : activeLevel.toolRule(for: tool).maxUses
+        return max(0, cap - (toolUseCounts[tool] ?? 0))
+    }
+
+    /// Spends one use and refreshes the used-plate mirror.
+    private func spendToolUse(_ tool: JarTool) {
+        toolUseCounts[tool, default: 0] += 1
+        if toolUsesRemaining(tool) == 0 {
+            usedTools.insert(tool)
+        }
     }
 
     /// Uses an earned, unused tool. Returns false when nothing is
@@ -929,10 +973,10 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         switch tool {
         case .shuffle:
             scene.shuffleJar()
-            usedTools.insert(tool)
+            spendToolUse(tool)
         case .swap:
             scene.swapNextTier()
-            usedTools.insert(tool)
+            spendToolUse(tool)
         case .bomb:
             // Enter target selection; the budget is consumed on confirm,
             // not on entry — a cancelled Bomb costs nothing.
@@ -964,7 +1008,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // it has not moved since selection).
         guard let blob = scene.bombTarget(at: point) else { return false }
         scene.applyBomb(to: blob)
-        usedTools.insert(.bomb)
+        spendToolUse(.bomb)
         isBombTargeting = false
         bombSelectedPoint = nil
         updateSuspension()
@@ -1234,6 +1278,10 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     }
 
     func applyTheme(_ theme: BlobTheme) {
+        // Non-Classic levels pin their authored theme for the
+        // run; the equipped cosmetic applies to Classic (and is
+        // still persisted by StoreManager for when it returns).
+        guard activeLevel.id == "classic" else { return }
         scene?.applyTheme(theme)
     }
 
@@ -1244,12 +1292,191 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         isPlayerPaused.toggle()
     }
 
+    // MARK: - Authored levels (r23 phase B)
+
+    /// The design variant the chrome renders for the active
+    /// level. Classic follows the equipped theme cosmetic and
+    /// run-context banner (daily/rescue/rush/theme family);
+    /// every other level pins its authored theme, banner cloth
+    /// and palette overrides from JSON data.
+    func levelVariant(selectedTheme: BlobTheme) -> LevelVariant {
+        let background = Cosmetics.backgroundStyle(
+            forEquippedBackgroundID: equippedBackgroundID)
+        if activeLevel.id == "classic" {
+            let banner: String
+            if isDailyRun {
+                banner = "DAILY\nFORGE"
+            } else if mode == .rescue {
+                banner = "RESCUE\nFORGE"
+            } else if mode == .rush {
+                banner = "RUSH\nFORGE"
+            } else {
+                switch DesignThemeKind(theme: selectedTheme) {
+                case .gold: banner = "GOLDEN\nFORGE"
+                case .frost: banner = "FROST\nFORGE"
+                case .classic: banner = "MOLTEN\nFORGE"
+                }
+            }
+            var variant = LevelVariant.from(
+                level: activeLevel, themeOverride: selectedTheme,
+                backgroundStyle: background,
+                glowLevel: forgePiecesOwned.count)
+            variant.backdrop.bannerText = banner
+            variant.backdrop.eventBanner = false
+            return variant
+        }
+        return LevelVariant.from(
+            level: activeLevel, backgroundStyle: background,
+            glowLevel: forgePiecesOwned.count)
+    }
+
+    /// HUD mode segment for the active level: authored label;
+    /// value is the countdown for timed levels, else the untimed
+    /// Rush best (Rescue keeps its best clear time).
+    var levelModeLabel: String {
+        mode == .rescue ? "RESCUE" : activeLevel.modeLabel
+    }
+
+    /// Applies an authored level to the actual run (production
+    /// path — Forge level list and launch restore both land
+    /// here): theme + event banner via the design variant, drop
+    /// weights / chain / timer via scene rules, tool starting
+    /// counts, target reset. Does not restart the pile; use
+    /// startLevelRun for a fresh run in the level.
+    func applyLevel(_ level: LevelDefinition, persist: Bool = true) {
+        activeLevel = level
+        if persist {
+            defaults.set(level.id,
+                         forKey: "moltenmerge.level.selected")
+        }
+        levelTargetMet = false
+        levelTimeRemaining = level.timeLimit
+        resetLevelToolState()
+        if let scene {
+            scene.applyLevelRules(level)
+            scene.applyDesignVariant(levelVariant(
+                selectedTheme: StoreManager.shared.selectedTheme))
+        }
+    }
+
+    /// Starts a fresh run in an authored level (Forge Play).
+    /// Levels play in Classic mode shape (endless jar, level
+    /// rules on top); Rescue/Daily stay their own entries.
+    func startLevelRun(_ level: LevelDefinition) {
+        isDailyRun = false
+        dailySeed = 0
+        mode = .classic
+        persistModes()
+        showForge = false
+        applyLevel(level)
+        restart()
+    }
+
+    /// Tool state for a fresh run in the active level: starting
+    /// counts pre-earned, uses unspent. Demo mode re-grants in
+    /// restart() after this.
+    private func resetLevelToolState() {
+        earnedTools = Set(JarTool.allCases.filter {
+            activeLevel.toolRule(for: $0).startingCount > 0
+        })
+        usedTools = []
+        toolUseCounts = [:]
+    }
+
+    /// Level target evaluation: score / chain / created tier.
+    /// Fires once per run with a notification pill; no payout
+    /// change (Embers/XP economy is untouched by targets).
+    private func evaluateLevelTarget(score: Int? = nil,
+                                     chain: Int? = nil,
+                                     createdTier: BlobTier? = nil) {
+        guard !levelTargetMet else { return }
+        let met: Bool
+        switch activeLevel.target.type {
+        case "score":
+            met = (score ?? self.score)
+                >= (activeLevel.target.value ?? .max)
+        case "chain":
+            met = (chain ?? combo)
+                >= (activeLevel.target.value ?? .max)
+        case "tier":
+            guard let createdTier,
+                  let target = activeLevel.targetTier else { return }
+            met = createdTier.rawValue >= target.rawValue
+        default:
+            return
+        }
+        if met {
+            levelTargetMet = true
+            showNotification(
+                "TARGET MET · \(activeLevel.name.uppercased())",
+                priority: 3)
+        }
+    }
+
+    func mergeScene(_ scene: MergeScene,
+                    didChangeLevelTime remaining: TimeInterval?) {
+        levelTimeRemaining = remaining
+    }
+
+    #if DEBUG
+    /// Demo/test mode (DEBUG --show-demo): a populated board,
+    /// every tool ready with 3 uses, a live chain and Quench
+    /// earned, so gameplay can be checked end to end without
+    /// grinding. Grants are run-scoped and in-memory only:
+    /// nothing persists, the level selection is not written,
+    /// and purchases stay disabled (StoreManager guard).
+    func applyDemoMode(populated: Bool = true) {
+        isDemoMode = true
+        applyLevel(LevelCatalog.level(id: "emerald-fever"),
+                   persist: false)
+        earnedTools = Set(JarTool.allCases)
+        usedTools = []
+        toolUseCounts = [:]
+        quenchEarned = true
+        quenchUsed = false
+        if populated, let scene {
+            let layout = scene.playLayout
+            let jarSpan = layout.right - layout.left
+            let jarHeight = layout.mouth - layout.floor
+            scene.restore(RunSnapshot(
+                score: 12_500, current: .flame, next: .ruby,
+                gameOver: false, continueUsed: false,
+                isNewBest: false,
+                blobs: scene.reviewFixturePositions().map {
+                    .init(tier: $0.tier,
+                          x: Double(($0.position.x - layout.left)
+                                    / jarSpan),
+                          y: Double(($0.position.y - layout.floor)
+                                    / jarHeight),
+                          vx: 0, vy: 0)
+                }))
+            currentTier = .flame
+            nextTier = .ruby
+        }
+        combo = 4
+        showNotification("DEMO MODE · TOOLS READY", priority: 2)
+    }
+
+    /// Grip staging (DEBUG --show-grip-<tier>): hold the tier
+    /// in the claw over the current board for pad-contact
+    /// captures. Same production grip derivation.
+    func applyGripStaging(_ tier: BlobTier) {
+        currentTier = tier
+        scene?.setHeldTiers(current: tier, next: nextTier)
+    }
+    #endif
+
     /// Design-kit variant staging (DEBUG --show-design-kit-*):
     /// applies the variant to the scene and substitutes its staging
     /// values, so a capture proves the same components with known
     /// parameters. Never called in production play.
     func applyDesignStaging(_ variant: LevelVariant) {
         let staging = variant.staging
+        // Unpause BEFORE substituting values: the didSet suspend
+        // path must never run after the staged chain is set
+        // (r23 staged-check root cause; setSuspended now also
+        // only clears the chain when actually suspending).
+        isPlayerPaused = false
         score = staging.score
         best = staging.best
         bestRushScore = staging.rushBest
@@ -1262,8 +1489,16 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         usedTools = Set(JarTool.allCases.filter {
             staging.state(for: $0) == .used
         })
-        isPlayerPaused = false
+        toolUseCounts = Dictionary(uniqueKeysWithValues:
+            JarTool.allCases.map {
+                ($0, staging.state(for: $0) == .used ? 1 : 0)
+            })
         scene?.applyDesignVariant(variant)
+        // Sync the scene's held/next tiers too — staging the
+        // view model alone left the claw holding the live tier
+        // (r23 live-binding note).
+        scene?.setHeldTiers(current: staging.currentTier,
+                            next: staging.nextTier)
     }
 
     func restart() {
@@ -1290,8 +1525,14 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         lastRunCompletedQuests = []
         newlyDiscoveredThisRun = []
         newAchievementsThisRun = []
-        earnedTools = []
-        usedTools = []
+        resetLevelToolState()
+        levelTargetMet = false
+        levelTimeRemaining = activeLevel.timeLimit
+        if isDemoMode {
+            // Demo grants survive restart (DEBUG only).
+            earnedTools = Set(JarTool.allCases)
+            quenchEarned = true
+        }
         // Package F: Bomb targeting and Quench are run-scoped too — a
         // fresh run starts with neither active, and the Quench un-earned.
         isBombTargeting = false
@@ -1326,7 +1567,10 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // Package D: the mode configures the scene before reset — a
         // Rescue run gets a fresh deal after reset (reset clears the
         // pile; the deal is the run). Rush is untimed (Package F), so
-        // there is no clock to set.
+        // there is no clock to set. Authored level rules re-apply
+        // before reset so the fresh next-tier draw and timer use
+        // the level's data.
+        scene?.applyLevelRules(activeLevel)
         scene?.reset()
         if mode == .rescue { scene?.dealRescuePile() }
         updateSuspension()
@@ -1395,6 +1639,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
                 markMilestone(milestone)
             }
         }
+        evaluateLevelTarget(score: score)
     }
 
     func mergeScene(_ scene: MergeScene, didChangeTiers current: BlobTier, next: BlobTier) {
@@ -1405,6 +1650,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     func mergeScene(_ scene: MergeScene, didChangeCombo combo: Int) {
         if self.combo != combo { self.combo = combo }
         runMaxChain = max(runMaxChain, combo)
+        evaluateLevelTarget(chain: combo)
     }
 
     /// EXCEED 2: the chain-heat state (1.0 = just went hot at x5+, 0.0 =
@@ -1441,6 +1687,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             grant(embers: 0, xp: Retention.xpForMerge(creating: tier))
             if let entry = CodexEntry(tier: tier) { discover(entry) }
             if let tool = JarTool.earnedByMerge(creating: tier) { earnTool(tool) }
+            evaluateLevelTarget(createdTier: tier)
         case .supernova:
             runMerges += 1
             runSupernovas += 1
@@ -1535,28 +1782,11 @@ struct GameView: View {
     /// selected theme / equipped background / Forge glow.
     private var designVariant: LevelVariant {
         if let stagedVariant { return stagedVariant }
-        let banner: String
-        if viewModel.isDailyRun {
-            banner = "DAILY\nFORGE"
-        } else if viewModel.mode == .rescue {
-            banner = "RESCUE\nFORGE"
-        } else if viewModel.mode == .rush {
-            banner = "RUSH\nFORGE"
-        } else {
-            switch DesignThemeKind(theme: store.selectedTheme) {
-            case .gold: banner = "GOLDEN\nFORGE"
-            case .frost: banner = "FROST\nFORGE"
-            case .classic: banner = "MOLTEN\nFORGE"
-            }
-        }
-        return LevelVariant.live(
-            theme: store.selectedTheme,
-            backgroundStyle: Cosmetics.backgroundStyle(
-                forEquippedBackgroundID: viewModel.equippedBackgroundID),
-            glowLevel: viewModel.forgePiecesOwned.count,
-            bannerText: banner)
+        // Authored level variant (JSON data): Classic follows the
+        // equipped theme + run-context banner; other levels pin
+        // their theme/banner/palette. See GameViewModel.
+        return viewModel.levelVariant(selectedTheme: store.selectedTheme)
     }
-
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .top) {
@@ -1676,6 +1906,14 @@ struct GameView: View {
                                     screenWidth: geo.size.width,
                                     aimX: viewModel.aimX)
                         .fixedSize(horizontal: false, vertical: true)
+                        // Appear/update animation (r23 phase B):
+                        // pill scales+fades in, count changes and
+                        // the left/right mirror glide instead of
+                        // snapping. Reduce Motion: no motion.
+                        .transition(reduceMotion
+                            ? .opacity
+                            : .scale(scale: 0.85, anchor: .topLeading)
+                                .combined(with: .opacity))
                 }
                 // Footer is frame scale: 317*s (146.2pt at
                 // 393pt), painted tool plates + tier rail as one
@@ -1700,6 +1938,9 @@ struct GameView: View {
                                     used: viewModel.usedTools
                                         .contains(tool))
                         },
+                        usesRemaining: { tool in
+                            viewModel.toolUsesRemaining(tool)
+                        },
                         accessibilityLabel: { tool in
                             let earned = viewModel.earnedTools
                                 .contains(tool)
@@ -1717,8 +1958,13 @@ struct GameView: View {
                                 .contains(tool)
                             let used = viewModel.usedTools.contains(tool)
                             if !earned {
+                                let rule = viewModel.activeLevel
+                                    .toolRule(for: tool)
                                 viewModel.showNotification(
-                                    tool.earningRule, priority: 1)
+                                    rule.available || viewModel.isDemoMode
+                                        ? tool.earningRule
+                                        : "\(tool.name) is not available in \(viewModel.activeLevel.name).",
+                                    priority: 1)
                             } else if !used {
                                 _ = viewModel.useTool(tool)
                             }
@@ -1735,11 +1981,25 @@ struct GameView: View {
                 if let stagedVariant {
                     viewModel.applyDesignStaging(stagedVariant)
                 }
+                #if DEBUG
+                if DesignKit.demoRequested, !viewModel.isDemoMode {
+                    viewModel.applyDemoMode()
+                }
+                if let gripTier = DesignKit.gripStagingTier {
+                    viewModel.applyGripStaging(gripTier)
+                }
+                #endif
             }
             .onChange(of: reduceMotion) { _, value in
                 viewModel.systemReduceMotion = value
                 viewModel.applyReduceMotion()
             }
+            .animation(reduceMotion ? nil
+                       : .spring(response: 0.32, dampingFraction: 0.8),
+                       value: viewModel.combo)
+            .animation(reduceMotion ? nil
+                       : .easeInOut(duration: 0.25),
+                       value: viewModel.aimX < geo.size.width / 2)
         }
         .background(Color(hex: designVariant.palette.ink).ignoresSafeArea())
         .onChange(of: scenePhase) { _, phase in
@@ -1839,20 +2099,28 @@ private struct HUDView: View {
     private var best: Int { stagedVariant?.staging.best ?? viewModel.best }
     private var modeLabel: String {
         if let stagedVariant { return stagedVariant.staging.modeLabel }
-        return viewModel.mode == .rescue ? "RESCUE" : "RUSH"
+        return viewModel.levelModeLabel
     }
-    /// Untimed Rush: best score. Rescue: best clear time.
-    /// Staged variants show their Rush best, never a countdown.
+    /// Untimed levels: Rush best score under a trophy. Timed
+    /// authored levels: the real countdown under the clock.
+    /// Rescue: best clear time. Staged variants show their Rush
+    /// best, never a fake countdown.
     private var modeValueText: String {
         if let stagedVariant { return stagedVariant.staging.modeValueText }
         if viewModel.mode == .rescue {
             return viewModel.bestRescueTime > 0
                 ? formatRescueTime(viewModel.bestRescueTime) : "--:--"
         }
+        if let remaining = viewModel.levelTimeRemaining {
+            let total = max(0, Int(ceil(remaining)))
+            return String(format: "%d:%02d", total / 60, total % 60)
+        }
         return viewModel.bestRushScore.formatted()
     }
     private var modeValueIsTime: Bool {
-        stagedVariant == nil && viewModel.mode == .rescue
+        stagedVariant == nil
+            && (viewModel.mode == .rescue
+                || viewModel.levelTimeRemaining != nil)
     }
     private var nextTier: BlobTier {
         stagedVariant?.staging.nextTier ?? viewModel.nextTier
@@ -2046,6 +2314,11 @@ private struct PauseOverlay: View {
 
     private var retentionLine: String {
         var parts: [String] = []
+        // Authored level + its target (JSON data), met or not.
+        let level = viewModel.activeLevel
+        parts.append("\(level.name.uppercased()) · TARGET "
+            + level.targetText.uppercased()
+            + (viewModel.levelTargetMet ? " ✓" : ""))
         if let milestone = viewModel.nextMilestone {
             parts.append("TARGET \(milestone.title.uppercased())")
         }
