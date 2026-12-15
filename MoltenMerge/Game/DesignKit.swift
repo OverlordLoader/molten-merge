@@ -21,17 +21,23 @@ import UIKit
 // is new parameters, never new art or new layout code. Live text
 // renders over the blank plates at the manifest text positions.
 //
-// Anchoring (s = screenWidth / 852):
+// Anchoring (s = screenWidth / 852), r23 phase A: ONE shared
+// registration (KitLayout.board) drives the scene jar, HUD band,
+// footer and acceptance geometry — no per-surface fit scales.
+// - Footer (tools + tier rail): frame scale, height
+//   317*s (146.2pt at 393pt width). The r23 review found the old
+//   94pt fit-scale rendered bottom chrome at ~64% size.
+// - HUD band: 56pt at 393pt width, responsive (56*W/393); the
+//   permanent TARGET/RANK/QUEST/STREAK row-2 strip is removed
+//   from gameplay (rehomed to the pause overlay + Forge sheet).
+// - Jar: uniform fit at locked interior H/W 1.20, sized by the
+//   space between HUD band and footer with ~14pt foot clearance
+//   and ~10pt claw-mount-to-HUD clearance (393x759: interior
+//   302.2x362.7). Short screens shrink the jar uniformly; they
+//   never squash it.
 // - Backdrop furnace/wall/banner/sparks, HUD plates, CHAIN pill:
-//   top-anchored, y' = y*s (HUD group offset so the plate row sits
-//   in the locked 82pt HUD band; see DesignKitViews).
-// - Bench: bottom-anchored, y' = y*s + (screenHeight - 1846*s).
-// - Tools + tier rail: bottom-anchored group fit-scaled uniformly
-//   into the locked 94pt footer band. At frame scale the painted
-//   group is 317px = 146pt tall and would cover the jar floor and
-//   pile (the live jar sits lower than the kit frame's jar), so
-//   the group scales by min(s, 94/317) and centres — uniform, no
-//   distortion, jar geometry and footer reserve unchanged.
+//   top-anchored, y' = y*s. Bench: bottom-anchored,
+//   y' = y*s + (screenHeight - 1846*s).
 // - Claw: frame scale s about the grip centre; prongs rotate about
 //   their manifest frameAnchors for the held tier's grip diameter
 //   (78...112px pose range, claw-guide.md). Aim/drop geometry and
@@ -63,7 +69,7 @@ enum DesignThemeKind: String, CaseIterable {
 
 /// One chrome palette. Painted parts carry their own colour; the
 /// palette drives live text (title/ink/soft/electric are the kit
-/// manifest's text tokens per theme), row-2 chrome, and the
+/// manifest text tokens per theme), transient chrome, and the
 /// procedural fallbacks.
 struct DesignPalette: Equatable {
     var ink: UInt32          // deepest backdrop / plate shadow colour
@@ -141,19 +147,16 @@ struct DesignShadow: Equatable {
 }
 
 enum DesignTokens {
-    // Spacing (points). The HUD/footer totals are locked anchors:
-    // HUD 82pt below the safe area (painted plate row 54 + row-2
-    // slot 24 + gaps), footer 94pt (painted tools + tier group
-    // fit-scaled into it). The scene reserves hudHeight 82 /
-    // footerReserve 104 against these exact numbers.
-    static let hudHeight: CGFloat = 82
-    static let hudRow1Height: CGFloat = 54
-    static let hudRow2Height: CGFloat = 24
-    static let hudTopPadding: CGFloat = 2
-    static let hudRowGap: CGFloat = 2
-    static let footerHeight: CGFloat = 94
+    // Spacing (points). HUD/footer heights are width-derived
+    // (KitLayout.hudHeight / footerHeight), not fixed anchors:
+    // HUD 56pt and footer 146.2pt at the 393pt reference width.
+    // The kit's live text is DM Sans Bold (manifest layout.fontFile
+    // DMSans_700Bold.ttf, bundled + UIAppFonts); the compositor
+    // registers it as "Molten" at weight 700.
+    static let kitFontName = "DMSans-Bold"
+    static let kitFontFile = "DMSans_700Bold.ttf"
 
-    // Radii / bevels for the remaining procedural chrome (row-2
+    // Radii / bevels for the remaining procedural chrome (pause
     // slot, Forge button, notification pill).
     static let plateCornerRadius: CGFloat = 12
     static let octagonCut: CGFloat = 14
@@ -227,6 +230,29 @@ struct KitTextSpec: Equatable {
     var maxWidth: CGFloat
     var colorToken: String
     var trackingPx: CGFloat
+}
+
+/// Shared board geometry (see KitLayout.board). Jar values are
+/// scene points (y-up, origin at content bottom-left); hudHeight
+/// is measured down from the content top, footerHeight up from
+/// the content bottom.
+struct BoardLayout: Equatable {
+    var width: CGFloat
+    var height: CGFloat
+    var scale: CGFloat
+    var footerHeight: CGFloat
+    var hudHeight: CGFloat
+    var jarLeft: CGFloat
+    var jarRight: CGFloat
+    var interiorWidth: CGFloat
+    var footY: CGFloat
+    var floorY: CGFloat
+    var mouthY: CGFloat
+    var dangerY: CGFloat
+    var dropY: CGFloat
+    var footClearance: CGFloat
+    var clawClearance: CGFloat
+    var interiorHeight: CGFloat { mouthY - floorY }
 }
 
 enum KitLayout {
@@ -311,13 +337,95 @@ enum KitLayout {
         bottomGroupBottomPx - bottomGroupTopPx
     }
 
-    /// Uniform fit scale for the bottom chrome group inside the
-    /// locked footer band (see header: frame scale would cover
-    /// the jar floor). Never exceeds frame scale s.
-    static func bottomChromeScale(screenWidth: CGFloat,
-                                  bandHeight: CGFloat) -> CGFloat {
-        min(scale(screenWidth: screenWidth),
-            bandHeight / bottomGroupHeightPx)
+    /// Footer height at frame scale: the 317px bottom group
+    /// (tools + tier rail) at s = screenWidth / 852. 146.2pt at
+    /// 393pt width, 160.0pt at 430, 139.5pt at 375.
+    static func footerHeight(screenWidth: CGFloat) -> CGFloat {
+        bottomGroupHeightPx * scale(screenWidth: screenWidth)
+    }
+
+    /// HUD band height: 56pt at the 393pt reference width,
+    /// responsive with width (61.3pt at 430, 53.4pt at 375).
+    /// The painted plate row (114px) fits inside it at every
+    /// width: 114*s <= 56*W/393, with the slack split as padding.
+    static func hudHeight(screenWidth: CGFloat) -> CGFloat {
+        56 * screenWidth / 393
+    }
+
+    // Board solve constants (r23 phase A candidate, Codex r23):
+    // foot-to-footer clearance, claw-mount-to-HUD clearance, the
+    // existing 36pt drop offset, locked interior H/W, and the
+    // painted mount top above the grip centre (grip y339 -
+    // mount y173 = 166px).
+    static let footClearance: CGFloat = 14
+    static let clawClearance: CGFloat = 10
+    static let dropOffset: CGFloat = 36
+    static let jarAspect: CGFloat = 1.20
+    static let mountRisePx: CGFloat = 166
+    /// Locked jar foot band below the interior floor (art px at
+    /// interior scale interiorWidth/709).
+    static let jarFootBandPx: CGFloat = 135
+    static let jarInteriorPx: CGFloat = 709
+
+    /// The one shared board registration for a content size
+    /// (safe-area points, y-up scene space for jar values).
+    /// Interior width is the smaller of the width cap (existing
+    /// side-margin rule) and the height cap that keeps H/W 1.20
+    /// with the clearances above; on phone heights the height
+    /// cap binds, so the jar shrinks uniformly instead of
+    /// squashing. HUD/footer/chrome read the same numbers.
+    static func board(width: CGFloat, height: CGFloat) -> BoardLayout {
+        let s = scale(screenWidth: width)
+        let footer = footerHeight(screenWidth: width)
+        let hud = hudHeight(screenWidth: width)
+        let mouthMax = height - hud - clawClearance - dropOffset
+            - mountRisePx * s
+        let heightCap = (mouthMax - footer - footClearance)
+            / (jarAspect + jarFootBandPx / jarInteriorPx)
+        let widthCap = width - 2 * max(30, width * 0.0965)
+        let interior = min(widthCap, heightCap)
+        let footY = footer + footClearance
+        let floorY = footY + jarFootBandPx * interior / jarInteriorPx
+        let mouthY = floorY + jarAspect * interior
+        let dropY = mouthY + dropOffset
+        return BoardLayout(
+            width: width, height: height, scale: s,
+            footerHeight: footer, hudHeight: hud,
+            jarLeft: (width - interior) / 2,
+            jarRight: (width + interior) / 2,
+            interiorWidth: interior,
+            footY: footY, floorY: floorY, mouthY: mouthY,
+            dangerY: mouthY - 54, dropY: dropY,
+            footClearance: footY - footer,
+            clawClearance: (height - hud) - (dropY + mountRisePx * s))
+    }
+
+    /// Physical tool plate rect in frame px (manifest
+    /// layout.tools centre + size; excludes glow/spill, per the
+    /// kit README hit-testing guidance). The three rects are
+    /// disjoint (15px / 18px gaps); the PNG rects overlap.
+    static func toolHitRectPx(_ tool: JarTool) -> CGRect {
+        switch tool {
+        case .shuffle: return CGRect(x: 69, y: 1492, width: 229, height: 127)
+        case .swap: return CGRect(x: 313, y: 1492, width: 225, height: 127)
+        case .bomb: return CGRect(x: 556, y: 1492, width: 229, height: 127)
+        }
+    }
+
+    /// Pause/gear hit rects in frame px: manifest occupied
+    /// bounds, clipped at the centre midpoint (x 767.75) so the
+    /// two targets are disjoint (raw bounds overlap by 8px).
+    static let pauseHitRectPx = CGRect(x: 686, y: 80, width: 81.75, height: 85)
+    static let gearHitRectPx = CGRect(x: 767.75, y: 80, width: 81.25, height: 85)
+
+    /// CHAIN pill placement: manifest position (left) unless the
+    /// aim column is in the left half, where the fixed pill
+    /// covered the claw mount (r23 P2) — then it mirrors to the
+    /// right edge. Returns the frame-px x offset to add to the
+    /// pill parts/text (0 = manifest, 551 = mirrored: pill
+    /// x 1...301 -> 552...852).
+    static func chainPillOffsetPx(aimX: CGFloat, screenWidth: CGFloat) -> CGFloat {
+        aimX < screenWidth / 2 ? frameWidth - 301 : 0
     }
 
     /// Bottom-anchored y for a part at frame scale:
@@ -509,19 +617,17 @@ struct ClawParams: Equatable {
     static let standard = ClawParams()
 }
 
-/// HUD parameters: painted fused plate row (score | best | mode/
-/// timer), NEXT plate, pause and gear plates at manifest bounds,
-/// CHAIN pill at its manifest position below the HUD band, and
-/// the row-2 live slot. Total height is the locked 82pt anchor.
+/// HUD parameters: painted fused plate row (score | best | mode
+/// segment), NEXT plate, pause and gear plates at manifest
+/// bounds, CHAIN pill below the HUD band. Band height is
+/// width-derived (KitLayout.hudHeight: 56pt at 393pt); there is
+/// no permanent row-2 strip in gameplay (r23 phase A).
 struct HUDParams: Equatable {
-    var row1Height: CGFloat = DesignTokens.hudRow1Height
-    var row2Height: CGFloat = DesignTokens.hudRow2Height
     var chainThreshold: Int = 2
     var textureSlot: String = DesignTextureSlot.hudPlate.name
 
-    var totalHeight: CGFloat {
-        DesignTokens.hudTopPadding + row1Height
-            + DesignTokens.hudRowGap + row2Height
+    func totalHeight(screenWidth: CGFloat) -> CGFloat {
+        KitLayout.hudHeight(screenWidth: screenWidth)
     }
 
     func chainPillVisible(chain: Int) -> Bool { chain >= chainThreshold }
@@ -543,19 +649,22 @@ enum ToolPlateState: String, Equatable {
     }
 }
 
-/// Tool + tier bottom chrome parameters: the painted group
-/// fit-scaled into the locked footer band (KitLayout).
+/// Tool + tier bottom chrome parameters: the painted group at
+/// frame scale; band height is KitLayout.footerHeight(width).
 struct ToolParams: Equatable {
-    var bandHeight: CGFloat = DesignTokens.footerHeight
     var octagonCut: CGFloat = DesignTokens.octagonCut
     var textureSlot: String = DesignTextureSlot.toolPlate.name
+
+    func bandHeight(screenWidth: CGFloat) -> CGFloat {
+        KitLayout.footerHeight(screenWidth: screenWidth)
+    }
 
     static let standard = ToolParams()
 }
 
 /// Tier rail parameters: painted rail + wells + chevrons, orb
-/// previews at the manifest well diameters (frame px, scaled by
-/// the bottom-chrome fit scale in the view).
+/// previews at the manifest well diameters (frame px at frame
+/// scale in the view).
 struct TierStripParams: Equatable {
     var orbDiametersPx: [CGFloat] = [54, 60, 62, 69, 79, 87]
 
@@ -599,7 +708,6 @@ struct DesignStagingValues: Equatable {
     var best: Int
     var rushBest: Int
     var modeLabel: String
-    var timerSeconds: Int
     var chain: Int
     var gripDiameterPx: CGFloat
     var nextTier: BlobTier
@@ -611,9 +719,10 @@ struct DesignStagingValues: Equatable {
         toolStates[tool.rawValue] ?? .locked
     }
 
-    var timerText: String {
-        String(format: "%d:%02d", timerSeconds / 60, timerSeconds % 60)
-    }
+    /// Mode-segment value: Rush/FEVER are untimed, so the staged
+    /// value is the Rush best score — never a fake countdown
+    /// (r23 P2 clock semantics).
+    var modeValueText: String { rushBest.formatted() }
 }
 
 // MARK: - Level variant
@@ -647,7 +756,7 @@ struct LevelVariant: Equatable {
         backdrop: BackdropParams(bannerText: "MOLTEN\nFORGE"),
         staging: DesignStagingValues(
             score: 189_440, best: 189_440, rushBest: 72_300,
-            modeLabel: "RUSH", timerSeconds: 72, chain: 8,
+            modeLabel: "RUSH", chain: 8,
             gripDiameterPx: 112,
             nextTier: .flame, currentTier: .star,
             toolStates: ["shuffle": .ready, "swap": .ready, "bomb": .ready]),
@@ -660,7 +769,7 @@ struct LevelVariant: Equatable {
                                  furnaceIntensity: 0.9),
         staging: DesignStagingValues(
             score: 42_850, best: 224_600, rushBest: 48_900,
-            modeLabel: "RUSH", timerSeconds: 111, chain: 5,
+            modeLabel: "RUSH", chain: 5,
             gripDiameterPx: 94,
             nextTier: .flame, currentTier: .ruby,
             toolStates: ["shuffle": .ready, "swap": .ready, "bomb": .locked]),
@@ -673,7 +782,7 @@ struct LevelVariant: Equatable {
                                  furnaceIntensity: 0.55),
         staging: DesignStagingValues(
             score: 76_230, best: 246_400, rushBest: 31_200,
-            modeLabel: "RUSH", timerSeconds: 56, chain: 3,
+            modeLabel: "RUSH", chain: 3,
             gripDiameterPx: 78,
             nextTier: .spark, currentTier: .flame,
             toolStates: ["shuffle": .locked, "swap": .ready, "bomb": .ready]),
@@ -681,7 +790,7 @@ struct LevelVariant: Equatable {
 
     /// Emerald event: classic painted parts + forge_banner_event
     /// cloth, parameters only — banner, chain x8, mixed tool
-    /// states, FEVER values. (Kit manifest proof chain is x12;
+    /// states, FEVER label over the Rush-best value (untimed). (Kit manifest proof chain is x12;
     /// the staged capture keeps x8 per the Dec 15 brief.)
     static let emerald = LevelVariant(
         id: "emerald", name: "Emerald Run", theme: .classic,
@@ -697,7 +806,7 @@ struct LevelVariant: Equatable {
                                  furnaceIntensity: 1.0),
         staging: DesignStagingValues(
             score: 318_750, best: 410_650, rushBest: 90_100,
-            modeLabel: "FEVER", timerSeconds: 42, chain: 8,
+            modeLabel: "FEVER", chain: 8,
             gripDiameterPx: 94,
             nextTier: .ruby, currentTier: .star,
             toolStates: ["shuffle": .ready, "swap": .locked, "bomb": .ready]),

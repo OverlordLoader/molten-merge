@@ -10,8 +10,11 @@ rules, texture slots, and an honest can't-match list.
 LOCKED look, **not complete** (Henry's word only, after glass).
 **Machine-readable twin:** `DesignKit/tokens.json` (all 96 layout components
 with px + pt bounds, 28 delivered layers, palette, slots, rules).
-**Base:** branch `muse/molten-design-kit-20261215` from `8609936`. Spec only —
-no Swift edited, nothing committed by this lane.
+**Base:** branch `muse/molten-design-kit-20261215`, rebased onto retention
+head `f186d0d` (r22) in the r23 phase A lane. This document's §1–§8 are the
+measured v17 spec; §9 is the implemented contract. Where they conflict, §9
+wins and the older text is marked superseded — do not build from §1–§8
+layout numbers without §9.
 
 **Sources & provenance**
 
@@ -41,9 +44,11 @@ is a number from a source above.
 - **Safe areas:** v17 HUD top y=67 px (30.9 pt); claw post bleeds off the top
   edge (y=0) — allowed for the post only, never for text/controls. Tier rail
   bottom y=1765 px (814.1 pt), 81 px (37.4 pt) above frame bottom.
-  On device (code): HUD = 82 pt below safe-top (42 row + 2 gap + 36 row-2 +
-  2 top padding); footer actual 94 pt (tools 52 + 2 + 2 + tier strip 34 + 4),
-  scene reserves 104 pt below jar foot (foot sits 14 pt clear of tools).
+  On device (code, r23 phase A): HUD band = 56 pt at 393 pt width,
+  responsive `56·W/393`, no permanent row-2 strip; footer = frame scale
+  `317·W/852` (146.2 pt at 393); jar foot sits 14 pt clear of the footer,
+  claw mount ~10 pt clear of the HUD band. One shared registration
+  (`KitLayout.board`) drives scene, chrome and acceptance.
 
 **Zones (px, [x,y,w,h], origin top-left, y down, right/bottom exclusive)**
 
@@ -99,10 +104,9 @@ Gaps px: score→NEXT 8, NEXT→pause 10, pause→gear 12.
 Shadows/glows delivered: 124 score shadow, 125 underglow, 128 rush firelight,
 138 NEXT shadow, 141 NEXT green light, 143 pause shadow, 146 gear shadow,
 149 chain shadow, 150 chain glow.
-Code divergence (named): live HUD is two SwiftUI rows (42+36 pt), SCORE/BEST
-stacked in a 72 pt column, status line center, NEXT 82 pt inline with 40 pt
-orb, flame + gear 34 pt circle buttons, row-2 single notification slot.
-No RUSH segment, no pause plate. See §8.
+Code (kit-01, §9): painted fused plate row in a 56pt-at-393 responsive
+band, NEXT/pause/gear plates at manifest bounds, no row-2 strip. Mode
+segment shows Rush best (untimed) or Rescue best time. See §9.
 
 ### 1.3 Tools ×3 (octagonal plates)
 
@@ -114,9 +118,9 @@ No RUSH segment, no pause plate. See §8.
 
 Plate = 105.6×58.6 pt @393. Gaps 15 / 18 px. Bench bounce reflections
 156/163/170 ✓delivered ([0/170/415,1604,439/511/437,30], alpha ≤141).
-Contact shadows 155/162/169 are gaps. Code: `(W−30)/3 × 52 pt` rounded-rect
-r12, spacing 5, headline label + 9 pt READY/LOCKED/USED caption (v17 shows
-no such caption).
+Contact shadows 155/162/169 are gaps. Code (kit-01): painted octagonal
+plates at frame scale + live name/state caption (v17 shows no caption);
+physical hit rects are the plate bounds above, spill excluded.
 
 ### 1.4 Tier strip
 
@@ -133,8 +137,8 @@ x=179/294/409/526/652, y=1702. Enamel reflection (201) [302,1660,478,102] gap.
 | 5 Ruby | 195 [552,1670,84,83] | 196 ✓ [540,1657,109,109] | 197 [554,1672,80,79] | (593.8,1711.1) | 39.4×39.0 |
 | 6 Prism | 198 [678,1663,92,91] | 199 **gap** [669,1657,110,104] | 200 [680,1665,88,87] | (723.5,1708.1) | 43.4×42.7 |
 
-Well alpha ≤255, glow alpha ≤78. Code: capsule strip, "TIERS" caption2 black,
-32 pt previews, SF `chevron.right` caption2, spacing 4, padding h10/v1.
+Well alpha ≤255, glow alpha ≤78. Code (kit-01): painted rail/wells/
+chevrons at frame scale, orb previews at well diameters.
 
 ### 1.5 Backdrop zones
 
@@ -152,8 +156,9 @@ Well alpha ≤255, glow alpha ≤78. Code: capsule strip, "TIERS" caption2 black
 | Airborne embers (003) | [9,42,833,1804] | gap |
 | **Centre** | transparent over jar keepout [14,471,824,986] | requirement, not delivered |
 
-Code: `background-forge` 1170×2532 opaque + dim + vignette + ember emitters;
-frost/gold theme wash over it; furnace glow level 0–6 = restored forge pieces.
+Code (kit-01): painted furnace/wall/banner/bench/sparks parts + live
+furnace glow (restored forge pieces) + vignette; `background-forge` is
+the missing-art fallback only.
 
 ### 1.6 Jar
 
@@ -168,15 +173,18 @@ frost/gold theme wash over it; furnace glow level 0–6 = restored forge pieces.
   `jar-v17-front-tint`, `jar-v17-foot`, `jar-v17-highlights` (z 40+), each
   852×1846 RGBA, byte-identical to v17 pack. Baked contents layer deliberately
   not shipped — live physics orbs are the contents.
-- Code layout @393 pt (scene y-up, inside safe area): side margin 37.9,
-  interior 317.2, floor 168.4 from bottom, mouth 555.4, danger 501.4,
-  drop center 591.4. Formula: `sideMargin=max(30,0.0965W)`;
-  `floor=104+135·(interior/709)+4`; `mouth=min(floor+1.22·interior, H−190)`;
-  `danger=mouth−54`; `drop=mouth+36`. Interior H/W code 1.22 (v17 1.200 —
-  close, named). Short-scene deviation 375×647: H/W 0.963, asserted in checks.
-- Adaptations already in code (named, not silent): wall band stretches
-  vertically when physics jar is taller; foot crops at footer shelf; shop jar
-  tint ignored on locked jar; Frostbite recolors locked layers.
+- Code layout (r23 phase A, scene y-up inside safe area, `KitLayout.board`):
+  footer `317·W/852`, HUD `56·W/393`, interior = min(width cap
+  `W−2·max(30,0.0965W)`, height cap keeping H/W **1.20** with 14 pt foot
+  clearance + 10 pt claw-mount clearance + 36 pt drop offset);
+  `foot=footer+14`; `floor=foot+135·interior/709`; `mouth=floor+1.20·interior`;
+  `danger=mouth−54`; `drop=mouth+36`. 393×759: interior 302.2×362.7,
+  floor 217.8, mouth 580.4, drop 616.4. 430×841: interior 342.3×410.8.
+  375×734: 293.4×352.1. 375×647 (SE): 230.9×277.0 — short screens shrink
+  the jar **uniformly** (no 0.963 squash; cost is a narrower SE jar).
+- Adaptations in code (named, not silent): wall band stretches vertically
+  when physics jar is taller; foot crops at footer top; shop jar tint
+  ignored on locked jar; Frostbite recolors locked layers.
 
 **Z-order (code `ZLayer`):** backdrop −10, dim −9.5, glow −9, embers −8,
 rear jar −2, chain heat −1, interior dim/guide 1, orbs 2, pile depth 3,
@@ -257,14 +265,11 @@ frost `#99D9FF` @0.5; theme wash frost `#1A4DA6` @0.38 / gold `#A6610D` @0.16.
 
 ### 2.5 Type, spacing, radii, strokes
 
-Painted lettering has no font spec in layout records; live text uses code
-equivalents. Bounds heights: score label 21 px (9.7 pt) → `.caption2` semibold;
-score value 47 px (21.7 pt) → `.title3` rounded bold, minScale 0.5; best value
-32 px → `.caption2` bold; NEXT label 26 px → `.caption` bold; chain label
-38 px → AvenirNext-Bold 15 pt in pill; tool label 33 px → `.headline` bold +
-9 pt black state; danger label AvenirNext-Bold 11 pt.
-Spacing pt: HUD outer 12, inner 10, spacing 6; tools spacing 5, height 52;
-tier strip spacing 4, preview 32; NEXT orb 40; HUD buttons 34.
+Live kit text is bundled DM Sans Bold at manifest sizePx·scale (kit
+compositor font, §9); painted glyphs still differ. Danger label remains
+AvenirNext-Bold 11 pt (scene-owned).
+Spacing: HUD band 56pt at 393 responsive; footer 317·W/852 frame scale;
+NEXT orb 40px at frame scale.
 Radii pt: HUD 12, tools 12, mount 5, chain pill 13 (code) / pill (v17).
 Strokes pt: HUD 1, tools 1, chain pill 1, hub 1.5, prongs 7.
 
@@ -317,7 +322,8 @@ cover exactly these.
 ## 5. Variant rules
 
 **Changes per theme / level / event (data + tint only, no new art):**
-banner cloth tint/text/emblem · backdrop accent tint + furnace glow level
+banner standard/event cloth swap (painted; banner text/tint parameters are
+recorded but NOT rendered over the cloth — §9) · backdrop accent tint + furnace glow level
 (0–6 forge pieces) · HUD values/labels · rush on/off · chain count/on-off ·
 tool ready/locked/used · tier-strip orb contents (equipped theme set) ·
 claw accent (brass ↔ frost steel-blue) · orb theme set classic/gold/frost ·
@@ -325,10 +331,12 @@ jar tint ember/frost (non-locked path only) · HUD row-2 event pill text ·
 grip/NEXT/tier glow tints (follow tier color) · drop mix / target / timer
 (level data, within tier geometry).
 
-**NEVER changes:** jar proportions (interior 709 px, rim/wall/foot bands) ·
-orb art + tier radii · every component anchor/bound in §1 · grip slot
-(±57 px contacts, 88 pt prong span) · danger geometry (mouth−54 pt) ·
-physics walls/floor · z-order · scale rule (no vertical stretch).
+**NEVER changes:** jar proportions (interior H/W 1.20, rim/wall/foot bands;
+absolute interior size follows the §9 board solve) · orb art + tier radii ·
+component anchors/bounds in §1 at frame scale (CHAIN pill mirrors right at
+left aim, §9) · grip slot (±57 px contacts, 88 pt prong span) · danger
+geometry (mouth−54 pt) · z-order · scale rule (no vertical stretch, no
+footer fit-scale). Physics walls/floor follow the board solve.
 
 Cosmetics mapping (code): backgrounds classic/emberGlow/prismHall = tint over
 same forge; jar ember/frost = tint; skins moltenGold/emberflare/frostbite =
@@ -372,19 +380,24 @@ composite. A composite cannot be built upon; slots can.
 2. **Copy the token set** (`tokens.json`): duplicate palette/theme block,
    rename, change only §5 "changes" fields. Anchors/bounds/grip/danger untouched.
 3. **Level:** set target score/milestone, drop weights (within Spark…Ruby),
-   rush timer on/off + duration, tool availability (ready/locked per tool),
-   chain threshold. HUD values, rush inset state, tool states render from data.
+   tool availability (ready/locked per tool), chain threshold. NOTE (r23):
+   native level JSON authoring (target/drop/timer parameters) is NOT
+   implemented — `LevelVariant` carries chrome/staging parameters only, and
+   Rush is untimed (no rush timer to set). This step is aspirational until
+   the level-data lane lands; do not claim it as delivered.
 4. **Theme:** pick orb set (classic/gold/frost art already shipped) or define
    burst hexes per tier from sampled medians; set claw accent, HUD stroke,
    tool ready fill/stroke, theme wash, jar tint from §2.3 pattern
    (one accent + dark pair + wash @0.16–0.38). Tint grip/NEXT/tier glows to tier colors.
-5. **Event:** banner cloth tint + emblem swap (slot layer), backdrop accent
-   tint, furnace glow level, HUD row-2 pill text, event skin = theme block
-   gated by week set (Cosmetics pattern). No anchor moves.
+5. **Event:** banner standard/event cloth swap, backdrop accent tint,
+   furnace glow level, event skin = theme block gated by week set
+   (Cosmetics pattern). No anchor moves. (Banner text/tint params are
+   recorded, not rendered; there is no row-2 pill.)
 6. **Verify against kit:** overlay at 393 pt — HUD top, claw grip contacts,
    jar rim/floor, tool plates, tier centers must land on §1 bounds;
    danger = mouth−54 pt; check 375 pt width (short-scene deviation named)
-   and 430 pt. Screenshot classic/gold/frost + rush on/off + chain on.
+   and 430 pt. Screenshot classic/gold/frost + chain on. Mode segment:
+   Rush best score (untimed, trophy) / Rescue best time (clock).
 7. **Ship gate:** Henry thumbs-up = LOCKED, his word on glass = COMPLETE.
    Anything in §8 that the variant touches gets named in the submission,
    not hidden.
@@ -392,11 +405,20 @@ composite. A composite cannot be built upon; slots can.
 Worked example (Frost Week event, ~15 min): orb set = frost art, claw accent
 `#9EBDE0/#4D6B99`, HUD stroke `#5999F2`, tool ready `#1A477A` stroke
 `#73BFFF`, wash `#1A4DA6` @0.38, banner tint steel-blue, pill "FROST WEEK",
-rush on 1:12, tools ready/locked/ready. Zero new pixels.
+Rush-best value shown (untimed — no countdown), tools ready/locked/ready.
+Zero new pixels.
 
 ---
 
 ## 8. Honest can't-match list vs v17
+
+**Superseded in part by §9 (kit-01 integration):** items 1–5 and 7 describe
+the pre-kit procedural build. The painted kit now supplies claw/HUD/tools/
+tier rail/backdrop parts and the CHAIN pill; remaining gaps are the orb
+art/tier-order mismatch (item 6, still open), grip registration (phase B),
+native level authoring (not implemented), and the §9 named deviations.
+Item 8's 1.22/0.963 jar numbers are superseded by the r23 board solve.
+Item 10: live text is now bundled DM Sans Bold, still not painted glyphs.
 
 1. **Painted brass claw** (119 rigid mechanism): live claw is procedural
    shapes — silhouette/material won't match until `claw-brass` slot is filled.
@@ -454,21 +476,45 @@ parameters (FEVER, chain ×8 in the staged capture, Swap
 locked). Staging: `--show-design-kit-{classic,gold,frost,
 emerald}`.
 
-Named deviations from the kit frame (live anchors win):
-- Tools + tier rail group fit-scales uniformly into the locked
-  94pt footer (scale 94/317 ≈ 0.297 at any phone width) instead
-  of frame scale — at frame scale the 146pt group would cover
-  the jar floor and pile, because the live jar sits lower than
-  the kit frame's jar. Jar geometry, footer reserve, and
-  aim/drop clearance are unchanged.
-- HUD plate row sits in the locked 82pt HUD band (row 1 54pt +
-  row-2 live slot 24pt); the CHAIN pill renders at its manifest
-  position below the band.
-- Grip pose clamps to 78–112px: Spark/Ember grip looser than
-  the orb, Flame exact, Ruby pads tuck under the orb.
-- Live mode/timer segment keeps existing semantics (RUSH best;
-  Rescue best clear time) — Rush is untimed; staged captures
-  show the kit levels' mode/timer values.
+Implemented contract (r23 phase A, supersedes the Dec 15
+"live anchors win" deviations — Codex r23 NO-GO fixes):
+- **Footer at frame scale:** tools + tier rail group height
+  `317·W/852` (146.2pt at 393, 160.0 at 430, 139.5 at 375),
+  full width. The 94pt fit-scale (~64% size) is removed.
+- **HUD band 56pt at 393, responsive** (`56·W/393`); plate row
+  centred in band (430pt overlap of the fixed 54pt row gone).
+  No permanent TARGET/RANK/QUEST/STREAK row-2 strip in
+  gameplay — rehomed to the pause overlay (with the >=44pt
+  Forge entry) and the Forge sheet. Bomb/Quench/notification/
+  FIRED-status are transient overlays below the band.
+- **Jar uniform fit H/W 1.20** via the shared `KitLayout.board`
+  solve: 393×759 interior 302.2×362.7, foot clearance 14pt,
+  claw-mount clearance 10pt, drop offset 36pt. SE (375×647)
+  interior 230.9×277.0 — uniform shrink, no squash.
+- **Clock semantics:** Rush/FEVER untimed — mode segment shows
+  Rush best score under a trophy glyph; painted clock only for
+  Rescue best clear time. Staged variants show Rush best, never
+  a fake countdown.
+- **Hit rects disjoint, spill excluded:** tools use physical
+  plate rects (229×127 / 225×127 / 229×127 px, 15/18px gaps);
+  pause/gear bounds clipped at their centre midpoint.
+- **Pause glyph single:** play replaces pause, never both.
+  Pressed dip/flash applies to the whole visible plate (button
+  label is the plate + glyph + text), flash clipped to the
+  plate silhouette.
+- **CHAIN pill mirrors right at left aim** (manifest position
+  otherwise), so it never covers the claw mount.
+- **Live text is bundled DM Sans Bold** (`DMSans_700Bold.ttf`,
+  OFL, UIAppFonts), the kit compositor font.
+- Grip pose still clamps to 78–112px: Spark/Ember grip looser
+  than the orb, Flame exact, Ruby pads tuck under the orb.
+  (Grip registration vs held-orb size is phase B, not fixed.)
 - Painted banner carries the hammer emblem, no lettering;
   run-context banner text is recorded in BackdropParams but
-  not rendered over the cloth.
+  not rendered over the cloth. Palette/banner-tint parameters
+  do not recolor painted PNGs.
+- Native level/event authoring by parameters (target/drop/
+  timer JSON) is NOT implemented; `LevelVariant` is chrome +
+  staging parameters, emerald FEVER is staging-only. Orb
+  art/tier-order vs v17 (green slot, faceted prism) is
+  unresolved. Neither is claimed as matching v17.

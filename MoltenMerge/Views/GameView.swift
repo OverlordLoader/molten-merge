@@ -13,6 +13,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     @Published var nextTier: BlobTier = .ember
     /// Live cascade multiplier: 1 = single merge, 2+ = chain, 0 = no chain.
     @Published var combo = 0
+    /// Last aim column in content points, for CHAIN pill
+    /// placement (mirrors right at left aim, r23 P2).
+    @Published var aimX: CGFloat = 196.5
     // MARK: - Look fix: single-slot notification + view-layer shake
     /// The one compact event notification shown in the HUD's second
     /// row (the separate layout zone). Only one notification is ever
@@ -451,6 +454,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// Moves the drop guide line without dropping (drag-aim).
     func aim(at point: CGPoint, in size: CGSize) {
         guard !isGameOver, !showSettings, !showForge, appActive, !isPlayerPaused else { return }
+        aimX = point.x
         scene?.setAimX(point.x)
     }
 
@@ -1642,8 +1646,23 @@ struct GameView: View {
                 // full-height proposal stretch the HUD to fill the screen
                 // (status mid-screen, hook strip at the bottom).
                 HUDView(viewModel: viewModel, variant: designVariant,
-                        stagedVariant: stagedVariant)
+                        stagedVariant: stagedVariant,
+                        screenWidth: geo.size.width)
                     .fixedSize(horizontal: false, vertical: true)
+                // Transient occupants (Bomb bar, Quench, event
+                // notification, fired/status pill) overlay below
+                // the HUD band only while active — no permanent
+                // row-2 strip in the gameplay composition.
+                TransientHUDOverlay(viewModel: viewModel,
+                                    variant: designVariant,
+                                    screenWidth: geo.size.width)
+                    .padding(.top, KitLayout.hudHeight(
+                        screenWidth: geo.size.width) + 6)
+                    .fixedSize(horizontal: false, vertical: true)
+                if viewModel.isPlayerPaused && !viewModel.isGameOver {
+                    PauseOverlay(viewModel: viewModel,
+                                 variant: designVariant)
+                }
                 // Painted CHAIN pill at its manifest position
                 // (top-anchored below the HUD band, left), live
                 // from the combo count, visible at the kit
@@ -1654,14 +1673,14 @@ struct GameView: View {
                 if designVariant.hud.chainPillVisible(chain: chainCount) {
                     DesignChainPill(variant: designVariant,
                                     chain: chainCount,
-                                    screenWidth: geo.size.width)
+                                    screenWidth: geo.size.width,
+                                    aimX: viewModel.aimX)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                // Footer is ALWAYS 94pt: the painted tool plates
-                // + tier rail as one bottom-anchored group
-                // fit-scaled into the band (KitLayout); the scene
-                // reserves 104pt below the jar foot, so the foot
-                // sits 14pt clear of the chrome. Jar tools: all
+                // Footer is frame scale: 317*s (146.2pt at
+                // 393pt), painted tool plates + tier rail as one
+                // bottom-anchored group (KitLayout.board); the
+                // jar foot sits 14pt clear of the chrome. Jar tools: all
                 // three, always visible during a run — a locked
                 // tool shows the locked plate + padlock and
                 // tapping it explains its earning rule; a ready
@@ -1671,6 +1690,7 @@ struct GameView: View {
                     Spacer()
                     DesignBottomChromeView(
                         variant: designVariant,
+                        screenWidth: geo.size.width,
                         showTools: !viewModel.isGameOver,
                         state: { tool in
                             stagedVariant?.staging.state(for: tool)
@@ -1771,87 +1791,40 @@ struct GameView: View {
 
 // MARK: - HUD
 
-/// Compact top band (Package F, review §4A; Package H trims it to
-/// 82pt below the safe area: score row 42 + gap 2 + row 2 36 + top
-/// padding 2 — Package H1: row 2 is 36pt, not 28pt, because the
-/// retention strip needs two lines to read in full; Package H's
-/// one-line cells truncated mid-word, "QUEST 3/5 me…", "STRE…",
-/// "NEXT…"). Row 1 is the score strip (42pt): SCORE / BEST / NEXT /
-/// Forge / Settings, all in one line — the review's "Score, best, next,
-/// Forge and settings" (x=10–380, y=47–89). Row 2 is the single
-/// notification slot (36pt): Bomb bar > Quench > event pill >
-/// retention strip, one occupant at a time. The strip's five equal
-/// cells — RANK, QUEST, DAILY, STREAK, NEXT UNLOCK — are live model
-/// values, never decorative text (review §2 Q1). The strip replaces the
-/// old hook strip (defect a: "RANK 8 PRISM MAST…" truncated — five
-/// equal cells with scaled text cannot truncate; defect h, the mock's
-/// "DAILY 1/1 done" crowding the STREAK column, is fixed by the equal
-/// widths + gutters). The DROP preview is gone: the dropper claw inside
-/// the jar shows the current orb. Row 2 holds ONE occupant — never two,
-/// so the row never changes height and no banner ever overlaps the
-/// play area.
-/// Package M: HUD row-1 layout budget, shared by the view and the
-/// acceptance text-fit check so the check measures the same widths
-/// the view actually allocates (r4: SE rendered "TARGET FIRS…" at
-/// the 0.5 scale floor — minimumScaleFactor alone cannot fix a
-/// width budget that starves the status line; the Spacer took the
-/// slack and the text truncated anyway).
+/// Painted HUD band only (r23 phase A): 56pt at 393pt width,
+/// responsive, fused score | best | mode plates + NEXT + pause
+/// + gear at manifest bounds. The permanent row-2
+/// TARGET/RANK/QUEST/STREAK strip is removed from gameplay —
+/// that information lives in the pause overlay and the Forge
+/// sheet (rank/quests). Bomb/Quench/notification/status are
+/// transient overlays below the band, present only while active.
+/// Mode segment: Rush is untimed, so it shows the Rush best
+/// score (trophy glyph); Rescue shows best clear time (clock).
 enum HUDLayout {
-    static let outerPadding: CGFloat = 12   // each side
-    static let innerPadding: CGFloat = 10   // each side
-    static let spacing: CGFloat = 6
-    /// Design-kit fused segment widths come from HUDParams; this is
-    /// the score segment at the narrowest phone (360pt), kept for
-    /// the text-fit check's column budget.
-    static let scoreColumnWidth: CGFloat = 72
-    static let nextWidth: CGFloat = 56      // NEXT plate
-    static let buttonWidth: CGFloat = 36    // pause, gear plates
-    static let forgeButtonWidth: CGFloat = 32
-    /// Width left for the status line in HUD row 2 at a given
-    /// screen width: total minus outer/inner padding, the Forge
-    /// button, and its gap. 360 -> 276pt (row 2 is wide now that
-    /// the fused plate owns row 1).
+    static let outerPadding: CGFloat = 12
+    /// Width budget for a transient status pill at a screen
+    /// width (centred, outer padding both sides).
     static func statusWidth(screenWidth: CGFloat) -> CGFloat {
-        screenWidth - 2 * outerPadding - 2 * innerPadding
-            - forgeButtonWidth - 8
+        screenWidth - 2 * outerPadding
     }
-    /// One status-line variant with the exact font the view
-    /// renders it in, so the text-fit check measures the real
-    /// string at the real size/weight (Package N, r5: the old
-    /// check measured the longest WORD at a fixed 11pt black for
-    /// every variant — necessary, not sufficient for a 2-line
-    /// wrap, and the wrong font for FIRED/TARGET).
+    /// One transient status-pill variant with the exact font the
+    /// view renders, for the acceptance text-fit check. TARGET
+    /// lines are gone from gameplay (pause overlay instead).
     struct StatusVariant {
         let text: String
         let fontSize: CGFloat
         let weight: UIFont.Weight
-        /// Extra first-line width for the FIRED flame icon +
-        /// HStack spacing (the icon is not text).
         let iconAllowance: CGFloat
     }
-    /// Every status-line variant the HUD can show. TARGET lines
-    /// are DERIVED from ScoreMilestone so a new/renamed milestone
-    /// enters the fit check automatically (r5 drift finding).
     static var statusVariants: [StatusVariant] {
-        var variants = [
-            // .caption2 (11pt) black + flame icon, GameView
-            // statusLine. (Caption 12pt could not fit the HStack
-            // on one line at 360pt even at the 0.85 floor.)
-            StatusVariant(text: "FIRED ×2", fontSize: 11, weight: .black,
-                          iconAllowance: 18),
-            // .caption2 (11pt) black.
+        [
+            StatusVariant(text: "FIRED ×2", fontSize: 11,
+                          weight: .black, iconAllowance: 18),
             StatusVariant(text: "RESCUE · CLEAR JAR", fontSize: 11,
                           weight: .black, iconAllowance: 0),
             StatusVariant(text: "DAILY CHALLENGE", fontSize: 11,
                           weight: .black, iconAllowance: 0),
         ]
-        // .caption2 (11pt) semibold.
-        variants += ScoreMilestone.allCases.map {
-            StatusVariant(text: "TARGET \($0.title.uppercased())",
-                          fontSize: 11, weight: .semibold,
-                          iconAllowance: 0)
-        }
-        return variants
     }
 }
 
@@ -1859,152 +1832,124 @@ private struct HUDView: View {
     @ObservedObject var viewModel: GameViewModel
     var variant: LevelVariant
     var stagedVariant: LevelVariant?
+    var screenWidth: CGFloat
     @EnvironmentObject var store: StoreManager
 
-    // Live values, or the staged variant's values when staging a
-    // design-kit capture (same components, parameters only).
     private var score: Int { stagedVariant?.staging.score ?? viewModel.score }
     private var best: Int { stagedVariant?.staging.best ?? viewModel.best }
-    /// Painted mode/timer segment: staged kit values in a
-    /// capture; live, the segment keeps its existing semantics —
-    /// RUSH best in Classic/Rush/Daily, best clear time in
-    /// Rescue (Rush itself is untimed, Package F).
     private var modeLabel: String {
         if let stagedVariant { return stagedVariant.staging.modeLabel }
         return viewModel.mode == .rescue ? "RESCUE" : "RUSH"
     }
-    private var timerText: String {
-        if let stagedVariant { return stagedVariant.staging.timerText }
+    /// Untimed Rush: best score. Rescue: best clear time.
+    /// Staged variants show their Rush best, never a countdown.
+    private var modeValueText: String {
+        if let stagedVariant { return stagedVariant.staging.modeValueText }
         if viewModel.mode == .rescue {
             return viewModel.bestRescueTime > 0
                 ? formatRescueTime(viewModel.bestRescueTime) : "--:--"
         }
         return viewModel.bestRushScore.formatted()
     }
+    private var modeValueIsTime: Bool {
+        stagedVariant == nil && viewModel.mode == .rescue
+    }
     private var nextTier: BlobTier {
         stagedVariant?.staging.nextTier ?? viewModel.nextTier
     }
 
     var body: some View {
-        // Painted HUD: fused score|best|mode plates, NEXT plate,
-        // pause + gear plates (row 1, 54pt at frame scale);
-        // row-2 slot below (24pt) with the Forge button at its
-        // right end. Total is the locked 82pt anchor
-        // (2 + 54 + 2 + 24).
         DesignHUDView(
-            variant: variant, score: score, best: best,
-            modeLabel: modeLabel, timerText: timerText,
+            variant: variant, screenWidth: screenWidth,
+            score: score, best: best,
+            modeLabel: modeLabel, modeValueText: modeValueText,
+            modeValueIsTime: modeValueIsTime,
             nextTier: nextTier,
             isPaused: viewModel.isPlayerPaused,
             onPause: { viewModel.togglePlayerPause() },
-            onSettings: { viewModel.showSettings = true }
-        ) {
-            HStack(spacing: 8) {
-                row2Occupant
-                Spacer(minLength: 0)
-                // Forge yields its slot while Bomb/Quench owns row 2
-                // (their controls need the full width at 360pt).
-                if !viewModel.isBombTargeting && !viewModel.quenchActive {
-                    forgeButton
-                }
-            }
-            .padding(.horizontal, HUDLayout.innerPadding)
-        }
-        // Fixed-height HUD: cap Dynamic Type at the default size
-        // the fit check measures. VoiceOver labels carry the same
-        // information.
+            onSettings: { viewModel.showSettings = true })
         .dynamicTypeSize(...DynamicTypeSize.large)
         .animation(.easeInOut(duration: 0.15), value: viewModel.combo)
     }
+}
 
-    /// Forge button in the row-2 slot's right end (it lived in
-    /// row 1 before the design kit; pause took that plate).
-    private var forgeButton: some View {
-        Button {
-            SoundManager.shared.play(.click)
-            Haptics.selection()
-            viewModel.showForge = true
-        } label: {
-            Image(systemName: "flame.fill")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundColor(Color(hex: variant.palette.accent))
-                .frame(width: HUDLayout.forgeButtonWidth, height: 22)
-                .background {
-                    OctagonShape(cut: 7)
-                        .fill(DesignTokens.bevelGradient(variant.palette))
-                        .overlay {
-                            OctagonShape(cut: 7)
-                                .stroke(DesignTokens.brassGradient(variant.palette),
-                                        lineWidth: 1)
-                        }
+/// Transient HUD occupants, one at a time, overlaying below the
+/// HUD band only while active: Bomb bar > Quench > event
+/// notification > fired/status pill. Nothing here is permanent
+/// gameplay chrome.
+private struct TransientHUDOverlay: View {
+    @ObservedObject var viewModel: GameViewModel
+    var variant: LevelVariant
+    var screenWidth: CGFloat
+
+    var body: some View {
+        Group {
+            if viewModel.isBombTargeting {
+                bombBar
+            } else if viewModel.quenchAvailable {
+                quenchButton
+            } else if viewModel.quenchActive {
+                quenchHint
+            } else if let note = viewModel.activeNotification {
+                Text(note)
+                    .font(.caption.weight(.black))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, 12)
+                    .frame(height: 26)
+                    .background(Color(hex: variant.palette.danger)
+                        .opacity(0.85))
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(
+                        DesignTokens.brassGradient(variant.palette),
+                        lineWidth: 1))
+                    .transition(.scale.combined(with: .opacity))
+            } else {
+                statusPill
+            }
+        }
+        .padding(.horizontal, HUDLayout.outerPadding)
+    }
+
+    /// Live-state pill only (FIRED / RESCUE / DAILY). TARGET is
+    /// pause-overlay information now, not gameplay chrome.
+    @ViewBuilder private var statusPill: some View {
+        if viewModel.forgeFiredThisRun {
+            pill {
+                HStack(spacing: 4) {
+                    Image(systemName: "flame.fill")
+                    Text("FIRED ×2")
                 }
-                .contentShape(OctagonShape(cut: 7))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Forge, rank \(viewModel.forgeRank), \(viewModel.embers) embers")
-    }
-
-    /// Row-2 occupant, one at a time, priority order: Bomb bar >
-    /// Quench > notification pill > paused > status + retention
-    /// line. The row never changes height.
-    @ViewBuilder
-    private var row2Occupant: some View {
-        if viewModel.isBombTargeting {
-            bombBar
-        } else if viewModel.quenchAvailable {
-            quenchButton
-        } else if viewModel.quenchActive {
-            quenchHint
-        } else if let note = viewModel.activeNotification {
-            Text(note)
-                .font(.caption.weight(.black))
-                .foregroundColor(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .padding(.horizontal, 12)
-                .frame(height: 22)
-                .background(Color(hex: variant.palette.danger).opacity(0.85))
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(
-                    DesignTokens.brassGradient(variant.palette), lineWidth: 1))
-                .transition(.scale.combined(with: .opacity))
-        } else if viewModel.isPlayerPaused {
-            Text("PAUSED")
-                .font(.caption.weight(.black))
-                .foregroundColor(Color(hex: variant.palette.accent))
-                .lineLimit(1)
-        } else {
-            // The CHAIN pill renders at its painted manifest
-            // position below the HUD band (GameView overlay),
-            // not in this slot.
-            statusLine
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-            Text(retentionLine)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundColor(.white.opacity(0.92))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .font(.caption2.weight(.black))
+                .foregroundColor(Color(hex: variant.palette.accentSoft))
+            }
+        } else if viewModel.mode == .rescue {
+            pill {
+                Text("RESCUE · CLEAR JAR")
+                    .font(.caption2.weight(.black))
+                    .foregroundColor(Color(hex: variant.palette.accentSoft))
+            }
+        } else if viewModel.isDailyRun {
+            pill {
+                Text("DAILY CHALLENGE")
+                    .font(.caption2.weight(.black))
+                    .foregroundColor(Color(hex: variant.palette.accentSoft))
+            }
         }
     }
 
-
-
-
-
-    /// Bomb target selection bar (review §4D), compact 28pt: appears
-    /// only while picking. REMOVE is disabled until an orb is picked;
-    /// CANCEL costs nothing. Moved here from the footer (Package H).
-    private var retentionLine: String {
-        var parts = ["RANK \(viewModel.forgeRank)"]
-        if let instance = viewModel.firstIncompleteQuest, let def = instance.definition {
-            parts.append("QUEST \(min(viewModel.progress(for: def), def.target))/\(def.target)")
-        }
-        parts.append("STREAK \(viewModel.dailyStreak)d")
-        return parts.joined(separator: "  ·  ")
+    private func pill<Content: View>(
+        @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .padding(.horizontal, 10)
+            .frame(height: 22)
+            .background(Color.black.opacity(0.45))
+            .clipShape(Capsule())
     }
 
-    @ViewBuilder
     private var bombBar: some View {
         HStack(spacing: 10) {
             Text(viewModel.bombSelectedPoint == nil
@@ -2022,7 +1967,7 @@ private struct HUDView: View {
             .font(.caption.weight(.black))
             .foregroundColor(.white)
             .padding(.horizontal, 12)
-            .padding(.vertical, 4)
+            .frame(minHeight: 44)
             .background(Color(red: 0.85, green: 0.3, blue: 0.2))
             .clipShape(Capsule())
             .disabled(viewModel.bombSelectedPoint == nil)
@@ -2035,19 +1980,16 @@ private struct HUDView: View {
             .font(.caption.weight(.bold))
             .foregroundColor(.white.opacity(0.9))
             .padding(.horizontal, 12)
-            .padding(.vertical, 4)
+            .frame(minHeight: 44)
             .background(.white.opacity(0.15))
             .clipShape(Capsule())
             .accessibilityLabel("Cancel Bomb")
         }
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 12)
+        .background(Color.black.opacity(0.55))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
-    /// Quench button (EXCEED 4), compact 28pt: appears only while the
-    /// Quench is available (Prism earned, pile crowded). One button,
-    /// one use — it starts the freeze. Moved here from the footer
-    /// (Package H). The full sentence stays in accessibilityLabel.
-    @ViewBuilder
     private var quenchButton: some View {
         Button {
             SoundManager.shared.play(.click)
@@ -2061,17 +2003,14 @@ private struct HUDView: View {
             .font(.subheadline.weight(.bold))
             .foregroundColor(.white)
             .padding(.horizontal, 16)
-            .frame(height: 26)
-            .background(Color(red: 0.25, green: 0.5, blue: 0.75).opacity(0.9))
+            .frame(minHeight: 44)
+            .background(Color(red: 0.25, green: 0.5, blue: 0.75)
+                .opacity(0.9))
             .clipShape(Capsule())
         }
         .accessibilityLabel("Quench: freeze the jar and drag one orb")
     }
 
-    /// Quench active hint with a hit-testable CANCEL (Package K):
-    /// the freeze has no timer, so it must always have an exit that
-    /// costs nothing. Cancelling restores a grabbed orb.
-    @ViewBuilder
     private var quenchHint: some View {
         HStack(spacing: 10) {
             Text("QUENCH — drag one orb to safety")
@@ -2086,117 +2025,79 @@ private struct HUDView: View {
             .font(.caption.weight(.black))
             .foregroundColor(.white)
             .padding(.horizontal, 12)
-            .padding(.vertical, 4)
+            .frame(minHeight: 44)
             .background(.white.opacity(0.2))
             .clipShape(Capsule())
             .accessibilityLabel("Cancel Quench, keep the use")
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-        .background(Color(red: 0.25, green: 0.5, blue: 0.75).opacity(0.9))
+        .background(Color(red: 0.25, green: 0.5, blue: 0.75)
+            .opacity(0.9))
         .clipShape(Capsule())
-    }
-
-    /// Package L: HUD accents follow the theme — frostbite reads
-    /// cold in the chrome too, not amber on a blue board.
-    private var statusColor: Color {
-        Color(hex: variant.palette.accentSoft)
-    }
-
-    @ViewBuilder
-    private var statusLine: some View {
-        if viewModel.forgeFiredThisRun {
-            HStack(spacing: 4) {
-                Image(systemName: "flame.fill")
-                Text("FIRED ×2")
-            }
-            .font(.caption2.weight(.black))
-            .foregroundColor(statusColor)
-        } else if viewModel.mode == .rescue {
-            // Count-gate fix: the old "RESCUE · CLEAR THE JAR" truncated
-            // to "RESCUE · CLEAR THE…" in the HUD row (the status line
-            // shares the row with SCORE/BEST, NEXT, Forge, Settings).
-            // Shorter copy + scale-to-fit, so the full line always shows.
-            Text("RESCUE · CLEAR JAR")
-                .font(.caption2.weight(.black))
-                .foregroundColor(statusColor)
-        } else if viewModel.isDailyRun {
-            Text("DAILY CHALLENGE")
-                .font(.caption2.weight(.black))
-                .foregroundColor(statusColor)
-        } else if let next = viewModel.nextMilestone {
-            Text("TARGET \(next.title.uppercased())")
-                .font(.caption2.weight(.semibold))
-                .foregroundColor(.white.opacity(0.55))
-        }
     }
 }
 
-/// The persistent retention strip (review §4A): five equal cells —
-/// RANK, QUEST, DAILY, STREAK, NEXT UNLOCK — all live model values.
-/// Equal widths + gutters, so no cell can crowd or truncate its
-/// neighbour (defects a and h). Values are 11pt or larger where they
-/// fit, scaled down only when a long name (e.g. "Prism Master") needs
-/// it. Shows only while no event notification owns the slot.
-/// The QUEST cell shows the first INCOMPLETE quest (defect e: the old
-/// strip showed a completed quest at 13/5 — over target); when every
-/// quest is complete it shows "All done". Progress never exceeds its
-/// target in this cell.
-private struct RetentionStripView: View {
+/// Pause overlay: the rehome for the removed row-2 strip
+/// (TARGET / RANK / QUEST / STREAK) and the Forge entry
+/// (>= 44pt target). Gameplay composition carries none of it.
+private struct PauseOverlay: View {
     @ObservedObject var viewModel: GameViewModel
-    var body: some View {
-        HStack(spacing: 6) {
-            // RANK — the Forge Rank title (the rank number is in the
-            // Forge sheet; the strip shows the name, as the mock does).
-            stripCell(label: "RANK", value: ForgeRank.title(for: viewModel.forgeRank))
-            // QUEST — first incomplete quest, or "All done".
-            if let instance = viewModel.firstIncompleteQuest, let def = instance.definition {
-                stripCell(label: "QUEST",
-                          value: "\(min(viewModel.progress(for: def), def.target))/\(def.target) \(def.shortUnit)")
-            } else {
-                stripCell(label: "QUEST", value: "All done")
-            }
-            // DAILY — today's result (1/1 done when played, 0/1 today).
-            stripCell(label: "DAILY", value: viewModel.dailyStatusText)
-            // STREAK — consecutive days, recognition only.
-            stripCell(label: "STREAK", value: "\(viewModel.dailyStreak) days")
-            // NEXT UNLOCK — name + progress in its rank interval.
-            if let unlock = ForgeUnlock.all.first(where: { !$0.isUnlocked(atRank: viewModel.forgeRank) }) {
-                stripCell(label: "NEXT UNLOCK",
-                          value: "\(unlock.shortName) \(viewModel.unlockProgressPercent(for: unlock))%")
-            } else {
-                stripCell(label: "NEXT UNLOCK", value: "All unlocked")
-            }
+    var variant: LevelVariant
+
+    private var retentionLine: String {
+        var parts: [String] = []
+        if let milestone = viewModel.nextMilestone {
+            parts.append("TARGET \(milestone.title.uppercased())")
         }
+        parts.append("RANK \(viewModel.forgeRank)")
+        if let instance = viewModel.firstIncompleteQuest,
+           let def = instance.definition {
+            parts.append("QUEST \(min(viewModel.progress(for: def), def.target))/\(def.target)")
+        }
+        parts.append("STREAK \(viewModel.dailyStreak)d")
+        return parts.joined(separator: "  ·  ")
     }
 
-    /// One strip cell: label above value, equal width, scaled text.
-    /// Package H1: this is the Package G two-line form, restored.
-    /// Package H's one-line form truncated mid-word ("QUEST 3/5 me…",
-    /// "STRE…", "NEXT…") because label + value on one line needs
-    /// ~125pt in a ~69pt cell; two lines give each text the full cell
-    /// width. The value is 11pt with a 0.55 floor (Package G used
-    /// 12pt/0.65; the first H1 run failed its own check because the
-    /// longest unlock values, e.g. "Molten Gold 99%", are ~108pt at
-    /// 12pt — 0.6 of that is 64.8pt, over the 62.4pt cell on a 360pt
-    /// phone. 11pt/0.55 clears it with margin — see the
-    /// `retention_strip_cells_fit_full_text` check). The row is 36pt,
-    /// so the HUD is 82pt below the safe area.
-    @ViewBuilder
-    private func stripCell(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(label)
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundColor(.white.opacity(0.55))
-                .lineLimit(1)
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("PAUSED")
+                .font(.custom(DesignTokens.kitFontName, size: 28))
+                .foregroundColor(Color(hex: variant.palette.accent))
+            Text(retentionLine)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(.white.opacity(0.92))
+                .lineLimit(2)
                 .minimumScaleFactor(0.7)
-            Text(value)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.55)
+                .multilineTextAlignment(.center)
+            Button {
+                SoundManager.shared.play(.click)
+                Haptics.selection()
+                viewModel.togglePlayerPause()
+            } label: {
+                Label("Resume", systemImage: "play.fill")
+                    .font(.headline.weight(.bold))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(.borderedProminent)
+            Button {
+                SoundManager.shared.play(.click)
+                Haptics.selection()
+                viewModel.showForge = true
+            } label: {
+                Label("Forge — Rank \(viewModel.forgeRank), \(viewModel.embers) Embers",
+                      systemImage: "flame.fill")
+                    .font(.headline.weight(.bold))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel(
+                "Forge, rank \(viewModel.forgeRank), \(viewModel.embers) embers")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
+        .frame(maxWidth: 320)
+        .designPlate(palette: variant.palette, cornerRadius: 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.opacity(0.45))
     }
 }
 

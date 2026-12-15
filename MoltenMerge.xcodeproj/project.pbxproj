@@ -36,6 +36,8 @@
 		00000000000000000000001B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = wrapper.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		00000000000000000000001C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		00000000000000000000001D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		000000000000000000000059 /* DMSans_700Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = DMSans_700Bold.ttf; sourceTree = "<group>"; };
+		00000000000000000000005A /* DMSans-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = DMSans-OFL.txt; sourceTree = "<group>"; };
 		00000000000000000000001E /* SpriteKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SpriteKit.framework; path = System/Library/Frameworks/SpriteKit.framework; sourceTree = SDKROOT; };
 		00000000000000000000001F /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		000000000000000000000020 /* StoreKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = StoreKit.framework; path = System/Library/Frameworks/StoreKit.framework; sourceTree = SDKROOT; };
@@ -71,6 +73,8 @@
 		000000000000000000000058 /* Views/DesignKitViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000057 /* Views/DesignKitViews.swift */; };
 		00000000000000000000003D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001B /* Assets.xcassets */; };
 		00000000000000000000003E /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001C /* PrivacyInfo.xcprivacy */; };
+		00000000000000000000005B /* DMSans_700Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000059 /* DMSans_700Bold.ttf */; };
+		00000000000000000000005C /* DMSans-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000005A /* DMSans-OFL.txt */; };
 		00000000000000000000003F /* SpriteKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001E /* SpriteKit.framework */; };
 		000000000000000000000040 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001F /* AVFoundation.framework */; };
 		000000000000000000000041 /* StoreKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 000000000000000000000020 /* StoreKit.framework */; };
@@ -116,6 +120,8 @@
 		000000000000000000000047 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (
 			00000000000000000000003D /* Assets.xcassets in Resources */,
 			00000000000000000000003E /* PrivacyInfo.xcprivacy in Resources */,
+			00000000000000000000005B /* DMSans_700Bold.ttf in Resources */,
+			00000000000000000000005C /* DMSans-OFL.txt in Resources */,
 		); runOnlyForDeploymentPostprocessing = 0; };
 		000000000000000000000049 /* Views */ = {isa = PBXGroup; children = (
 			00000000000000000000000C,
@@ -153,6 +159,8 @@
 			00000000000000000000001D,
 			00000000000000000000001B,
 			00000000000000000000001C,
+			000000000000000000000059,
+			00000000000000000000005A,
 			000000000000000000000048,
 			000000000000000000000049,
 		); path = MoltenMerge; sourceTree = "<group>"; };

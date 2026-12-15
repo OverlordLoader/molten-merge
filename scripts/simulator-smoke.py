@@ -111,6 +111,10 @@ REQUIRED_CHECKS = {
         "design_kit_texture_slots_fallback",
         "design_kit_backdrop_variant_parameters",
         "design_kit_event_variant_same_components",
+        "design_kit_board_registration_all_sizes",
+        "design_kit_hit_rects_disjoint",
+        "design_kit_chain_mirrors_at_left_aim",
+        "design_kit_dm_sans_bundled",
         "design_kit_staged_variant_applied",
     },
 }
@@ -271,11 +275,10 @@ def main():
                 # floor clearance above the tools row, from the
                 # report's own layout numbers.
                 report = screen_result.get("density_gate") or {}
-                # Package L: jar foot must end above the 78pt footer
-                # (TIERS/tools no longer overlap the vessel), and the
-                # floor clearance is the claimed 14pt, not a weaker
-                # bound the arithmetic cannot cross.
-                if report.get("footAboveFooter", -1) < 0:
+                # r23 phase A: jar foot clears the frame-scale
+                # footer (317*s) by ~14pt; floor clearance above
+                # the footer is foot band + 14.
+                if report.get("footAboveFooter", -1) < 13:
                     raise RuntimeError(f"Jar foot under footer for --show-{screen}: {report}")
                 if report.get("toolsClearance", 0) < 14:
                     raise RuntimeError(f"Tools row covers floor for --show-{screen}: {report}")

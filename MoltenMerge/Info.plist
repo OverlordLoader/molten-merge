@@ -26,6 +26,10 @@
 	<string>ca-app-pub-3940256099942544~3347511713</string>
 	<!-- Google's sample app ID (test ads). TODO(Henry): replace with your real
 	     AdMob app ID from apps.admob.com before release. -->
+	<key>UIAppFonts</key>
+	<array>
+		<string>DMSans_700Bold.ttf</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIRequiresFullScreen</key>

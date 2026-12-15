@@ -54,8 +54,9 @@ enum NativeAcceptance {
                         lineWidth = wordWidth
                     }
                 }
-                // Two lines must also fit the 42pt row height.
-                return lines <= 2 && font.lineHeight * 2 <= 42
+                // Transient pill is single-line (22pt); variants
+                // must fit on one line at the scale floor.
+                return lines <= 1
             }
         }
     }
@@ -71,16 +72,21 @@ enum NativeAcceptance {
             (text as NSString).size(withAttributes: [.font: font]).width
         }
         let s = KitLayout.scale(screenWidth: 360)
+        // Includes production RESCUE label, a long untimed Rush
+        // best in the mode-value field, and 8-digit scores.
         let fields: [(String, String)] = [
-            ("SCORE", "SCORE"), ("score", "9,999,999"),
-            ("BEST", "BEST"), ("best", "9,999,999"),
-            ("mode", "FEVER"), ("timer", "1:51"),
-            ("NEXT", "NEXT"),
+            ("SCORE", "SCORE"), ("score", "99,999,999"),
+            ("BEST", "BEST"), ("best", "99,999,999"),
+            ("mode", "RESCUE"), ("mode", "FEVER"),
+            ("timer", "9,999,999"), ("timer", "12:59"),
+            ("NEXT", "NEXT"), ("CHAIN", "CHAIN"),
+            ("chain", "×24"),
         ]
         return fields.allSatisfy { field, sample in
-            guard let spec = KitLayout.textFields[field] else { return false }
-            let font = UIFont.systemFont(ofSize: spec.sizePx * s,
-                                         weight: .bold)
+            guard let spec = KitLayout.textFields[field],
+                  let font = UIFont(name: DesignTokens.kitFontName,
+                                    size: spec.sizePx * s)
+            else { return false }
             let tracking = spec.trackingPx * s
                 * CGFloat(max(sample.count - 1, 0))
             return (textWidth(sample, font) + tracking) * 0.5
@@ -130,34 +136,76 @@ enum NativeAcceptance {
         let hud = HUDParams.standard
         let s393 = KitLayout.scale(screenWidth: 393)
         let scorePlate = KitLayout.part("hud_score")
+        // r23 phase A anchors: HUD band 56pt at 393 responsive,
+        // footer 317*s frame scale, plate row centred in band
+        // (bottom inside band at 375/393/430 — the 430 overlap
+        // of the fixed 54pt row is gone).
         checks["design_kit_hud_anchors_locked"] =
-            hud.totalHeight == 82
-            && DesignTokens.footerHeight == 94
-            && MergeScene.hudHeight == 82
-            && MergeScene.footerActualHeight == 94
-            // Painted plate row fits row 1 at frame scale: plate
-            // top y=67 lands 1pt in, bottom 1 + 114*s <= 54.
+            abs(hud.totalHeight(screenWidth: 393) - 56) < 0.01
+            && abs(KitLayout.footerHeight(screenWidth: 393) - 146.2) < 0.1
+            && abs(MergeScene.hudHeight(screenWidth: 430) - 61.3) < 0.1
+            && abs(MergeScene.footerHeight(screenWidth: 430) - 160.0) < 0.1
             && scorePlate?.y == 67
-            && 1 + (scorePlate?.h ?? 0) * s393 <= hud.row1Height
+            && [375.0, 393.0, 430.0].allSatisfy { w in
+                let sw = KitLayout.scale(screenWidth: w)
+                let band = KitLayout.hudHeight(screenWidth: w)
+                let pad = (band - 114 * sw) / 2
+                return pad >= 0 && pad + 114 * sw <= band + 0.01
+            }
             && KitLayout.nextSlot.x == 632
             && KitLayout.nextSlot.diameter == 40
-        // Anchoring math: s = W/852 top-anchored; bench
-        // bottom-anchored y' = y*s + (H - 1846*s) lands its
-        // bottom on the screen bottom; the tools+tier group
-        // fit-scales uniformly into the 94pt footer.
+        // Anchoring math: s = W/852; bench bottom-anchored; the
+        // tools+tier group at FRAME scale (317*s) — this check
+        // previously passed BECAUSE the footer was undersized
+        // (bottomScale < s); it now requires equality.
         let bench = KitLayout.part("forge_bench")
         let benchY = bench.map {
             KitLayout.bottomAnchoredY($0, scale: s393, screenHeight: 759)
         } ?? -1
-        let bottomScale = KitLayout.bottomChromeScale(
-            screenWidth: 393, bandHeight: DesignTokens.footerHeight)
         checks["design_kit_anchoring_math"] =
             abs(s393 - 393.0 / 852.0) < 0.0001
             && bench != nil
             && abs(benchY + (bench?.h ?? 0) * s393 - (759 + 2 * s393)) < 0.01
-            && abs(KitLayout.bottomGroupHeightPx * bottomScale - 94) < 0.01
-            && bottomScale < s393
+            && abs(KitLayout.footerHeight(screenWidth: 393)
+                   - KitLayout.bottomGroupHeightPx * s393) < 0.01
+            && KitLayout.bottomGroupHeightPx == 317
             && KitLayout.bottomGroupTopPx == 1469
+        // Shared board registration at 375/393/430 + SE:
+        // H/W 1.20, foot clearance 14, claw clearance 10 (never
+        // negative), interior literals from the r23 candidate.
+        let boards: [(CGFloat, CGFloat, CGFloat)] =
+            [(375, 734, 293.4), (393, 759, 302.2),
+             (430, 841, 342.3), (375, 647, 230.9)]
+        checks["design_kit_board_registration_all_sizes"] =
+            boards.allSatisfy { w, h, interior in
+                let b = KitLayout.board(width: w, height: h)
+                return abs(b.interiorWidth - interior) < 0.5
+                    && abs(b.interiorHeight / b.interiorWidth - 1.20) < 0.001
+                    && abs(b.footClearance - 14) < 0.01
+                    && b.clawClearance >= 9.5
+                    && abs(b.footerHeight - 317 * w / 852) < 0.01
+                    && abs(b.hudHeight - 56 * w / 393) < 0.01
+                    && abs(b.dropY - b.mouthY - 36) < 0.01
+            }
+        // Disjoint physical hit rects (tools + pause/gear),
+        // spill excluded; CHAIN mirrors at left aim; kit font
+        // is the bundled DM Sans Bold.
+        let toolRects = JarTool.allCases.map { KitLayout.toolHitRectPx($0) }
+        checks["design_kit_hit_rects_disjoint"] =
+            !toolRects[0].intersects(toolRects[1])
+            && !toolRects[1].intersects(toolRects[2])
+            && !toolRects[0].intersects(toolRects[2])
+            && !KitLayout.pauseHitRectPx.intersects(KitLayout.gearHitRectPx)
+            && toolRects.allSatisfy { $0.width * s393 >= 100 }
+        checks["design_kit_chain_mirrors_at_left_aim"] =
+            KitLayout.chainPillOffsetPx(aimX: 60, screenWidth: 393) > 0
+            && KitLayout.chainPillOffsetPx(aimX: 330, screenWidth: 393) == 0
+            && 301 + KitLayout.chainPillOffsetPx(aimX: 60,
+                                                 screenWidth: 393) == 852
+        checks["design_kit_dm_sans_bundled"] =
+            UIFont(name: DesignTokens.kitFontName, size: 12) != nil
+            && Bundle.main.path(forResource: "DMSans_700Bold",
+                                ofType: "ttf") != nil
         checks["design_kit_chain_pill_threshold"] =
             !hud.chainPillVisible(chain: 0)
             && !hud.chainPillVisible(chain: 1)
@@ -174,9 +222,10 @@ enum NativeAcceptance {
             && KitLayout.tierSlots.count == BlobTier.allCases.count
             && zip(KitLayout.tierSlots, strip.orbDiametersPx)
                 .allSatisfy { $0.2 == $1 }
-            // Largest well orb stays large in the footer band.
-            && strip.diameterPx(for: .prism) * bottomScale >= 24
-            && strip.diameterPx(for: .spark) * bottomScale >= 15
+            // Well orbs at frame scale (prism 87px = 40.1pt at
+            // 393; the undersized footer showed 25.8pt).
+            && abs(strip.diameterPx(for: .prism) * s393 - 40.1) < 0.1
+            && strip.diameterPx(for: .spark) * s393 >= 24
             && KitLayout.tierPartIDs.allSatisfy { id in
                 DesignThemeKind.allCases.allSatisfy {
                     KitLayout.image(theme: $0, id: id) != nil
@@ -1877,17 +1926,14 @@ enum NativeAcceptance {
                 let settledStable = settled.maxSpeed < 12
                     && settled.count == preSettle.count
                 // Headroom scales with danger height, like the
-                // count band scales with region area: 40pt was
-                // derived at the 402pt reference scene (danger
-                // height 341.8, so 11.7% of it). SE danger
-                // height is 237.4, so the same composition
-                // margin is 27.8pt there; an absolute 40pt is
-                // 16.8% of SE's jar and failed all 5 fixed seeds
-                // twice (CI 49501321048 attempts 1-2, tops
-                // 373-418 vs danger 403) while reference/Max
-                // keep the full 40. Reference gate unchanged.
+                // count band scales with region area: 40pt at
+                // the r23 reference danger height 308.7 (393x759
+                // uniform-fit jar), proportionally less on short
+                // screens (SE danger 223.0 -> 28.9pt). An
+                // absolute 40pt failed all 5 fixed seeds twice on
+                // SE (CI 49501321048); reference/Max keep 40.
                 let headroomRequired = min(40,
-                    40 * (layout.danger - layout.floor) / 341.785)
+                    40 * (layout.danger - layout.floor) / 308.7)
                 let attemptPassed = nearDanger
                     ? (settled.top >= layout.danger - 80
                         && settled.top <= layout.danger + 15
@@ -1956,10 +2002,10 @@ enum NativeAcceptance {
                     (bandLow...bandHigh).contains(settled.count)
                 checks["density_gate_fill_at_least_050"] = settled.fill >= 0.50
                 // Same scaled headroom as attempt selection
-                // (40pt at reference danger height 341.8,
+                // (40pt at reference danger height 308.7,
                 // proportional below it; see attempt loop).
                 let headroomRequired = min(40,
-                    40 * (layout.danger - layout.floor) / 341.785)
+                    40 * (layout.danger - layout.floor) / 308.7)
                 checks["density_gate_headroom_scaled"] =
                     settled.top <= layout.danger - headroomRequired
                 // Package L: strictly < 110 — hitting the drop cap
@@ -1991,14 +2037,14 @@ enum NativeAcceptance {
                             && y - r >= Double(layout.floor) - 5
                     }
             }
-            // r20: foot/tools clearance asserted, not only
-            // reported (r19). Foot bottom must clear the actual
-            // 94pt SwiftUI footer by >= 10pt; floor must clear
-            // the 104pt reserve by >= 50pt.
+            // r23 phase A: foot clears the frame-scale footer
+            // by ~14pt; floor clears it by the foot band + 14.
             checks["jar_foot_clears_footer"] =
-                liveScene.jarFootY - MergeScene.footerActualHeight >= 10
-            checks["floor_clears_footer_reserve"] =
-                layout.floor - MergeScene.footerReserve >= 50
+                liveScene.jarFootY
+                    - KitLayout.footerHeight(screenWidth: 393) >= 13.5
+            checks["floor_clears_footer"] =
+                layout.floor
+                    - KitLayout.footerHeight(screenWidth: 393) >= 60
             densityGateReport = ["count": settled.count, "fill": Double(settled.fill),
                                  "top": Double(settled.top), "drops": drops,
                                  "acceptedDrops": accepted, "attempts": attempts,
@@ -2018,8 +2064,8 @@ enum NativeAcceptance {
                                  "orbs": liveScene.densityGateOrbs(),
                                  "jarFootY": Double(liveScene.jarFootY),
                                  "footMarginScreen": Double(liveScene.safeBottom + liveScene.jarFootY),
-                                 "footAboveFooter": Double(liveScene.jarFootY - 104),
-                                 "toolsClearance": Double(layout.floor - 104),
+                                 "footAboveFooter": Double(liveScene.jarFootY - KitLayout.footerHeight(screenWidth: liveScene.size.width)),
+                                 "toolsClearance": Double(layout.floor - KitLayout.footerHeight(screenWidth: liveScene.size.width)),
                                  "layout": ["left": Double(layout.left),
                                             "right": Double(layout.right),
                                             "floor": Double(layout.floor),

@@ -5,17 +5,17 @@ import UIKit
 //
 // SwiftUI half of the design kit: painted HUD plates with live
 // text, CHAIN pill, tool plates + tier rail, forge backdrop.
-// Every part draws at its manifest bounds scaled by
-// s = screenWidth / 852 (KitLayout), top-anchored for backdrop /
-// HUD / chain, bottom-anchored for bench, and the tools+tier
-// group fit-scaled uniformly into the locked 94pt footer band.
-// Layout anchors are the locked ones: HUD 82pt, footer 94pt.
-// The SpriteKit claw is in GlassRenderer.dropperContents.
+// Every part draws at its manifest bounds at frame scale
+// s = screenWidth / 852 (KitLayout) — footer included (317*s,
+// r23 phase A; the old 94pt fit-scale is gone). HUD band is
+// 56pt at 393pt width, responsive. Jar/HUD/footer geometry all
+// come from the shared KitLayout.board registration. The
+// SpriteKit claw is in GlassRenderer.dropperContents.
 
 // MARK: - Shapes / procedural chrome helpers
 
 /// Octagonal plate outline for the remaining procedural chrome
-/// (Forge button in the HUD row-2 slot).
+/// (pause-overlay buttons).
 struct OctagonShape: Shape {
     var cut: CGFloat = DesignTokens.octagonCut
 
@@ -41,8 +41,9 @@ extension View {
                     radius: shadow.radius, x: shadow.x, y: shadow.y)
     }
 
-    /// Bevelled plate chrome for the procedural row-2 slot: glass
-    /// gradient fill, brass edge, plate shadow.
+    /// Bevelled plate chrome for procedural overlays (pause
+    /// panel, transient pills): glass gradient fill, brass edge,
+    /// plate shadow.
     func designPlate(palette: DesignPalette,
                      cornerRadius: CGFloat = DesignTokens.plateCornerRadius)
         -> some View {
@@ -74,7 +75,8 @@ struct KitPartView: View {
     var id: String
     var scale: CGFloat
     var origin: CGPoint = .zero
-    /// Extra frame-px x shift (padlock glyph recentring).
+    /// Extra frame-px x shift (padlock glyph recentring, CHAIN
+    /// pill mirror).
     var frameOffsetX: CGFloat = 0
 
     var body: some View {
@@ -101,11 +103,16 @@ struct KitTextView: View {
     var origin: CGPoint = .zero
     var palette: DesignPalette
     var colorOverride: UInt32? = nil
+    /// Extra frame-px x shift (CHAIN pill mirror).
+    var frameOffsetX: CGFloat = 0
 
     var body: some View {
         if let spec = KitLayout.textFields[field] {
             Text(text)
-                .font(.system(size: spec.sizePx * scale, weight: .bold))
+                // Kit lettering is DM Sans Bold (bundled); system
+                // bold was a second substitution (r23 P2).
+                .font(.custom(DesignTokens.kitFontName,
+                              size: spec.sizePx * scale))
                 .tracking(spec.trackingPx * scale)
                 .foregroundColor(Color(
                     hex: colorOverride
@@ -115,147 +122,238 @@ struct KitTextView: View {
                 .frame(width: spec.maxWidth * scale)
                 .shadow(color: Color(hex: 0x150705).opacity(0.85),
                         radius: 1, x: 0, y: 1)
-                .position(x: origin.x + spec.centerX * scale,
+                .position(x: origin.x + (spec.centerX + frameOffsetX) * scale,
                           y: origin.y + spec.inkCenterY * scale)
                 .allowsHitTesting(false)
         }
     }
 }
 
-/// Pressed overlay for painted plate buttons: a light flash and
-/// slight dip over the plate (the kit has no pressed art; the
-/// overlay is the pressed state).
-private struct KitPressStyle: ButtonStyle {
+/// Pressed state for painted plate buttons: dip + flash applied
+/// to the WHOLE visible plate. The button label IS the painted
+/// plate + glyph + text (r23 P2: previously the label was a
+/// transparent rect and only it dipped/flashed). The flash is
+/// clipped to the plate silhouette (octagon for tools, rounded
+/// rect for pause/gear), inset to the physical plate rect
+/// inside the label's PNG-sized frame.
+struct KitPressStyle: ButtonStyle {
+    enum Silhouette { case octagon, rounded }
+    var silhouette: Silhouette = .octagon
+    /// Physical plate rect inside the label frame, in points.
+    var flashRect: CGRect
+    var cut: CGFloat = 14
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed
-                        ? Color.white.opacity(0.16) : Color.clear)
+            .overlay(alignment: .topLeading) {
+                if configuration.isPressed {
+                    flashShape
+                        .frame(width: flashRect.width,
+                               height: flashRect.height)
+                        .offset(x: flashRect.minX, y: flashRect.minY)
+                        .allowsHitTesting(false)
+                }
+            }
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
+    }
+
+    @ViewBuilder private var flashShape: some View {
+        switch silhouette {
+        case .octagon: OctagonShape(cut: cut).fill(Color.white.opacity(0.18))
+        case .rounded:
+            RoundedRectangle(cornerRadius: cut)
+                .fill(Color.white.opacity(0.18))
+        }
     }
 }
 
 // MARK: - HUD bar
 
-/// The painted HUD: fused score | best | mode/timer plates, NEXT
-/// plate with the live next orb in its slot, pause and gear
-/// plates (row 1, 54pt at frame scale), and the row-2 slot
-/// (24pt) whose occupant the caller supplies. Total height is
-/// the locked 82pt anchor. Live text sits at the manifest text
-/// positions; icons are the kit glyph parts.
-struct DesignHUDView<Row2: View>: View {
+/// The painted HUD: fused score | best | mode plates, NEXT plate
+/// with the live next orb in its slot, pause and gear plates.
+/// Band height is KitLayout.hudHeight(width) — 56pt at 393pt,
+/// responsive; no permanent row-2 strip (r23 phase A). All
+/// parts share one origin (shared registration): plate row top
+/// (frame y=67) is centred in the band, so at 430pt the plate
+/// bottom (pad + 114*s = 59.4) stays inside the 61.3pt band —
+/// the old fixed 54pt row overlapped row 2 there.
+/// Mode segment semantics: Rush/FEVER are untimed — the value is
+/// the Rush best score under a trophy glyph, never a clock.
+/// Rescue shows the best clear time under the painted clock.
+struct DesignHUDView: View {
     var variant: LevelVariant
+    var screenWidth: CGFloat
     var score: Int
     var best: Int
     var modeLabel: String
-    var timerText: String
+    var modeValueText: String
+    /// True only for Rescue (a real best time). False hides the
+    /// painted clock glyph and shows a trophy instead.
+    var modeValueIsTime: Bool
     var nextTier: BlobTier
     var isPaused: Bool
     var onPause: () -> Void
     var onSettings: () -> Void
-    @ViewBuilder var row2: () -> Row2
 
     private var palette: DesignPalette { variant.palette }
 
     var body: some View {
-        VStack(spacing: DesignTokens.hudRowGap) {
-            GeometryReader { geo in
-                let s = KitLayout.scale(screenWidth: geo.size.width)
-                // Plate row top (frame y=67) lands 1pt into row 1;
-                // plate bottom (y=181) at 1 + 114*s = 53.6pt at
-                // 393pt width, inside the 54pt row.
-                let origin = CGPoint(x: 0, y: 1 - 67 * s)
-                ZStack {
-                    ForEach(KitLayout.hudPartIDs, id: \.self) { id in
-                        KitPartView(theme: variant.kind, id: id,
-                                    scale: s, origin: origin)
-                    }
-                    KitTextView(text: "SCORE", field: "SCORE", scale: s,
-                                origin: origin, palette: palette)
-                    KitTextView(text: score.formatted(), field: "score",
-                                scale: s, origin: origin, palette: palette)
-                    KitTextView(text: "BEST", field: "BEST", scale: s,
-                                origin: origin, palette: palette)
-                    KitTextView(text: best.formatted(), field: "best",
-                                scale: s, origin: origin, palette: palette)
-                    KitTextView(text: modeLabel, field: "mode", scale: s,
-                                origin: origin, palette: palette)
-                    KitTextView(text: timerText, field: "timer", scale: s,
-                                origin: origin, palette: palette)
-                    KitTextView(text: "NEXT", field: "NEXT", scale: s,
-                                origin: origin, palette: palette)
-                    // NEXT orb in the kit slot (centre 632,138,
-                    // diameter 40px): the game's glossy orb art.
-                    let nextDiameter = KitLayout.nextSlot.diameter * s
-                    BlobPreviewView(tier: nextTier, theme: variant.theme,
-                                    size: nextDiameter,
-                                    orbDiameter: nextDiameter).equatable()
-                        .position(x: origin.x + KitLayout.nextSlot.x * s,
-                                  y: origin.y + KitLayout.nextSlot.y * s)
+        GeometryReader { geo in
+            let s = KitLayout.scale(screenWidth: geo.size.width)
+            let band = KitLayout.hudHeight(screenWidth: geo.size.width)
+            let pad = (band - 114 * s) / 2
+            let origin = CGPoint(x: 0, y: pad - 67 * s)
+            ZStack {
+                ForEach(KitLayout.hudPartIDs.filter {
+                    $0 != "icon_pause" && $0 != "icon_gear"
+                        && (modeValueIsTime || $0 != "icon_clock")
+                }, id: \.self) { id in
+                    KitPartView(theme: variant.kind, id: id,
+                                scale: s, origin: origin)
+                }
+                KitTextView(text: "SCORE", field: "SCORE", scale: s,
+                            origin: origin, palette: palette)
+                KitTextView(text: score.formatted(), field: "score",
+                            scale: s, origin: origin, palette: palette)
+                KitTextView(text: "BEST", field: "BEST", scale: s,
+                            origin: origin, palette: palette)
+                KitTextView(text: best.formatted(), field: "best",
+                            scale: s, origin: origin, palette: palette)
+                KitTextView(text: modeLabel, field: "mode", scale: s,
+                            origin: origin, palette: palette)
+                KitTextView(text: modeValueText, field: "timer",
+                            scale: s, origin: origin, palette: palette)
+                KitTextView(text: "NEXT", field: "NEXT", scale: s,
+                            origin: origin, palette: palette)
+                if !modeValueIsTime {
+                    // Trophy where the clock would lie about an
+                    // untimed Rush best score.
+                    Image(systemName: "trophy.fill")
+                        .font(.system(size: 34 * s, weight: .bold))
+                        .foregroundColor(Color(hex: palette.accentSoft))
+                        .position(x: origin.x + 449 * s,
+                                  y: origin.y + 139 * s)
                         .allowsHitTesting(false)
+                }
+                // NEXT orb in the kit slot (centre 632,138,
+                // diameter 40px): the game's glossy orb art.
+                let nextDiameter = KitLayout.nextSlot.diameter * s
+                BlobPreviewView(tier: nextTier, theme: variant.theme,
+                                size: nextDiameter,
+                                orbDiameter: nextDiameter).equatable()
+                    .position(x: origin.x + KitLayout.nextSlot.x * s,
+                              y: origin.y + KitLayout.nextSlot.y * s)
+                    .allowsHitTesting(false)
+                plateButton(partID: "hud_pause", glyphID: "icon_pause",
+                            hitRectPx: KitLayout.pauseHitRectPx,
+                            scale: s, origin: origin,
+                            label: isPaused ? "Resume" : "Pause",
+                            action: onPause) {
+                    // ONE glyph: play replaces pause, never both
+                    // superimposed (r23 P2).
                     if isPaused {
                         Image(systemName: "play.fill")
-                            .font(.system(size: 15, weight: .bold))
+                            .font(.system(size: 34 * s, weight: .bold))
                             .foregroundColor(Color(hex: palette.text))
-                            .position(x: origin.x + 729 * s,
-                                      y: origin.y + 122 * s)
                     }
-                    plateButton(partID: "hud_pause", scale: s, origin: origin,
-                                label: isPaused ? "Resume" : "Pause",
-                                action: onPause)
-                    plateButton(partID: "hud_gear", scale: s, origin: origin,
-                                label: "Settings", action: onSettings)
+                }
+                plateButton(partID: "hud_gear", glyphID: "icon_gear",
+                            hitRectPx: KitLayout.gearHitRectPx,
+                            scale: s, origin: origin,
+                            label: "Settings", action: onSettings) {
+                    EmptyView()
                 }
             }
-            .frame(height: variant.hud.row1Height)
-            row2()
-                .frame(height: variant.hud.row2Height)
-                .frame(maxWidth: .infinity)
-                .designPlate(palette: palette)
         }
-        .padding(.top, DesignTokens.hudTopPadding)
+        .frame(height: variant.hud.totalHeight(screenWidth: screenWidth))
         .accessibilityElement(children: .contain)
     }
 
-    private func plateButton(partID: String, scale s: CGFloat,
-                             origin: CGPoint, label: String,
-                             action: @escaping () -> Void) -> some View {
+    /// Painted plate button: the label is the whole visible
+    /// plate + glyph, so pressed dip/flash move the hardware;
+    /// the hit rect is the physical bounds (disjoint, spill
+    /// excluded), not the PNG rect.
+    private func plateButton<Glyph: View>(
+        partID: String, glyphID: String, hitRectPx: CGRect,
+        scale s: CGFloat, origin: CGPoint, label: String,
+        action: @escaping () -> Void,
+        @ViewBuilder glyphOverlay: () -> Glyph) -> some View {
         let spec = KitLayout.part(partID)
+        let glyph = KitLayout.part(glyphID)
+        let w = (spec?.w ?? 90) * s
+        let h = (spec?.h ?? 89) * s
+        // Physical rect inside the label frame (points).
+        let hit = CGRect(
+            x: (hitRectPx.minX - (spec?.x ?? 0)) * s,
+            y: (hitRectPx.minY - (spec?.y ?? 0)) * s,
+            width: hitRectPx.width * s, height: hitRectPx.height * s)
         return Button {
             SoundManager.shared.play(.click)
             Haptics.selection()
             action()
         } label: {
-            Color.clear
-                .frame(width: (spec?.w ?? 90) * s,
-                       height: (spec?.h ?? 89) * s)
-                .contentShape(Rectangle())
+            ZStack {
+                if let spec,
+                   let image = KitLayout.image(theme: variant.kind,
+                                               id: partID) {
+                    Image(uiImage: image).resizable()
+                        .frame(width: w, height: h)
+                }
+                if partID != "hud_pause" || !isPaused {
+                    if let glyph,
+                       let image = KitLayout.image(theme: variant.kind,
+                                                   id: glyphID) {
+                        Image(uiImage: image).resizable()
+                            .frame(width: glyph.w * s, height: glyph.h * s)
+                            .offset(x: (glyph.x + glyph.w / 2
+                                        - ((spec?.x ?? 0)
+                                           + (spec?.w ?? 0) / 2)) * s,
+                                    y: (glyph.y + glyph.h / 2
+                                        - ((spec?.y ?? 0)
+                                           + (spec?.h ?? 0) / 2)) * s)
+                    }
+                }
+                glyphOverlay()
+            }
+            .frame(width: w, height: h)
+            .contentShape(Path(CGRect(
+                x: hit.minX, y: hit.minY,
+                width: hit.width, height: hit.height)))
         }
-        .buttonStyle(KitPressStyle())
+        .buttonStyle(KitPressStyle(silhouette: .rounded,
+                                   flashRect: hit, cut: 12 * s))
         .position(x: origin.x + ((spec?.x ?? 0) + (spec?.w ?? 0) / 2) * s,
                   y: origin.y + ((spec?.y ?? 0) + (spec?.h ?? 0) / 2) * s)
         .accessibilityLabel(label)
     }
 }
 
-/// The painted CHAIN pill at its manifest position (frame
-/// x 1...301, y 199...303, top-anchored below the HUD band):
-/// link glyph, CHAIN, live multiplier. Visible at
-/// chain >= HUDParams.chainThreshold; the caller gates it.
+/// The painted CHAIN pill below the HUD band: link glyph, CHAIN,
+/// live multiplier, at its manifest position (frame x 1...301,
+/// y 199...303) — mirrored to the right edge while aiming in
+/// the left half, so it never covers the claw mount at left aim
+/// (r23 P2). Visible at chain >= HUDParams.chainThreshold; the
+/// caller gates it.
 struct DesignChainPill: View {
     var variant: LevelVariant
     var chain: Int
     var screenWidth: CGFloat
+    /// Current aim column in points (content space).
+    var aimX: CGFloat
 
     var body: some View {
         let s = KitLayout.scale(screenWidth: screenWidth)
+        let offset = KitLayout.chainPillOffsetPx(
+            aimX: aimX, screenWidth: screenWidth)
         ZStack {
             ForEach(KitLayout.chainPartIDs, id: \.self) { id in
-                KitPartView(theme: variant.kind, id: id, scale: s)
+                KitPartView(theme: variant.kind, id: id, scale: s,
+                            frameOffsetX: offset)
             }
             KitTextView(text: "CHAIN", field: "CHAIN", scale: s,
-                        palette: variant.palette)
+                        palette: variant.palette, frameOffsetX: offset)
             KitTextView(text: "×\(chain)", field: "chain", scale: s,
-                        palette: variant.palette)
+                        palette: variant.palette, frameOffsetX: offset)
         }
         .frame(width: screenWidth, height: 303 * s)
         .allowsHitTesting(false)
@@ -269,12 +367,14 @@ struct DesignChainPill: View {
 /// Painted tool plates (ready/locked art per state, kit glyphs,
 /// live name + state caption) over the painted tier rail (wells,
 /// chevrons, glossy tier orbs at the well diameters), as one
-/// bottom-anchored group fit-scaled uniformly into the locked
-/// 94pt footer band and centred. Used tools render the locked
-/// plate dimmed with a check; pressed flashes/dips via the
-/// button overlay. Hit targets are the plate bounds.
+/// bottom-anchored group at FRAME scale: height 317*s (146.2pt
+/// at 393pt), full width, no fit-scale/centring. Each tool is a
+/// button whose label is the whole visible plate, with a
+/// disjoint physical hit rect (spill excluded). Used tools
+/// render the locked plate dimmed with a check.
 struct DesignBottomChromeView: View {
     var variant: LevelVariant
+    var screenWidth: CGFloat
     var showTools: Bool
     var state: (JarTool) -> ToolPlateState
     var accessibilityLabel: (JarTool) -> String
@@ -282,22 +382,10 @@ struct DesignBottomChromeView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let scale = KitLayout.bottomChromeScale(
-                screenWidth: geo.size.width,
-                bandHeight: variant.tools.bandHeight)
-            let origin = CGPoint(
-                x: (geo.size.width - KitLayout.frameWidth * scale) / 2,
-                y: -KitLayout.bottomGroupTopPx * scale)
+            let scale = KitLayout.scale(screenWidth: geo.size.width)
+            let origin = CGPoint(x: 0,
+                                 y: -KitLayout.bottomGroupTopPx * scale)
             ZStack {
-                if showTools {
-                    ForEach(JarTool.allCases) { tool in
-                        KitPartView(
-                            theme: variant.kind,
-                            id: KitLayout.toolPlateID(
-                                tool: tool, state: state(tool)),
-                            scale: scale, origin: origin)
-                    }
-                }
                 ForEach(KitLayout.tierPartIDs, id: \.self) { id in
                     KitPartView(theme: variant.kind, id: id,
                                 scale: scale, origin: origin)
@@ -317,83 +405,100 @@ struct DesignBottomChromeView: View {
                 }
                 if showTools {
                     ForEach(JarTool.allCases) { tool in
-                        toolOverlay(tool: tool, scale: scale, origin: origin)
-                            .accessibilityHidden(true)
-                    }
-                    ForEach(JarTool.allCases) { tool in
                         toolButton(tool: tool, scale: scale, origin: origin)
                     }
                 }
             }
         }
-        .frame(height: variant.tools.bandHeight)
+        .frame(height: variant.tools.bandHeight(screenWidth: screenWidth))
     }
 
-    @ViewBuilder
-    private func toolOverlay(tool: JarTool, scale: CGFloat,
-                             origin: CGPoint) -> some View {
+    private func toolButton(tool: JarTool, scale: CGFloat,
+                            origin: CGPoint) -> some View {
         let toolState = state(tool)
+        let plateID = KitLayout.toolPlateID(tool: tool, state: toolState)
+        let spec = KitLayout.part(plateID)
         let iconID = KitLayout.toolIconID(tool: tool, state: toolState)
+        let icon = KitLayout.part(iconID)
         // Padlock art is authored at the Shuffle centre; shift it
         // to this tool's centre (kit README).
         let lockShift = toolState == .locked
             ? KitLayout.toolCenterX(tool) - KitLayout.toolCenterX(.shuffle)
             : 0
-        KitPartView(theme: variant.kind, id: iconID, scale: scale,
-                    origin: origin, frameOffsetX: lockShift)
-            .opacity(toolState == .used ? 0.45 : 1)
-        KitTextView(
-            text: tool.name, field: tool.rawValue, scale: scale,
-            origin: origin, palette: variant.palette,
-            colorOverride: toolState == .locked ? 0xB6B3B7 : nil)
-            .opacity(toolState == .used ? 0.55 : 1)
-        // State caption under the name (kit plates carry no state
-        // lettering; the caption is live text like the name).
-        Text(stateCaption(toolState))
-            .font(.system(size: 24 * scale, weight: .black))
-            .tracking(1)
-            .foregroundColor(Color(hex: toolState == .ready
-                                       ? variant.palette.accent
-                                       : variant.palette.muted))
-            .position(x: origin.x + KitLayout.toolCenterX(tool) * scale,
-                      y: origin.y + 1622 * scale)
-        if toolState == .used {
-            // Dim the locked plate and badge the spent use.
-            if let spec = KitLayout.part(
-                KitLayout.toolPlateID(tool: tool, state: toolState)) {
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(Color.black.opacity(0.35))
-                    .frame(width: spec.w * scale, height: spec.h * scale)
-                    .position(
-                        x: origin.x + (spec.x + spec.w / 2) * scale,
-                        y: origin.y + (spec.y + spec.h / 2) * scale)
-                    .allowsHitTesting(false)
-            }
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 46 * scale, weight: .bold))
-                .foregroundColor(Color(hex: variant.palette.accent))
-                .position(
-                    x: origin.x + (KitLayout.toolCenterX(tool) + 92) * scale,
-                    y: origin.y + 1518 * scale)
-        }
-    }
-
-    private func toolButton(tool: JarTool, scale: CGFloat,
-                            origin: CGPoint) -> some View {
-        let spec = KitLayout.part(
-            KitLayout.toolPlateID(tool: tool, state: state(tool)))
+        let w = (spec?.w ?? 285) * scale
+        let h = (spec?.h ?? 181) * scale
+        let centrePx = CGPoint(x: (spec?.x ?? 0) + (spec?.w ?? 0) / 2,
+                               y: (spec?.y ?? 0) + (spec?.h ?? 0) / 2)
+        // Physical plate rect inside the label frame (points):
+        // the disjoint hit rect and the pressed-flash silhouette.
+        let hitPx = KitLayout.toolHitRectPx(tool)
+        let hit = CGRect(x: (hitPx.minX - (spec?.x ?? 0)) * scale,
+                         y: (hitPx.minY - (spec?.y ?? 0)) * scale,
+                         width: hitPx.width * scale,
+                         height: hitPx.height * scale)
         return Button {
             action(tool)
         } label: {
-            Color.clear
-                .frame(width: (spec?.w ?? 285) * scale,
-                       height: (spec?.h ?? 181) * scale)
-                .contentShape(Rectangle())
+            ZStack {
+                if let image = KitLayout.image(theme: variant.kind,
+                                               id: plateID) {
+                    Image(uiImage: image).resizable()
+                        .frame(width: w, height: h)
+                }
+                if let icon,
+                   let image = KitLayout.image(theme: variant.kind,
+                                               id: iconID) {
+                    Image(uiImage: image).resizable()
+                        .frame(width: icon.w * scale,
+                               height: icon.h * scale)
+                        .offset(x: (icon.x + lockShift + icon.w / 2
+                                    - centrePx.x) * scale,
+                                y: (icon.y + icon.h / 2 - centrePx.y) * scale)
+                        .opacity(toolState == .used ? 0.45 : 1)
+                }
+                // Live name + state caption at manifest positions,
+                // inside the label so pressed dip moves them too.
+                KitTextView(
+                    text: tool.name, field: tool.rawValue, scale: scale,
+                    origin: CGPoint(x: -(spec?.x ?? 0) * scale,
+                                    y: -(spec?.y ?? 0) * scale),
+                    palette: variant.palette,
+                    colorOverride: toolState == .locked ? 0xB6B3B7 : nil)
+                    .opacity(toolState == .used ? 0.55 : 1)
+                Text(stateCaption(toolState))
+                    .font(.custom(DesignTokens.kitFontName,
+                                  size: 24 * scale))
+                    .tracking(1)
+                    .foregroundColor(Color(hex: toolState == .ready
+                                           ? variant.palette.accent
+                                           : variant.palette.muted))
+                    .position(x: (KitLayout.toolCenterX(tool)
+                                  - (spec?.x ?? 0)) * scale,
+                              y: (1622 - (spec?.y ?? 0)) * scale)
+                if toolState == .used {
+                    OctagonShape(cut: 14 * scale)
+                        .fill(Color.black.opacity(0.35))
+                        .frame(width: hit.width, height: hit.height)
+                        .position(x: hit.midX, y: hit.midY)
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 46 * scale, weight: .bold))
+                        .foregroundColor(Color(hex: variant.palette.accent))
+                        .position(
+                            x: (KitLayout.toolCenterX(tool) + 92
+                                - (spec?.x ?? 0)) * scale,
+                            y: (1518 - (spec?.y ?? 0)) * scale)
+                }
+            }
+            .frame(width: w, height: h)
+            .contentShape(Path(CGRect(
+                x: hit.minX, y: hit.minY,
+                width: hit.width, height: hit.height)))
         }
-        .buttonStyle(KitPressStyle())
-        .disabled(state(tool) == .used)
-        .position(x: origin.x + ((spec?.x ?? 0) + (spec?.w ?? 0) / 2) * scale,
-                  y: origin.y + ((spec?.y ?? 0) + (spec?.h ?? 0) / 2) * scale)
+        .buttonStyle(KitPressStyle(silhouette: .octagon,
+                                   flashRect: hit, cut: 14 * scale))
+        .disabled(toolState == .used)
+        .position(x: origin.x + centrePx.x * scale,
+                  y: origin.y + centrePx.y * scale)
         .accessibilityLabel(accessibilityLabel(tool))
     }
 

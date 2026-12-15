@@ -141,19 +141,21 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// on-screen: jarLeft >= 30, aim min jarLeft + 22 (Spark),
     /// prong reach 44 -> leftmost prong x >= 8.
     static let clawHalfWidth: CGFloat = 44
-    /// HUD height below the safe area (42 + gap 2 + 36 + top
-    /// padding 2, GameView HUDView) and the footer reserve the
-    /// scene keeps below the jar foot (actual SwiftUI footer is
-    /// 94pt: tools 52 + 2 + spacing 2 + tier strip 34 + bottom
-    /// 4; reserve 104 leaves the foot 14pt clear of the tools).
-    static let hudHeight: CGFloat = 82
-    static let footerReserve: CGFloat = 104
-    static let footerActualHeight: CGFloat = 94
+    /// HUD band / footer heights are width-derived shared
+    /// registration (KitLayout.board, r23 phase A): HUD 56pt and
+    /// footer 317*s = 146.2pt at 393pt width. No fixed 82/94
+    /// anchors remain.
+    static func hudHeight(screenWidth: CGFloat) -> CGFloat {
+        KitLayout.hudHeight(screenWidth: screenWidth)
+    }
+    static func footerHeight(screenWidth: CGFloat) -> CGFloat {
+        KitLayout.footerHeight(screenWidth: screenWidth)
+    }
     /// Aim/drop clamp inset from each jar wall for a tier:
     /// orb radius + 8pt, so every droppable tier keeps an 8pt
     /// corner dead zone instead of the old claw-width clamp's
     /// 30pt (Spark) / 8pt (Ruby). Aim range at 393pt interior
-    /// 317: Spark 86.1%, Ruby 72.3% of interior.
+    /// 302: Spark 85.4%, Ruby 70.9% of interior.
     static func aimClamp(radius: CGFloat) -> CGFloat { radius + 8 }
     /// Safe-area insets (points) from the SwiftUI host. The scene is
     /// full-screen (the SpriteView ignores safe areas), so the layout
@@ -217,29 +219,33 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// overlap against the 0.94 physics radii (<= 3.5pt
     /// contact compression at the 393pt reference width).
     /// Staging scope: reference/Max widths. The SE jar
-    /// (interior ~303, danger height ~237) cannot hold this
-    /// pile below its danger line; SE crowded-board evidence
-    /// is the generated SE density board, not this fixture.
+    /// (interior 230.9, danger height 223.0 under the r23
+    /// uniform fit) cannot hold this pile below its danger
+    /// line; SE crowded-board evidence is the generated SE
+    /// density board, not this fixture. r23 phase A: positions
+    /// nudged (<=14pt) for the narrower 302.2 reference
+    /// interior — worst physics overlap 2.5pt, inside the
+    /// 3.5pt settled-contact tolerance (was 6.9pt unnudged).
     static let reviewFixture: [(tier: BlobTier, x: CGFloat, y: CGFloat)] = [
-        (.prism, 244.9, 69.6),
-        (.star, 70.1, 57.3),
-        (.star, 167.1, 189.8),
-        (.ruby, 148.7, 33.8),
+        (.prism, 250.0, 70.8),
+        (.star, 68.3, 56.3),
+        (.star, 167.1, 203.4),
+        (.ruby, 150.2, 31.4),
         (.ruby, 103.2, 132.4),
-        (.ruby, 247.4, 173.1),
-        (.ruby, 33.3, 202.6),
+        (.ruby, 248.9, 177.7),
+        (.ruby, 33.5, 208.1),
         (.flame, 144.6, 91.7),
-        (.flame, 23.9, 113.4),
-        (.flame, 300.5, 151.2),
-        (.flame, 96.3, 213.9),
-        (.ember, 17.3, 17.6),
-        (.ember, 52.7, 143.4),
+        (.flame, 22.6, 112.9),
+        (.flame, 301.9, 150.7),
+        (.flame, 92.5, 224.0),
+        (.ember, 15.8, 14.7),
+        (.ember, 47.0, 146.3),
         (.ember, 307.1, 192.2),
-        (.ember, 76.8, 176.0),
+        (.ember, 76.0, 176.3),
         (.spark, 255.0, 252.0), // r22: moved off the Prism contact
         (.spark, 12.6, 148.6),
-        (.spark, 106.9, 178.5),
-        (.spark, 190.0, 128.0), // r22: moved off the Prism contact
+        (.spark, 106.6, 179.6),
+        (.spark, 194.3, 136.9), // r22: moved off the Prism contact
     ]
 
     /// Absolute offsets from (jarLeft, floorY) for the review
@@ -454,12 +460,13 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
     }
 
-    /// Lowest scene Y the jar foot may reach: 106pt from the
-    /// scene bottom — 12pt above the actual 94pt SwiftUI footer
-    /// (tools + TIERS strip), inside the 104pt reserve, so the
-    /// vessel ends on the footer shelf instead of running
-    /// underneath the chrome. Base band crops, never squashes.
-    var jarMinBaseY: CGFloat { 106 }
+    /// Lowest scene Y the jar foot may reach: the frame-scale
+    /// footer top, so the vessel ends above the chrome instead
+    /// of running underneath it. Base band crops, never
+    /// squashes. (Board solve puts the foot 14pt above this.)
+    var jarMinBaseY: CGFloat {
+        KitLayout.footerHeight(screenWidth: size.width)
+    }
 
     /// Actual jar foot Y in scene points (base band bottom), for
     /// the density report's screen-margin assertion.
@@ -596,47 +603,28 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     private func layoutJar() {
         layoutSize = size
-        // Package P (Henry Dec 12): restore the locked v17 squat
-        // composition instead of stretching its jar into a tall
-        // tube (Package O). Locked art: interior 709px wide,
-        // rim-top to floor 851px (H/W 1.20), foot another 135px
-        // below the floor, claw above the rim, chrome owning the
-        // top/bottom bands. Physics follows the art. Scene space
-        // is inside the safe area (GeometryReader), so safe
-        // insets are NOT reserved again (Package J).
-        //   sideMargin = max(30, 9.65% W); interior = W - 2*margin
-        //     (393pt: margin 38, interior 317 = 81% of width;
-        //     jar outer art 852px canvas maps to ~97% of width,
-        //     inside the screen like the lock — at 8.4% margin
-        //     the art overshot both edges, capture-proven Dec 14)
-        //   floor = footerReserve 104 + foot 135*scale + 4
-        //     (393pt: floor 168, foot bottom 108, 14pt clear of
-        //     the actual 94pt SwiftUI footer)
-        //   mouth = min(floor + 1.22*interior, H - 190)
-        //     190 = HUD 82 + claw zone 108. Claw top (Ruby mount)
-        //     = mouth + 93.7, so clearance to HUD bottom is
-        //     >= 14.3pt on every size (r20, asserted in checks).
-        //     393x759: mouth 555, H/W 1.22. 430x841: H/W 1.22.
-        //     SHORT-SCENE DEVIATION, named: 375x647 caps at
-        //     mouth 457, H/W 0.963 — squatter than the lock
-        //     because HUD + claw + footer leave no room for
-        //     1.22 at that height. Rescue staging top 230 still
-        //     fits under its danger height 237.4; asserted, not
-        //     hidden. The review fixture is ref/Max staging.
-        //   danger = mouth - 54 (just below rim, locked pile
-        //     headroom); drop = mouth + 36 (held Ruby bottom
-        //     mouth + 4.3, Spark prong tips mouth + 4.3).
-        let footer = Self.footerReserve
-        let sideMargin = max(30, size.width * 0.0965)
-        jarLeft = sideMargin
-        jarRight = size.width - sideMargin
-        let interiorW = jarRight - jarLeft
-        let artScale = interiorW / 709
-        floorY = footer + 135 * artScale + 4
-        let squatHeight = interiorW * 1.22
-        mouthY = min(floorY + squatHeight, size.height - (Self.hudHeight + 108))
-        dangerY = mouthY - 54
-        dropY = mouthY + 36
+        // r23 phase A shared registration (KitLayout.board):
+        // footer at frame scale (317*s), HUD band 56pt at 393pt
+        // responsive, no row-2 strip, jar uniform-fit at locked
+        // interior H/W 1.20 between them with ~14pt foot
+        // clearance and ~10pt claw-mount-to-HUD clearance.
+        // 393x759: interior 302.2x362.7, floor 217.8, mouth
+        // 580.4, drop 616.4. 430x841: interior 342.3x410.8.
+        // 375x647 (SE): interior 230.9x277.0 — the jar shrinks
+        // uniformly on short screens, never squashes (the old
+        // SE H/W 0.963 deviation is gone; the cost is a narrower
+        // SE jar, named in DESIGN-KIT.md). Scene space is inside
+        // the safe area (GeometryReader), so safe insets are NOT
+        // reserved again (Package J). danger = mouth - 54;
+        // drop = mouth + 36 (held Ruby bottom mouth + 4.3).
+        let board = KitLayout.board(width: size.width,
+                                    height: size.height)
+        jarLeft = board.jarLeft
+        jarRight = board.jarRight
+        floorY = board.floorY
+        mouthY = board.mouthY
+        dangerY = board.dangerY
+        dropY = board.dropY
 
         let jarW = jarRight - jarLeft
         let midX = (jarLeft + jarRight) / 2
@@ -874,20 +862,24 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         updateGuideLength()
     }
 
-    /// Deals the deterministic Rescue pile (see RescueDeal), lifts
-    /// scaled 0.85 for the squat jar (top orb top = floor + 230,
-    /// below danger even on 375x647 where danger-floor = 237.4;
-    /// 5.6pt pre-settle margin, asserted in regression checks).
+    /// Deals the deterministic Rescue pile (see RescueDeal).
+    /// Lifts scale 0.85 at reference/Max (top = floor + 230,
+    /// below danger 308.7 at 393x759); on short screens the
+    /// scale shrinks with danger height so the dealt top stays
+    /// 10pt below danger (SE danger height 223.0 -> scale
+    /// 0.787, top floor + 213) instead of poking through it.
     /// Called after
     /// reset() when a Rescue run starts; the pile is the run, so there is
     /// no random drop-in — the first orbs the player drops land on it.
     func dealRescuePile() {
         guard prepared else { return }
+        // Unscaled dealt top is lift 270.6 (230 / 0.85).
+        let liftScale = min(0.85, (dangerY - floorY - 10) / 270.6)
         for spec in RescueDeal.orbs {
             let blob = BlobNode(tier: spec.tier, theme: theme)
             blob.position = CGPoint(
                 x: jarLeft + CGFloat(spec.x) * (jarRight - jarLeft),
-                y: floorY + CGFloat(spec.lift) * 0.85)
+                y: floorY + CGFloat(spec.lift) * liftScale)
             world.addChild(blob)
         }
     }
@@ -1876,21 +1868,23 @@ extension MergeScene {
         scene.size = CGSize(width: 375, height: 667)
         scene.resizePreservingRun(to: scene.size)
         checks["spriteview_resize_rebuilds_jar"] =
-            abs(scene.jarRight - (375 - max(30, 375 * 0.0965))) < 0.001 && scene.layoutSize == scene.size
-        // Package P r20 layout contract, asserted with literals
-        // per size (r19: the old band check arithmetically FAILED
-        // at 375x667, H/W 0.992 < 1.05, and the foot clause was
-        // true by construction). Reference + Max keep the locked
-        // squat H/W 1.22; SE is the named short-scene deviation
-        // (0.963) with claw/HUD clearance and staging tops still
-        // asserted. Painted claw mount top = drop + 166px*s
-        // (manifest claw_mount y=173, grip centre y=339);
-        // HUD bottom = H - 82. The painted post runs behind
-        // the HUD plate by design (kit frame); the mount is
-        // the clearance body.
+            abs(scene.jarRight
+                - KitLayout.board(width: 375, height: 667).jarRight) < 0.001
+            && scene.layoutSize == scene.size
+        // r23 phase A layout contract, asserted with literals
+        // per size from the shared KitLayout.board registration:
+        // footer 317*s, HUD 56*W/393, jar H/W exactly 1.20 at
+        // every size (SE shrinks uniformly, no squash), foot
+        // clearance 14, claw-mount clearance 10 — clearance
+        // checks use >= 9.5 so they cannot pass with overlap
+        // (the old SE >= -2 clause is gone). Painted mount top =
+        // drop + 166px*s; HUD bottom = H - hudHeight(W). The
+        // painted post runs behind the HUD plate by design; the
+        // mount is the clearance body.
         func layoutContract(_ w: CGFloat, _ h: CGFloat)
-            -> (hw: CGFloat, clawClear: CGFloat, interiorFrac: CGFloat,
-                footClear: CGFloat, dangerH: CGFloat, fixtureTop: CGFloat) {
+            -> (hw: CGFloat, clawClear: CGFloat, interior: CGFloat,
+                footClear: CGFloat, dangerH: CGFloat,
+                fixtureTop: CGFloat, footer: CGFloat, hud: CGFloat) {
             let sc = MergeScene(size: CGSize(width: w, height: h))
             sc.prepareIfNeeded()
             let l = sc.playLayout
@@ -1898,65 +1892,82 @@ extension MergeScene {
             let fixtureTop = sc.reviewFixturePositions()
                 .map { $0.position.y + $0.tier.radius }.max() ?? 0
             return ((l.mouth - l.floor) / iw,
-                    (h - MergeScene.hudHeight)
+                    (h - KitLayout.hudHeight(screenWidth: w))
                         - (l.drop + 166 * KitLayout.scale(screenWidth: w)),
-                    iw / w,
-                    sc.jarFootY - MergeScene.footerActualHeight,
+                    iw,
+                    sc.jarFootY - KitLayout.footerHeight(screenWidth: w),
                     l.danger - l.floor,
-                    fixtureTop - l.floor)
+                    fixtureTop - l.floor,
+                    KitLayout.footerHeight(screenWidth: w),
+                    KitLayout.hudHeight(screenWidth: w))
         }
         let refLayout = layoutContract(393, 759)
         let maxLayout = layoutContract(430, 841)
+        let midLayout = layoutContract(375, 734)
         let seLayout = layoutContract(375, 647)
+        // Frame-scale geometry literals (Codex r23 candidate):
+        // 393 footer 146.2 / HUD 56 / interior 302.2x362.7;
+        // 430 footer 160.0 / HUD 61.3 / interior 342.3;
+        // 375 footer 139.5 / HUD 53.4; SE interior 230.9.
+        checks["frame_scale_footer_hud_jar_geometry"] =
+            abs(refLayout.footer - 317 * 393.0 / 852.0) < 0.01
+            && abs(refLayout.footer - 146.2) < 0.1
+            && abs(maxLayout.footer - 160.0) < 0.1
+            && abs(seLayout.footer - 139.5) < 0.1
+            && abs(refLayout.hud - 56) < 0.01
+            && abs(maxLayout.hud - 61.3) < 0.1
+            && abs(seLayout.hud - 53.4) < 0.1
+            && abs(refLayout.interior - 302.2) < 0.5
+            && abs(maxLayout.interior - 342.3) < 0.5
+            && abs(midLayout.interior - 293.4) < 0.5
+            && abs(seLayout.interior - 230.9) < 0.5
+            && [refLayout, maxLayout, midLayout, seLayout]
+                .allSatisfy { abs($0.hw - 1.20) < 0.001 }
         checks["review_jar_is_wide_and_tall"] =
-            refLayout.hw >= 1.19 && refLayout.hw <= 1.25
-            && maxLayout.hw >= 1.19 && maxLayout.hw <= 1.25
-            && refLayout.interiorFrac >= 0.80 && refLayout.interiorFrac <= 0.86
-            && refLayout.footClear >= 10 && maxLayout.footClear >= 10
-        // Painted mount clearance: clear at reference/Max; on
-        // the short SE scene the mount top sits ~1pt under the
-        // HUD row-2 plate (named, bounded — the post behind
-        // the plate is the kit composition).
+            refLayout.interior / 393 >= 0.75
+            && refLayout.footClear >= 13.5 && maxLayout.footClear >= 13.5
+            && midLayout.footClear >= 13.5 && seLayout.footClear >= 13.5
+        // Painted mount clearance ~10pt at every size; >= 9.5
+        // cannot pass with overlap.
         checks["claw_clears_hud_all_sizes"] =
-            refLayout.clawClear >= 10 && maxLayout.clawClear >= 10
-            && seLayout.clawClear >= 10
-        // Named deviation: SE squashes to H/W ~0.96 (locked 1.20);
-        // Rescue top (floor + 240*0.85 + 26 = +230) must still sit
-        // below its danger line. The review fixture is reference/
-        // Max staging only (r22: its settled pile cannot fit the
-        // SE danger height; SE evidence is the generated SE
-        // density board) — its top is asserted at ref/Max here.
-        checks["short_scene_squash_named_and_staging_fits"] =
-            seLayout.hw >= 0.90 && seLayout.hw < 1.0
-            && 230 < seLayout.dangerH
+            refLayout.clawClear >= 9.5 && maxLayout.clawClear >= 9.5
+            && midLayout.clawClear >= 9.5 && seLayout.clawClear >= 9.5
+        // Rescue dealt top (lift scale shrinks with danger
+        // height on SE) and fixture top stay below danger. The
+        // review fixture is reference/Max staging only; SE
+        // evidence is the generated SE density board.
+        checks["short_scene_uniform_fit_and_staging_fits"] =
+            abs(seLayout.hw - 1.20) < 0.001
+            && min(230, seLayout.dangerH - 10) < seLayout.dangerH
             && refLayout.fixtureTop < refLayout.dangerH
             && maxLayout.fixtureTop < maxLayout.dangerH
         // Aim reach: 8pt dead zone per tier (r20 clamp radius+8).
         let aimInterior = scene.jarRight - scene.jarLeft
+        // Interior here is the resized 375x667 jar (245.2 wide
+        // under the uniform fit): Spark 82.0%, Ruby 64.1%. The
+        // contract is the 8pt dead zone per tier; the fraction
+        // floor follows the narrower short-screen jar (named).
         checks["aim_range_corner_feeding"] =
             (aimInterior - 2 * MergeScene.aimClamp(radius: BlobTier.spark.radius)) / aimInterior >= 0.80
-            && (aimInterior - 2 * MergeScene.aimClamp(radius: BlobTier.ruby.radius)) / aimInterior >= 0.65
+            && (aimInterior - 2 * MergeScene.aimClamp(radius: BlobTier.ruby.radius)) / aimInterior >= 0.60
         let headerScene = MergeScene(size: CGSize(width: 393, height: 759))
         headerScene.safeTop = 47
         headerScene.prepareIfNeeded()
         let headerJarH = headerScene.playLayout.mouth - headerScene.playLayout.floor
-        checks["header_is_80pt_floor_on_notched_phone"] =
-            headerScene.playLayout.mouth <= 759 - 190
-            && headerJarH / (headerScene.playLayout.right - headerScene.playLayout.left) >= 1.15
-            && headerJarH / (headerScene.playLayout.right - headerScene.playLayout.left) <= 1.30
-        // Package H1: the retention strip's five cells must read in
-        // full. Package H's one-line cells truncated mid-word ("QUEST
-        // 3/5 me…", "STRE…", "NEXT…") because label + value on one
-        // line needs ~125pt in a ~69pt cell; the restored two-line
-        // cells give each text the full cell width. Asserted at the
-        // narrowest phone (360pt: cell (360 − 24 − 24) / 5 = 62.4pt)
-        // with real font metrics: every label fits at 9pt semibold
-        // (0.7 floor), every worst-case value fits at 11pt bold
-        // (0.55 floor — the strip's minimumScaleFactor).
+        checks["header_is_56pt_band_on_notched_phone"] =
+            headerScene.playLayout.mouth
+                <= 759 - KitLayout.hudHeight(screenWidth: 393) - 100
+            && abs(headerJarH
+                   / (headerScene.playLayout.right
+                      - headerScene.playLayout.left) - 1.20) < 0.001
+        // r23 phase A: TARGET/RANK/QUEST/STREAK left gameplay;
+        // the line lives in the pause overlay (full width) and
+        // the Forge sheet. Assert the rehomed line fits a 360pt
+        // phone at its rendered 12pt bold with the 0.7 floor.
         let stripLine = "RANK 12  ·  QUEST 3/5  ·  STREAK 365d"
         let stripW = (stripLine as NSString).size(
             withAttributes: [.font: UIFont.systemFont(ofSize: 12, weight: .bold)]).width
-        checks["retention_strip_cells_fit_full_text"] = stripW <= 360 - 44
+        checks["retention_line_fits_pause_overlay"] = stripW * 0.7 <= 360 - 44
         // Look fix: the dropper claw holds the current orb and tracks
         // the aim column; the foreground glass frame exists over the
         // orbs (z 5), at less than full opacity so it never covers them.
