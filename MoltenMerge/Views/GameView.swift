@@ -2115,7 +2115,7 @@ private struct HUDView: View {
             let total = max(0, Int(ceil(remaining)))
             return String(format: "%d:%02d", total / 60, total % 60)
         }
-        return viewModel.bestRushScore.formatted()
+        return HUDValueFormat.compactScore(viewModel.bestRushScore)
     }
     private var modeValueIsTime: Bool {
         stagedVariant == nil

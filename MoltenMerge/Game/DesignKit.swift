@@ -938,6 +938,21 @@ struct LevelVariant: Equatable {
     }
 }
 
+/// HUD value formatting for the narrow painted fields. The
+/// mode-value ("timer") field is 89 frame-px wide at 35px type:
+/// a 7-digit Rush best ("9,999,999", ~193px in DM Sans Bold
+/// with tracking) cannot fit even at minimumScaleFactor 0.5
+/// (96px > 89px, measured phase C). Scores >= 1,000,000 in
+/// that field abbreviate to "9.99M" (~95px, fits at ~0.94
+/// scale); the full value still shows in SCORE/BEST fields.
+enum HUDValueFormat {
+    static func compactScore(_ value: Int) -> String {
+        guard value >= 1_000_000 else { return value.formatted() }
+        let millions = Double(value) / 1_000_000
+        return String(format: "%.2fM", millions)
+    }
+}
+
 enum DesignKit {
     /// The staged variant for this launch, if any. DEBUG only — a
     /// release build never stages, whatever the arguments say.

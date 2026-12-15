@@ -78,7 +78,12 @@ enum NativeAcceptance {
             ("SCORE", "SCORE"), ("score", "99,999,999"),
             ("BEST", "BEST"), ("best", "99,999,999"),
             ("mode", "RESCUE"), ("mode", "FEVER"),
-            ("timer", "9,999,999"), ("timer", "12:59"),
+            // Production abbreviates >=1M Rush best in this
+            // field (HUDValueFormat.compactScore); "9.99M" is
+            // the widest production string. The raw 7-digit
+            // form measured 96px at 0.5 scale > 89px field.
+            ("timer", "9.99M"), ("timer", "999,999"),
+            ("timer", "12:59"),
             ("NEXT", "NEXT"), ("CHAIN", "CHAIN"),
             ("chain", "×24"),
         ]
@@ -605,6 +610,9 @@ enum NativeAcceptance {
                 && !milestoneVM.achievedMilestones.contains(.score25000)
             checks["hud_status_text_fits_all_widths"] = hudStatusTextFitsAllWidths()
             checks["hud_score_column_fits"] = hudScoreColumnFits()
+                && HUDValueFormat.compactScore(999_999) == "999,999"
+                && HUDValueFormat.compactScore(9_999_999) == "10.00M"
+                && HUDValueFormat.compactScore(1_234_567) == "1.23M"
             // Package N team decision: top tiers 104/148, both
             // steps area-positive (ratio > sqrt(2)).
             checks["ladder_top_tiers_104_148_area_positive"] =

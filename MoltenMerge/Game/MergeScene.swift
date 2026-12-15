@@ -248,7 +248,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         (.ruby, 33.5, 208.1),
         (.flame, 144.6, 91.7),
         (.flame, 22.6, 112.9),
-        (.flame, 301.9, 150.7),
+        (.flame, 301.0, 150.0), // r23 phase C: was 301.9, scaled right edge 307.3 > 302.2+5 bound; 301.0 -> 306.4, worst overlap 2.4
         (.flame, 92.5, 224.0),
         (.ember, 15.8, 14.7),
         (.ember, 47.0, 146.3),
