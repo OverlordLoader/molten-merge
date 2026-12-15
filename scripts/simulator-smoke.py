@@ -89,6 +89,7 @@ REQUIRED_CHECKS = {
         "density_gate_settled_stable",
         "density_gate_not_game_over",
         "density_gate_prism_present",
+        "density_gate_violet_present",
     },
     "near_danger_": {
         "near_danger_top_in_band",

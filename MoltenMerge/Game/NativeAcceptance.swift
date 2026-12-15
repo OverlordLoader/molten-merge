@@ -1677,6 +1677,13 @@ enum NativeAcceptance {
                         && accepted < 110
                         && settledStable
                         && (settled.tierCounts[BlobTier.prism.name] ?? 0) >= 1
+                        // r21: Violet must survive on the selected
+                        // board — orb-colour sampling needs every
+                        // tier present (CI 49482312101 gold and
+                        // 49485807875 frost both sampled Violet=0
+                        // and failed the colour gate on composition
+                        // variance, not colour).
+                        && (settled.tierCounts[BlobTier.star.name] ?? 0) >= 1
                         && !live.isGameOver)
                 attemptReports.append([
                     "attempt": attempts, "seed": seedUsed,
@@ -1740,6 +1747,8 @@ enum NativeAcceptance {
                 checks["density_gate_not_game_over"] = !live.isGameOver
                 checks["density_gate_prism_present"] =
                     (settled.tierCounts[BlobTier.prism.name] ?? 0) >= 1
+                checks["density_gate_violet_present"] =
+                    (settled.tierCounts[BlobTier.star.name] ?? 0) >= 1
             }
             // r20: foot/tools clearance asserted, not only
             // reported (r19). Foot bottom must clear the actual
