@@ -2361,6 +2361,69 @@ enum NativeAcceptance {
         // low chain x2-3 is live at most capture times and the gaps
         // (longer than the 1.4s window) keep it from ever reaching
         // x5/heat on staged merges alone.
+        // r23 phase C capture matrix: grip tiers, demo mode,
+        // authored-level proof and chain-pill left-aim are
+        // (re)applied AFTER the report write, like the chain
+        // staging below, so acceptance's own run resets cannot
+        // clobber the captured state. DEBUG staging only; the
+        // production routes are DesignKit.gripStagingTier /
+        // demoRequested / levelStagingID / chainLeftRequested.
+        if let gripTier = DesignKit.gripStagingTier {
+            live.showSettings = false
+            live.showForge = false
+            live.applyGripStaging(gripTier)
+            live.setAppActive(true)
+        }
+        if DesignKit.demoRequested {
+            live.showSettings = false
+            live.showForge = false
+            live.applyDemoMode()
+            live.setAppActive(true)
+        }
+        if let levelID = DesignKit.levelStagingID {
+            live.showSettings = false
+            live.showForge = false
+            live.startClassicRun()
+            live.applyLevel(LevelCatalog.level(id: levelID),
+                            persist: false)
+            let layout = liveScene.playLayout
+            let jarSpan = layout.right - layout.left
+            let jarHeight = layout.mouth - layout.floor
+            liveScene.restore(RunSnapshot(
+                score: 12_500, current: .flame, next: .ruby,
+                gameOver: false, continueUsed: false,
+                isNewBest: false,
+                blobs: liveScene.reviewFixturePositions().map {
+                    .init(tier: $0.tier,
+                          x: Double(($0.position.x - layout.left)
+                                    / jarSpan),
+                          y: Double(($0.position.y - layout.floor)
+                                    / jarHeight),
+                          vx: 0, vy: 0)
+                }))
+            live.currentTier = .flame
+            live.nextTier = .ruby
+            live.setAppActive(true)
+        }
+        if DesignKit.chainLeftRequested {
+            // Loop until the harness terminates the app: the
+            // scene chain window (1.4s) would otherwise lapse
+            // before the ~10s-late screenshot, and aim easing
+            // must stay pinned at the left edge.
+            Task { @MainActor in
+                live.showSettings = false
+                live.showForge = false
+                live.startClassicRun()
+                live.setAppActive(true)
+                while !Task.isCancelled {
+                    live.combo = 4
+                    live.aimX = 60
+                    liveScene.setAimX(60, animated: false)
+                    try? await Task.sleep(
+                        for: .milliseconds(800))
+                }
+            }
+        }
         if ProcessInfo.processInfo.arguments.contains("--show-chain")
             || ProcessInfo.processInfo.arguments.contains("--show-chain-hot") {
             let hot = ProcessInfo.processInfo.arguments.contains("--show-chain-hot")

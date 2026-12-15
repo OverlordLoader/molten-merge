@@ -977,6 +977,35 @@ enum DesignKit {
     /// checked end to end. It grants nothing persistent, never
     /// touches purchases (StoreManager.purchasesEnabled stays
     /// false), and a release build ignores the argument.
+    /// Level-proof staging route (DEBUG only):
+    /// --show-level-<id> applies that authored JSON level live
+    /// (persist: false) so a capture proves the level data —
+    /// banner, mode label, timer, tool rules — actually applied,
+    /// not just parsed (r23 phase C capture matrix).
+    static var levelStagingID: String? {
+        #if DEBUG
+        let prefix = "--show-level-"
+        return ProcessInfo.processInfo.arguments
+            .first { $0.hasPrefix(prefix) }
+            .map { String($0.dropFirst(prefix.count)) }
+        #else
+        return nil
+        #endif
+    }
+
+    /// Chain-pill left-aim staging route (DEBUG only):
+    /// --show-chain-left holds a live chain with the claw aimed
+    /// at the left edge, proving the pill mirrors right instead
+    /// of covering the claw mount (r23 P2-10 capture).
+    static var chainLeftRequested: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments
+            .contains("--show-chain-left")
+        #else
+        return false
+        #endif
+    }
+
     static var demoRequested: Bool {
         #if DEBUG
         return ProcessInfo.processInfo.arguments
