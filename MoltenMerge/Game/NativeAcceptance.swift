@@ -107,6 +107,15 @@ enum NativeAcceptance {
     /// fallback, emerald event = classic parts + event banner.
     static func designKitChecks() -> [String: Bool] {
         var checks: [String: Bool] = [:]
+        // HUD text-fit runs on EVERY launch (incl. relaunch
+        // screenshot launches): simulator-smoke asserts
+        // hud_status_text_fits_all_widths on density/design-kit
+        // captures, whose reports are relaunch-phase — the check
+        // must exist there, not only in the integration suite
+        // (phase C CI 49548589396 root cause).
+        checks["hud_status_text_fits_all_widths"] =
+            hudStatusTextFitsAllWidths()
+        checks["hud_score_column_fits"] = hudScoreColumnFits()
         let variants = LevelVariant.all
         checks["design_kit_variants_four_distinct"] =
             variants.count == 4
