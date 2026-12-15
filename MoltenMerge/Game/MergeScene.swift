@@ -195,96 +195,62 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         (jarLeft, jarRight, floorY, mouthY, dangerY, dropY)
     }
 
-    /// The review's 18-piece visual regression fixture (ChatGPT review
-    /// §4B). A deliberately crowded late-run board — tier counts
-    /// 3/3/3/4/3/2 (Spark/Ember/Flame/Ruby/Violet/Prism), topmost piece
-    /// ~147pt below the danger line — NOT a reachable-state assertion
-    /// and NOT a substitute for a recorded run. Stored in the review's
-    /// reference points (top-left 390x844; interior x 24–366, floor
-    /// y=719), so the numbers match the review verbatim. The last two
-    /// Spark pieces are the transient active contact pair (32.2pt apart
-    /// = 2 x 16, touching by design) — the only merge the pile can
-    /// start on its own. Replaces the 23-orb look-fix heap (Package E):
-    /// the review's smaller radii + taller jar are the count fix, and
-    /// the fixture is the board the Supernova shot must show ≥15 of.
-    /// Horizontal centering: the reference interior is 342 wide; the
-    /// scene's interior is wider (352–378), so the offsets are centred
-    /// by `reviewFixtureOffsets(interiorWidth:)` — the staging code
-    /// (check + --show-fired-forge hook) must use that helper, never
-    /// its own constants, so a layout change never silently de-syncs
-    /// the fixture. The fixture is 342 wide and fits every jar the
-    /// layout produces (interior 303–347).
-    /// Package G (2026-12-09, Henry's call "stage wider gaps, hold
-    /// 15+"): the Package F fixture settled to 13 in the fired-forge
-    /// shot because four same-tier pairs sat at 3.2–9.0pt and the live
-    /// settling cascade merged them (Supernova −2, Spark pair −1,
-    /// cascade −4). This fixture re-stages the same 18 orbs
-    /// (3/3/3/4/3/2 Spark/Ember/Flame/Ruby/Violet/Prism) with every
-    /// non-pair same-tier gap ≥ 22pt (min 22.0, verified by a Python
-    /// pocket-builder + gravity settle simulation: zero same-tier
-    /// contacts after settling, settled count 17 = 20 staged − 2
-    /// Supernova − 1 Spark pair). The pile is taller (top edge 370.5
-    /// above the floor, still below the smallest-scene danger line)
-    /// and keeps the big orbs on the floor (2 Prisms + 1 Violet), the
-    /// intentional Spark pair at the classic far-left spot with its
-    /// support Violet, and the newborn Ember clear of every Ember
-    /// (≥ 41pt). Nothing rests on the pair Sparks, so no orb falls
-    /// onto the support Violet when the pair merges.
-    /// Package N: Prism diameter 132 -> 148 made the floor Prism
-    /// pair touch (gap -8 at the check scene's x-scale); the
-    /// right Prism shifts 240 -> 262, restoring a +10pt same-tier
-    /// gap at 375pt width. Every other position is the proven
-    /// Package G staging, unchanged.
+    /// The 19-piece visual regression fixture (r22 rebuild).
+    /// Positions are a REAL settled board — the density-gate
+    /// classic board from CI 49489115904 (402pt scene, interior
+    /// 324.4, floor-relative centres below) — not a hand-packed
+    /// reference pile. The old 18-piece fixture (2 Prism + 3
+    /// Violet + 4 Ruby...) had more disk area than the squat
+    /// jar's danger region contains, so it staged with Prisms
+    /// 39.9pt through the floor and ~86pt of unlike-tier
+    /// overlap (Codex r22 P1); no transform of it can be
+    /// physically valid in this jar. This composition
+    /// (1 Prism / 2 Violet / 4 Ruby / 4 Flame / 4 Ember /
+    /// 4 Spark) is what a settled crowded board actually
+    /// holds. Physics bodies are 0.94x visual radius, so
+    /// settled contacts show a few points of visual overlap —
+    /// the checks assert bounds with visual radii and pairwise
+    /// overlap against the 0.94 physics radii (<= 3.5pt
+    /// contact compression at the 393pt reference width).
+    /// Staging scope: reference/Max widths. The SE jar
+    /// (interior ~303, danger height ~237) cannot hold this
+    /// pile below its danger line; SE crowded-board evidence
+    /// is the generated SE density board, not this fixture.
     static let reviewFixture: [(tier: BlobTier, x: CGFloat, y: CGFloat)] = [
-        (.prism, 79.0, 664.0), (.prism, 262.0, 664.0), (.star, 313.0, 674.0),
-        (.ruby, 258.0, 599.0), (.star, 202.5, 563.4), (.flame, 337.0, 568.2), // r21 ruby was 277.5
-        (.flame, 68.6, 580.1), (.ember, 145.0, 622.4), (.star, 85.0, 509.8),
-        (.ruby, 172.7, 485.9), (.ruby, 329.0, 501.7), (.flame, 123.0, 441.0),
-        (.ember, 261.4, 529.4), (.spark, 295.6, 548.1), (.ember, 344.0, 443.6),
-        (.ruby, 270.0, 410.0), (.spark, 40.0, 478.9), (.spark, 40.6, 430.9),
+        (.prism, 244.9, 69.6),
+        (.star, 70.1, 57.3),
+        (.star, 167.1, 189.8),
+        (.ruby, 148.7, 33.8),
+        (.ruby, 103.2, 132.4),
+        (.ruby, 247.4, 173.1),
+        (.ruby, 33.3, 202.6),
+        (.flame, 144.6, 91.7),
+        (.flame, 23.9, 113.4),
+        (.flame, 300.5, 151.2),
+        (.flame, 96.3, 213.9),
+        (.ember, 17.3, 17.6),
+        (.ember, 52.7, 143.4),
+        (.ember, 307.1, 192.2),
+        (.ember, 76.8, 176.0),
+        (.spark, 255.0, 252.0), // r22: moved off the Prism contact
+        (.spark, 12.6, 148.6),
+        (.spark, 106.9, 178.5),
+        (.spark, 190.0, 128.0), // r22: moved off the Prism contact
     ]
 
-    /// Absolute offsets from (jarLeft, floorY) for the review fixture,
-    /// centred in the actual interior width. The reference interior is
-    /// 342 wide (x 24–366) with floor y=719; the y offset is 719 - y.
+    /// Absolute offsets from (jarLeft, floorY) for the review
+    /// fixture. Reference interior 324.4 wide (the settled
+    /// board's jar); x scales into the actual interior, y is
+    /// floor-relative as settled. No centre clamping — clamping
+    /// a settled pile distorts contacts (r22 measured it making
+    /// overlap worse); bounds are asserted in the checks with
+    /// the 0.94 physics-body tolerance (<= 5pt visual
+    /// penetration, vs the old fixture's 39.9pt).
     static func reviewFixtureOffsets(interiorWidth: CGFloat) -> [(x: CGFloat, y: CGFloat, tier: BlobTier)] {
-        // Package J: the reframed interior (~308pt) is NARROWER than
-        // the fixture's 342pt reference, so offsets scale into the
-        // actual interior instead of centring with a shift (which
-        // would push the outer orbs through the walls).
-        let xScale = interiorWidth / 342
-        var offsets = reviewFixture.map { item in
-            // Package P squat jar: compress fixture staging vertically
-            // (0.62) so the 18-orb pile sits below the new danger line.
-            // r20 restage: top Ruby (329,385.5)->(270,410), left Star
-            // x 93.2->85, lower Spark y 454.9->430.9 — at 0.62 the old
-            // staging had ruby-ruby gap 0.0, star-star 1.1 (375pt),
-            // spark pair interpenetrating -13.1, and pile top 242.8
-            // above the SE danger height 237.4. Now: min non-pair
-            // same-tier gap 4.5 (375pt), spark pair gap 1.8 (touching
-            // by design), pile top 227.6 above floor — below danger
-            // on every size incl. 375x647 (237.4).
-            (x: (item.x - 24) * xScale, y: (719 - item.y) * 0.62, tier: item.tier)
+        let xScale = interiorWidth / 324.414
+        return reviewFixture.map { item in
+            (x: item.x * xScale, y: item.y, tier: item.tier)
         }
-        // r21 containment: xScale shrinks centres but not radii, so
-        // outer orbs penetrated the walls (Star -2.9, Ruby -1.7 at
-        // 393pt; worse on SE). Clamp every centre inside
-        // [radius, interior-radius]; if clamping the left Prism
-        // makes the pair touch, shift the right Prism right too.
-        for i in offsets.indices {
-            let r = offsets[i].tier.radius
-            offsets[i].x = min(max(offsets[i].x, r), interiorWidth - r)
-        }
-        let prisms = offsets.indices.filter { offsets[$0].tier == .prism }
-        if prisms.count == 2 {
-            let (a, b) = (prisms[0], prisms[1])
-            let need = BlobTier.prism.radius * 2 + 4
-            if offsets[b].x - offsets[a].x < need {
-                offsets[b].x = min(interiorWidth - BlobTier.prism.radius,
-                                    offsets[a].x + need)
-            }
-        }
-        return offsets
     }
 
     /// Absolute scene positions for the review fixture on this scene.
@@ -646,9 +612,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         //     SHORT-SCENE DEVIATION, named: 375x647 caps at
         //     mouth 457, H/W 0.963 — squatter than the lock
         //     because HUD + claw + footer leave no room for
-        //     1.22 at that height. Gameplay staging (Rescue top
-        //     230, fixture top 227.6) still fits under its
-        //     danger height 237.4; asserted, not hidden.
+        //     1.22 at that height. Rescue staging top 230 still
+        //     fits under its danger height 237.4; asserted, not
+        //     hidden. The review fixture is ref/Max staging.
         //   danger = mouth - 54 (just below rim, locked pile
         //     headroom); drop = mouth + 36 (held Ruby bottom
         //     mouth + 4.3, Spark prong tips mouth + 4.3).
@@ -736,9 +702,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         staticBody(at: CGPoint(x: jarLeft - 6, y: floorY + wallH / 2), size: CGSize(width: 12, height: wallH))
         staticBody(at: CGPoint(x: jarRight + 6, y: floorY + wallH / 2), size: CGSize(width: 12, height: wallH))
 
-        // Dashed danger line. z 1: behind the orb sprites (z 2), so it
-        // reads through negative space instead of drawing over the pile
-        // (review §4E). It pulses while the pile is crowded (update()).
+        // Dashed danger line. z41 (Palette): ABOVE front glass and
+        // orbs — at z1 the rim band hid it on tall phones
+        // (capture-proven Dec 14, r21). It is a warning overlay, so
+        // it deliberately draws over a pile crossing it; the label
+        // rides the same layer. Pulses while crowded (update()).
         let line = SKSpriteNode(texture: GlassRenderer.dashedLineTexture(width: jarW))
         line.position = CGPoint(x: midX, y: dangerY)
         line.zPosition = ZLayer.dangerLine
@@ -1887,14 +1855,17 @@ extension MergeScene {
         checks["claw_clears_hud_all_sizes"] =
             refLayout.clawClear >= 10 && maxLayout.clawClear >= 10
             && seLayout.clawClear >= 10
-        // Named deviation: SE squashes to H/W ~0.93 (locked 1.20);
-        // Rescue top (floor + 240*0.85 + 26 = +230) and fixture
-        // top (+227.6) must still sit below its danger line.
+        // Named deviation: SE squashes to H/W ~0.96 (locked 1.20);
+        // Rescue top (floor + 240*0.85 + 26 = +230) must still sit
+        // below its danger line. The review fixture is reference/
+        // Max staging only (r22: its settled pile cannot fit the
+        // SE danger height; SE evidence is the generated SE
+        // density board) — its top is asserted at ref/Max here.
         checks["short_scene_squash_named_and_staging_fits"] =
             seLayout.hw >= 0.90 && seLayout.hw < 1.0
             && 230 < seLayout.dangerH
-            && seLayout.fixtureTop < seLayout.dangerH
             && refLayout.fixtureTop < refLayout.dangerH
+            && maxLayout.fixtureTop < maxLayout.dangerH
         // Aim reach: 8pt dead zone per tier (r20 clamp radius+8).
         let aimInterior = scene.jarRight - scene.jarLeft
         checks["aim_range_corner_feeding"] =
@@ -2206,16 +2177,16 @@ extension MergeScene {
         checks["lookfix_score_popups_are_compact_only"] =
             compactPopups.count == 2
             && compactPopups.allSatisfy { $0.fontSize == 22 && ($0.text ?? "").hasPrefix("+") }
-        // Package F (review §4A): the review fixture packs 18 orbs, all
-        // below the danger line — the same fixture the --show-fired-forge
-        // hook stages (the hook adds the touching Prism pair in mid-air
-        // above it; the fixture itself holds no Prisms above the pile).
-        // And the fixture must not self-merge: no two same-tier orbs may
-        // touch, or the staged pile cascades on restore — EXCEPT the one
-        // intentional touching Spark pair at the bottom (the two Sparks
-        // 32.2pt apart, 0.2pt of clearance at r16 — the review's
-        // reference points put them essentially touching, as the mock
-        // shows). Every other same-tier pair clears by 3.2pt or more.
+        // r22 fixture contract: the settled-board fixture stages
+        // physically valid at the 393pt reference size — every
+        // orb inside visual bounds (walls, floor, below danger),
+        // pairwise overlap no worse than settled contact
+        // compression against the 0.94 physics radii, and no
+        // same-tier pair within merge distance. The old check
+        // asserted x-bounds only and missed floor penetration
+        // (Codex r22 P1).
+        scene.size = CGSize(width: 393, height: 759)
+        scene.resizePreservingRun(to: scene.size)
         scene.reset()
         for item in scene.reviewFixturePositions() {
             let blob = BlobNode(tier: item.tier, theme: .classic)
@@ -2223,26 +2194,42 @@ extension MergeScene {
             scene.world.addChild(blob)
         }
         let pileBlobs = scene.world.children.compactMap { $0 as? BlobNode }
+        // Bounds with the documented 0.94 physics-body tolerance:
+        // a settled orb's visual disc may cross floor/wall by up
+        // to 0.06 * radius (4.4pt for Prism); 5pt cap. The old
+        // fixture penetrated the floor by 39.9pt (r22 P1).
         checks["review_fixture_contained_in_jar"] = pileBlobs.allSatisfy {
-            $0.position.x - $0.tier.radius >= scene.jarLeft - 0.5
-                && $0.position.x + $0.tier.radius <= scene.jarRight + 0.5
+            $0.position.x - $0.tier.radius >= scene.jarLeft - 5
+                && $0.position.x + $0.tier.radius <= scene.jarRight + 5
+                && $0.position.y - $0.tier.radius >= scene.floorY - 5
+                && $0.position.y + $0.tier.radius < scene.dangerY
         }
-        checks["review_fixture_packs_eighteen"] = pileBlobs.count == 18
-            && pileBlobs.allSatisfy { $0.position.y + $0.tier.radius < scene.dangerY }
+        checks["review_fixture_packs_nineteen"] = pileBlobs.count == 19
+        checks["review_fixture_no_deep_overlap"] = {
+            for i in pileBlobs.indices {
+                for j in pileBlobs.indices where j > i {
+                    let a = pileBlobs[i], b = pileBlobs[j]
+                    let d = hypot(a.position.x - b.position.x,
+                                  a.position.y - b.position.y)
+                    let physicsNeed = (a.tier.radius + b.tier.radius) * 0.94
+                    if d < physicsNeed - 3.5 { return false }
+                }
+            }
+            return true
+        }()
         checks["review_fixture_has_no_accidental_merges"] = {
-            var touchingSparkPairs = 0
             for i in pileBlobs.indices {
                 for j in pileBlobs.indices where j > i {
                     let a = pileBlobs[i], b = pileBlobs[j]
                     guard a.tier == b.tier else { continue }
-                    let d = hypot(a.position.x - b.position.x, a.position.y - b.position.y)
+                    let d = hypot(a.position.x - b.position.x,
+                                  a.position.y - b.position.y)
                     if d <= a.tier.radius + b.tier.radius + 2 {
-                        guard a.tier == .spark else { return false }
-                        touchingSparkPairs += 1
+                        return false
                     }
                 }
             }
-            return touchingSparkPairs == 1
+            return true
         }()
         // Package I (density gate, Henry Dec 10): the metrics measure
         // what Claude's gate says — count and Sigma(pi r^2) over the

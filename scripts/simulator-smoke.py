@@ -90,6 +90,7 @@ REQUIRED_CHECKS = {
         "density_gate_not_game_over",
         "density_gate_prism_present",
         "density_gate_violet_present",
+        "density_gate_board_contained",
     },
     "near_danger_": {
         "near_danger_top_in_band",
@@ -404,7 +405,10 @@ def main():
                 if not (m_score > 0 and m_score <= m_best <= m_score * 1.3):
                     raise RuntimeError(
                         f"BEST not sane on {label}: score={m_score} best={m_best}")
-                time.sleep(4)
+                # r22 P2: screenshot promptly after the report so
+                # the frame matches the reported settled board
+                # (was 4s of unreported settling/animation).
+                time.sleep(1)
                 run("xcrun", "simctl", "io", mid, "screenshot",
                     str(OUTPUT / f"{label}-density.png"))
                 proof["device_matrix"][label] = {

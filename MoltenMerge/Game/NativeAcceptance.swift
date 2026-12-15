@@ -473,6 +473,12 @@ enum NativeAcceptance {
             // Package K P0: purchases stay globally disabled while
             // ember-earned themes equip outside the purchase guard.
             checks["purchases_globally_disabled"] = !StoreManager.purchasesEnabled
+            // r22 P1: the guard must also mean no StoreKit products
+            // are loaded/offered anywhere (requestProducts no-ops
+            // while disabled; ember cosmetics are the only shop).
+            checks["store_products_not_loaded_when_disabled"] =
+                StoreManager.shared.products.isEmpty
+                && StoreManager.shared.removeAdsProduct == nil
             checks["cosmetics_are_embers_only"] = CosmeticShopItem.all.filter(\.isBuyable).allSatisfy { $0.emberCost > 0 }
                 && ForgePiece.all.allSatisfy { $0.emberCost > 0 }
                 && ForgePiece.all.count == 6
@@ -1390,11 +1396,11 @@ enum NativeAcceptance {
                 liveScene.applyTheme(forgeTheme)
             }
             // Package F (review §4B): a dense, colorful mid-run jar —
-            // the 18-piece review fixture — plus a touching Prism pair
+            // the 19-piece settled-board fixture (r22) — plus a touching Prism pair
             // in mid-air above it, so real physics merges them into a
             // real Supernova — the Forge fires, the jar glows hotter,
             // the HUD shows the SUPERNOVA pill in its slot. The pair
-            // sits at y 0.70, 117pt above the fixture top: the closest
+            // sits at y 0.70, above the r22 fixture top (266pt over floor): the closest
             // fixture orb (the topmost Ruby) is ~132pt from the pair
             // midpoint — just inside the Supernova shockwave radius
             // (2.6 x 55 = 143pt), but the shove there is only ~5 pt/s
@@ -1749,6 +1755,19 @@ enum NativeAcceptance {
                     (settled.tierCounts[BlobTier.prism.name] ?? 0) >= 1
                 checks["density_gate_violet_present"] =
                     (settled.tierCounts[BlobTier.star.name] ?? 0) >= 1
+                // r22 P2: fill sums nominal disk areas, so assert
+                // the settled board is actually inside the jar
+                // (0.94 physics-body tolerance, 5pt cap) — fill
+                // alone does not prove containment.
+                checks["density_gate_board_contained"] =
+                    liveScene.densityGateOrbs().allSatisfy { orb in
+                        let x = orb["x"] as? Double ?? -999
+                        let y = orb["y"] as? Double ?? -999
+                        let r = orb["r"] as? Double ?? 999
+                        return x - r >= Double(layout.left) - 5
+                            && x + r <= Double(layout.right) + 5
+                            && y - r >= Double(layout.floor) - 5
+                    }
             }
             // r20: foot/tools clearance asserted, not only
             // reported (r19). Foot bottom must clear the actual

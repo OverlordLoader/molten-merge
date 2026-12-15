@@ -108,10 +108,21 @@ def main():
                 f"| [{band[0]},{band[1]}] | {attempt['passed']} |")
         lines.append(f"| {label} score/best | | | {gate.get('score')} "
                      f"| best {gate.get('best')} | | | |")
+        layout = gate.get("layout") or {}
+        if layout:
+            lines.append(
+                f"- {label} layout: scene {layout.get('sceneW')}x"
+                f"{layout.get('sceneH')}, interior "
+                f"{layout.get('right', 0) - layout.get('left', 0):.1f}, "
+                f"danger height "
+                f"{layout.get('danger', 0) - layout.get('floor', 0):.1f} "
+                f"(band is derived from this region; r22)")
     lines.append("")
-    lines.append("Adjacent-tier ΔE2000 (rendered pixels; quality target 25, "
-                 "per-pair floors in measure-orb-colors.py — documented "
-                 "exceptions there):")
+    lines.append("Adjacent-tier ΔE2000 (rendered pixels). Two separate "
+                 "outcomes (r22): regression floors in "
+                 "measure-orb-colors.py gate CI; the quality target "
+                 "is 25 for every pair and exceptions below it are "
+                 "named debt, not quality acceptance:")
     lines.append("")
     lines.append("| Pair | Gold | Frost | Classic |")
     lines.append("|---|---|---|---|")
@@ -135,6 +146,19 @@ def main():
             entry = themes.get(theme, {}).get(pair)
             cells.append(f"{entry['dE2000']:.1f}" if entry else "—")
         lines.append(f"| {pair} | {' | '.join(cells)} |")
+    below = []
+    for theme in ("gold", "frost", "classic"):
+        for pair, entry in (themes.get(theme) or {}).items():
+            if entry.get("dE2000", 99) < 25:
+                below.append(f"{theme} {pair} {entry['dE2000']:.1f}")
+    lines.append("")
+    lines.append("- ΔE quality target (>=25 all pairs): "
+                 + ("PASS" if not below else
+                    "FAIL — below target: " + "; ".join(sorted(below))))
+    lines.append("- Capture labels: startup.png is the restored-run "
+                 "relaunch state, not a clean first launch (r22). "
+                 "Density boards are selected composition evidence "
+                 "(attempts above), not typical play.")
     rim = evidence.get("frost_rim")
     if rim:
         lines.append("")
