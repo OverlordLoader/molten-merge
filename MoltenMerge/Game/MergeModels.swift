@@ -412,6 +412,9 @@ enum MergeGame {
     /// The effective value lives in GlassRenderer.reduceMotion and is
     /// applied by GameViewModel.applyReduceMotion().
     static let reduceMotionKey = "moltenmerge.reduceMotion"
+    /// First-run intro/guidance completed (r28 item 5): once
+    /// true, the story panels and guidance never show again.
+    static let introCompletedKey = "moltenmerge.intro.completed"
 
     // Retention (MATCH 7-10): Forge Rank XP, Embers balance, Codex
     // discoveries, active quests, lifetime quest stats, and the score

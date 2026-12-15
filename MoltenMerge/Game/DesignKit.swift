@@ -533,9 +533,30 @@ enum KitLayout {
     /// crops, CI 49607113935) — a closing offset of 0.065 rad
     /// moves the tip ~9px at the gold prong's ~135px lever.
     /// Classic/frost/emerald chrome keeps 0.
+    /// Bounded gold calibration (r28 item 3, replacing the r24
+    /// "any positive offset" acceptance): the gold painting's
+    /// prong tips stop ~9 frame px short of the nominal pad
+    /// point (native crops, CI 49607113935). At the gold
+    /// prong's ~135 frame px lever, closing that gap needs
+    /// 9/135 = 0.0667 rad. The justified range 0.050...0.080
+    /// rad moves the tip 6.8...10.8 frame px — it must close
+    /// most of the measured 9px shortfall but must NOT exceed
+    /// it by more than ~2px, or the pads would penetrate the
+    /// orb painting instead of touching it. The nominal value
+    /// sits at the measured centre of that range.
+    static let goldGripOffsetNominal: CGFloat = 0.065
+    static let goldGripOffsetRange: ClosedRange<CGFloat> = 0.050...0.080
+    /// Gold prong lever length in frame px (shoulder anchor to
+    /// pad tip in the painted claw_left/claw_right parts).
+    static let goldGripLeverPx: CGFloat = 135
+    /// Tip travel in frame px for a closing offset.
+    static func goldGripTipTravelPx(offset: CGFloat) -> CGFloat {
+        offset * goldGripLeverPx
+    }
+
     static func gripAngleOffset(
         for kind: DesignThemeKind) -> CGFloat {
-        kind == .gold ? 0.065 : 0
+        kind == .gold ? goldGripOffsetNominal : 0
     }
 }
 
@@ -1077,6 +1098,60 @@ enum DesignKit {
             .contains("--show-anim")
         #else
         return false
+        #endif
+    }
+
+    /// Danger-grace staging route (DEBUG only): --show-danger-grace
+    /// stages a settled pile crossing the danger line so the
+    /// grace/hot-chain behaviour can be captured (r28 item 4).
+    static var dangerGraceRequested: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments
+            .contains("--show-danger-grace")
+        #else
+        return false
+        #endif
+    }
+
+    /// Gold grip staging route (DEBUG only):
+    /// --show-grip-gold-{spark,ruby} holds the smallest and
+    /// largest droppable tiers in the GOLD claw (r28 item 3).
+    static var goldGripStagingTier: BlobTier? {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--show-grip-gold-spark") { return .spark }
+        if arguments.contains("--show-grip-gold-ruby") { return .ruby }
+        return nil
+        #else
+        return nil
+        #endif
+    }
+
+    /// Intro/guidance staging routes (DEBUG only):
+    /// --show-intro[-2|-3] shows story panel 1/2/3,
+    /// --show-guidance-<n> shows first-run guidance step n
+    /// (r28 item 5). Production staging is driven by the
+    /// persisted intro-completed flag, never by arguments.
+    static var introStagingPanel: Int? {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--show-intro") { return 0 }
+        if arguments.contains("--show-intro-2") { return 1 }
+        if arguments.contains("--show-intro-3") { return 2 }
+        return nil
+        #else
+        return nil
+        #endif
+    }
+
+    static var guidanceStagingStep: Int? {
+        #if DEBUG
+        let prefix = "--show-guidance-"
+        return ProcessInfo.processInfo.arguments
+            .first { $0.hasPrefix(prefix) }
+            .flatMap { Int($0.dropFirst(prefix.count)) }
+        #else
+        return nil
         #endif
     }
 

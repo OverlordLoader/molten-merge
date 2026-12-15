@@ -166,6 +166,74 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// for end-to-end gameplay checks. Never set in release,
     /// never persisted, never touches purchases.
     @Published var isDemoMode = false
+    // MARK: - First-run intro + guidance (r28 item 5)
+    /// Story panels (max 3) then contextual guidance steps,
+    /// shown only until the persisted completion flag is set.
+    @Published var introPhase: IntroPhase = .notStarted
+    var introCompleted: Bool {
+        defaults.bool(forKey: MergeGame.introCompletedKey)
+    }
+    var introActive: Bool {
+        switch introPhase {
+        case .story, .guidance: return true
+        case .notStarted, .done: return false
+        }
+    }
+    /// Starts the intro on a true first run. Acceptance
+    /// launches never call this (the harness drives staging
+    /// explicitly), and a completed flag short-circuits to
+    /// .done so the intro can never re-show.
+    func beginIntroIfNeeded() {
+        guard introPhase == .notStarted else { return }
+        if introCompleted {
+            introPhase = .done
+            return
+        }
+        introPhase = .story(panel: 0)
+        updateSuspension()
+    }
+    func advanceIntro() {
+        switch introPhase {
+        case .story(let panel):
+            introPhase = panel + 1 < IntroContent.storyPanels.count
+                ? .story(panel: panel + 1) : .guidance(step: 0)
+        case .guidance(let step):
+            if step + 1 < IntroContent.guidanceSteps.count {
+                introPhase = .guidance(step: step + 1)
+            } else {
+                completeIntro()
+                return
+            }
+        case .notStarted, .done:
+            return
+        }
+        updateSuspension()
+    }
+    /// Skip: from the story it jumps straight to guidance
+    /// (the learn-by-playing part); from guidance it ends
+    /// the intro. Either way the player is never trapped.
+    func skipIntro() {
+        switch introPhase {
+        case .story:
+            introPhase = .guidance(step: 0)
+            updateSuspension()
+        case .guidance:
+            completeIntro()
+        case .notStarted, .done:
+            return
+        }
+    }
+    func completeIntro() {
+        defaults.set(true, forKey: MergeGame.introCompletedKey)
+        introPhase = .done
+        updateSuspension()
+    }
+    /// DEBUG staging only: show a phase for captures without
+    /// touching the persisted flag.
+    func stageIntroPhase(_ phase: IntroPhase) {
+        introPhase = phase
+        updateSuspension()
+    }
     /// Bomb target selection (Package F, review §4D): true while the
     /// player is picking the orb to remove. The scene is paused and
     /// taps select instead of dropping. Confirm removes the orb and
@@ -406,7 +474,14 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // Bomb targeting pauses the scene too (review §4D: pause during
         // Bomb target selection). The scene stays paused while ANY of
         // these is true; closing the last one resumes it.
-        scene?.setSuspended(showSettings || showForge || !appActive || isBombTargeting || isPlayerPaused)
+        // The story panels suspend the scene (a modal beat);
+        // guidance deliberately does NOT — it is contextual
+        // help shown DURING first play (learn-by-playing).
+        let storyShowing: Bool = {
+            if case .story = introPhase { return true }
+            return false
+        }()
+        scene?.setSuspended(showSettings || showForge || !appActive || isBombTargeting || isPlayerPaused || storyShowing)
     }
 
     func saveRun() {
@@ -1922,6 +1997,15 @@ struct GameView: View {
                     PauseOverlay(viewModel: viewModel,
                                  variant: designVariant)
                 }
+                // First-run intro (story) + guidance overlay
+                // (r28 item 5): kit-styled, DM Sans, skippable;
+                // guidance floats below the HUD and never
+                // blocks the jar.
+                if viewModel.introActive {
+                    IntroOverlay(viewModel: viewModel,
+                                 variant: designVariant,
+                                 screenWidth: geo.size.width)
+                }
                 // Painted CHAIN pill at its manifest position
                 // (top-anchored below the HUD band, left), live
                 // from the combo count, visible at the kit
@@ -2004,6 +2088,12 @@ struct GameView: View {
                 let scene = viewModel.scene(for: geo.size, safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom)
                 viewModel.systemReduceMotion = reduceMotion
                 viewModel.applyReduceMotion()
+                // First run only; acceptance launches drive
+                // intro staging explicitly and must not have
+                // the story appear over their captures.
+                if !AcceptanceMode.enabled {
+                    viewModel.beginIntroIfNeeded()
+                }
                 let saved = scene.snapshot(continueUsed: viewModel.continueUsed, isNewBest: viewModel.isNewBest)
                 viewModel.currentTier = saved.current
                 viewModel.nextTier = saved.next
@@ -2497,5 +2587,148 @@ private struct ShakeEffect: GeometryEffect {
         let dx = 7 * sin(animatableData * .pi * 2 * 3)
         let dy = 3 * cos(animatableData * .pi * 2 * 3)
         return ProjectionTransform(CGAffineTransform(translationX: dx, y: dy))
+    }
+}
+
+// MARK: - First-run intro + learn-by-playing guidance (r28 item 5)
+
+/// Intro flow phases. Story is a short modal beat (3 panels
+/// max, forge/claw/chain framing in the locked v17 language);
+/// guidance is contextual and non-modal, shown during the
+/// first run's play and dismissible at any step.
+enum IntroPhase: Equatable {
+    case notStarted
+    case story(panel: Int)
+    case guidance(step: Int)
+    case done
+}
+
+enum IntroContent {
+    struct Panel { let title: String; let body: String }
+    static let storyPanels: [Panel] = [
+        Panel(title: "THE FORGE SLEEPS",
+              body: "Embers cool in the great jar. Above it, the claw waits — hungry for fire."),
+        Panel(title: "FEED THE CHAIN",
+              body: "Drop two orbs of a tier together and they merge into the next — Spark to Prism, chain by chain, the forge burns hotter."),
+        Panel(title: "MIND THE LINE",
+              body: "If the pile rests above the DANGER line, the run is lost. Merge fast, keep the pile low, and feed the forge."),
+    ]
+    static let guidanceSteps: [String] = [
+        "Drag to aim the claw.",
+        "Release to drop the orb.",
+        "Match two of a tier to merge upward.",
+        "Keep the pile below the DANGER line.",
+    ]
+    /// Reduce Motion: intro transitions are instant (0s).
+    static func transitionDuration(reduceMotion: Bool) -> Double {
+        reduceMotion ? 0 : 0.25
+    }
+}
+
+/// Kit-styled intro overlay: painted-kit palette, bundled
+/// DM Sans Bold, forge theme. Story panels centre on a dim;
+/// guidance is a slim card under the HUD that leaves the jar
+/// fully touchable (learn-by-playing, not a tutorial wall).
+private struct IntroOverlay: View {
+    @ObservedObject var viewModel: GameViewModel
+    var variant: LevelVariant
+    var screenWidth: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var envReduceMotion
+
+    private var reduceMotion: Bool {
+        viewModel.effectiveReduceMotion || envReduceMotion
+    }
+
+    var body: some View {
+        switch viewModel.introPhase {
+        case .story(let panel):
+            ZStack {
+                Color.black.opacity(0.62).ignoresSafeArea()
+                VStack(spacing: 14) {
+                    Text(IntroContent.storyPanels[panel].title)
+                        .font(.custom(DesignTokens.kitFontName,
+                                      size: 24))
+                        .foregroundStyle(
+                            Color(hex: variant.palette.accentSoft))
+                        .multilineTextAlignment(.center)
+                    Text(IntroContent.storyPanels[panel].body)
+                        .font(.custom(DesignTokens.kitFontName,
+                                      size: 15))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        ForEach(0..<IntroContent.storyPanels.count,
+                                id: \.self) { index in
+                            Circle()
+                                .fill(index == panel
+                                    ? Color(hex: variant.palette.accent)
+                                    : Color.white.opacity(0.3))
+                                .frame(width: 8, height: 8)
+                        }
+                    }
+                    HStack(spacing: 16) {
+                        Button("SKIP") { viewModel.skipIntro() }
+                        Button(panel + 1 < IntroContent.storyPanels.count
+                               ? "NEXT" : "TO THE FORGE") {
+                            viewModel.advanceIntro()
+                        }
+                        .font(.custom(DesignTokens.kitFontName, size: 15))
+                    }
+                    .font(.custom(DesignTokens.kitFontName, size: 13))
+                    .foregroundStyle(
+                        Color(hex: variant.palette.accentSoft))
+                }
+                .padding(24)
+                .frame(maxWidth: min(screenWidth - 48, 340))
+                .background(
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(Color(hex: variant.palette.ink)
+                            .opacity(0.94))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(Color(hex: variant.palette.accent)
+                                    .opacity(0.55), lineWidth: 1)))
+            }
+            .transition(.opacity)
+            .animation(reduceMotion ? nil
+                       : .easeInOut(duration:
+                            IntroContent.transitionDuration(
+                                reduceMotion: reduceMotion)),
+                       value: panel)
+        case .guidance(let step):
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Text(IntroContent.guidanceSteps[step])
+                        .font(.custom(DesignTokens.kitFontName,
+                                      size: 13))
+                        .foregroundStyle(.white.opacity(0.95))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button("NEXT") { viewModel.advanceIntro() }
+                    Button("SKIP") { viewModel.skipIntro() }
+                }
+                .font(.custom(DesignTokens.kitFontName, size: 12))
+                .foregroundStyle(
+                    Color(hex: variant.palette.accentSoft))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(Color(hex: variant.palette.ink)
+                            .opacity(0.92))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(Color(hex: variant.palette.accent)
+                                    .opacity(0.55), lineWidth: 1)))
+                .padding(.horizontal, 12)
+                .padding(.top, KitLayout.hudHeight(
+                    screenWidth: screenWidth) + 44)
+                Spacer()
+            }
+            .transition(.opacity)
+        case .notStarted, .done:
+            EmptyView()
+        }
     }
 }
