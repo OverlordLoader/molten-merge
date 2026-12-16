@@ -126,6 +126,56 @@ style; the SwiftUI tool plates' `KitPressStyle` adds the pass-1
 Replay's disabled state binds to `scene.oneDropReady` via
 `oneDropAvailabilityChanged`.
 
+## Plate-state inventory (Conflict 4 — verified in the asset catalog)
+
+Verified against `MoltenMerge/Assets.xcassets` and
+`KitLayout.toolPlateID` on this branch. Per theme
+(classic / gold / frost), per tool (shuffle / swap / bomb), the
+catalog contains EXACTLY two painted plates:
+
+| state | painted asset | how it renders in-game today |
+| --- | --- | --- |
+| ready (rest) | `kit-<theme>-tool_<tool>_ready` (285×181 px; swap 281×181) | painted asset, unmodified |
+| locked | `kit-<theme>-tool_<tool>_locked` (same size) | painted asset, unmodified |
+| used | — none — | reuses the painted `_locked` asset (`toolPlateID` maps used → `_locked`) |
+| pressed | — none — | painted `_ready` asset + RUNTIME TRANSFORM: `KitPressStyle` translates +2 pt over 70 ms (tool row); the ZIP `OneDropForgePlateStyle` translates +3 pt over 80 ms and darkens via a black overlay at 18% |
+| disabled | — none — | no painted disabled plate exists. In the live tool row, "unavailable" is expressed by the painted `_locked` asset, not a transform. Where a SwiftUI `.disabled` is applied to a ready plate (the trial Replay), the ZIP style desaturates it with a `.saturation(0.25)` + darkening RUNTIME TRANSFORM over the `_ready`/`_swap` plate |
+| drop button | — none — | no dedicated drop-button plate exists in Kit 01; the trial's Replay borrows the `tool_swap` plate |
+
+Plainly: pressed and disabled are transforms layered on painted
+plates, NOT painted states. The One-Drop.html exemplar's button
+is CSS and satisfies nothing here (Conflict 4).
+
+### Painted-slot specs for the missing states (gap — art owed)
+
+New imagesets, same canvas and registration as the existing
+plates (285×181 px @1x, swap 281×181, transparent background,
+identical anchor/centre so states swap without a positional
+jump), named `kit-<theme>-tool_<tool>_pressed` and
+`kit-<theme>-tool_<tool>_disabled`, for all 3 tools × 3 themes
+(18 imagesets):
+
+- **pressed**: the ready plate's brass frame and icon, rendered
+  as physically depressed — top face shifted 2 pt toward the
+  viewer's lower edge with the near rim shadow deepened and the
+  far rim highlight compressed (matching the +2 pt runtime dip it
+  replaces), icon unchanged, no new materials: same brass, same
+  obsidian pad, same theme tint (classic brass / gold / frost).
+- **disabled**: the ready plate desaturated toward the locked
+  plate's value range but KEEPING the ready icon legible (the
+  locked plate's crossed/blank treatment must not be reused —
+  disabled means "earned but unavailable right now", distinct
+  from locked "not earned" and used "spent"), fastener heads
+  dulled, no glow.
+- Registration rule: pixel-identical bounding box and icon
+  centre to `_ready`; only shading/relief changes. When these
+  land, `toolPlateID` gains `_pressed`/`_disabled` mappings and
+  the runtime transforms retire.
+
+Until then the missing painted states are a NAMED GAP: pressed
+and disabled ship as transforms, never as gradient/CSS
+lookalikes.
+
 ## Trial fixture
 
 Left = [Spark], Centre = [Ember bottom, Spark top], Right =
