@@ -468,9 +468,8 @@ enum GlassRenderer {
     /// plate, as in the kit frame. Prong pivots are named
     /// "prongL"/"prongR" and carry the grip pose as their resting
     /// zRotation; the release animation opens relative to it.
-    /// Fallbacks, in order: texture-slot claw plate, then the
-    /// procedural brass mechanism below — only when painted
-    /// parts do not resolve.
+    /// Only if painted parts fail to resolve, use the existing
+    /// articulated procedural brass mechanism below.
     static func dropperContents(radius: CGFloat, tier: BlobTier, theme: BlobTheme,
                                 variant: LevelVariant? = nil,
                                 frameWidth: CGFloat = 393) -> SKNode {
@@ -487,8 +486,8 @@ enum GlassRenderer {
         let displayRadius = radius * params.gripScale
         let hubY = displayRadius + 6
         // Held orb, at 0.88 scale — glossy game art, never a kit
-        // part. It draws over the prong pads and under the hub
-        // (kit z 22/23 prongs, 24 hub), per claw-guide.md.
+        // part. Keep the pads in front of its edges so the loaded
+        // orb reads as seated in the physical grip.
         let held = mergeBlobNode(radius: radius, tier: tier, theme: theme)
         held.setScale(params.gripScale)
         held.name = "heldOrb"
@@ -497,29 +496,14 @@ enum GlassRenderer {
             displayDiameter: displayRadius * 2,
             frameWidth: frameWidth) {
             root.addChild(painted)
-            held.zPosition = 23.5
+            held.zPosition = 21.5 // pads occlude the orb edges, not vice versa
             root.addChild(held)
             return root
         }
         root.addChild(held)
-        // Texture-slot override: painted claw plate replaces the
-        // procedural metal. Named prong pivots remain (invisible)
-        // for the release animation; held orb already added above.
-        if let plate = DesignTextureSlot.clawPlate.resolveImage() {
-            let sprite = SKSpriteNode(texture: SKTexture(image: plate))
-            sprite.size = DesignTextureSlot.clawPlate.size
-            sprite.position = CGPoint(x: 0, y: hubY - 14)
-            sprite.zPosition = 4
-            sprite.name = "clawPlateArt"
-            root.addChild(sprite)
-            for name in ["prongL", "prongR", "prongInnerL", "prongInnerR"] {
-                let pivot = SKNode()
-                pivot.name = name
-                pivot.position = CGPoint(x: 0, y: hubY)
-                root.addChild(pivot)
-            }
-            return root
-        }
+        // A single flat plate cannot articulate. If the kit parts are
+        // unavailable, fall back to the existing articulated mechanism.
+        // Production sign-off requires all painted kit textures resolve.
         // Post: the vertical rod the claw hangs from, with a collar.
         // Post top = hubY + 20 = displayRadius + 26 (locked top).
         let post = SKShapeNode(rectOf: CGSize(width: params.postWidth, height: 12),
@@ -735,6 +719,28 @@ enum GlassRenderer {
         root.addChild(makeProng(name: "prongL", side: -1, inner: false))
         root.addChild(makeProng(name: "prongR", side: 1, inner: false))
         return root
+    }
+
+    /// Opening is absolute relative to each manifest shoulder pose, never
+    /// incremental. In y-up coordinates the left opens negative, right
+    /// positive. Smoothstep travels monotonically without overshoot.
+    static func setClawOpening(_ dropper: SKNode?, fraction: CGFloat) {
+        let t = max(0, min(1, fraction))
+        let eased = t * t * (3 - 2 * t)
+        let prongs: [(String, CGFloat)] = [
+            ("prongL", -0.53), ("prongR", 0.53),
+            ("prongInnerL", -0.34), ("prongInnerR", 0.34)
+        ]
+        for (name, swing) in prongs {
+            guard let node = dropper?.childNode(withName: "//" + name) else { continue }
+            if node.userData == nil { node.userData = NSMutableDictionary() }
+            let key = "oneDropRestAngle"
+            if node.userData?[key] == nil {
+                node.userData?[key] = NSNumber(value: Double(node.zRotation))
+            }
+            let rest = (node.userData?[key] as? NSNumber)?.doubleValue ?? 0
+            node.zRotation = CGFloat(rest) + swing * eased
+        }
     }
 
     /// Painted kit claw assembly, or nil when any part is

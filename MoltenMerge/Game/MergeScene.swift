@@ -56,15 +56,13 @@ private enum PhysicsCategory {
 final class BlobNode: SKNode {
     let tier: BlobTier
     var merging = false
-    /// One Drop settle-under-weight squash (ChatGPT pass 1): set on
-    /// the falling orb at spawn and on every merge newborn; consumed
-    /// (fired exactly once) on that orb's first contact. Rendered-art
-    /// only — the physics body never squashes.
-    var settlePending = false
-    /// True once the settle squash has fired for this orb
-    /// (acceptance evidence that the flag was consumed by contact,
-    /// not by a timer).
-    var settleSquashFired = false
+    // Runtime provenance, never persisted. Only confirmed descendants
+    // of the same released orb get the brighter chain cue.
+    var oneDropID: UInt64?
+    var oneDropDepth = 0
+    var needsFirstContact = false
+    var quietTime: TimeInterval = 0
+    var didSettle = false
 
     init(tier: BlobTier, theme: BlobTheme) {
         self.tier = tier
@@ -102,41 +100,6 @@ final class BlobNode: SKNode {
     }
 }
 
-/// One Drop drop-feel profiles (brief + ChatGPT pass 1, binding).
-/// Crisp is the reference profile: fall duration scales as
-/// 1/sqrt(g), so Heavy's gravityScale is (305/410)^2 = 0.5534 for
-/// its 410ms reference fall vs Crisp's 305ms. Default = Crisp;
-/// Heavy is a presentation candidate pending the 20-drop test —
-/// no permanent winner is picked here.
-struct DropFeel: Equatable {
-    var name: String
-    var gravityScale: CGFloat
-    var prongOpen: TimeInterval
-    var prongClose: TimeInterval
-    /// Settle window for the drop transaction (exemplar settle).
-    var settleDuration: TimeInterval
-    /// Settle squash depth on rendered art: 3-5% (pass 1), never
-    /// the earlier brief's 8%.
-    var squashAmount: CGFloat
-    var squashDuration: TimeInterval
-    var seatPitch: Double
-
-    static let crisp = DropFeel(
-        name: "crisp", gravityScale: 1.0, prongOpen: 0.095,
-        prongClose: 0.150, settleDuration: 0.150,
-        squashAmount: 0.04, squashDuration: 0.045, seatPitch: 1.0)
-    static let heavy = DropFeel(
-        name: "heavy", gravityScale: 0.5534, prongOpen: 0.145,
-        prongClose: 0.205, settleDuration: 0.205,
-        squashAmount: 0.05, squashDuration: 0.050, seatPitch: 0.78)
-
-    static let defaultsKey = "molten.dropFeel"
-    static var persisted: DropFeel {
-        UserDefaults.standard.string(forKey: defaultsKey) == "heavy"
-            ? .heavy : .crisp
-    }
-}
-
 /// Suika-style merge gameplay: tap to drop glowing glass blobs into the jar,
 /// two identical touching blobs merge into the next tier, game over when the
 /// pile rests above the dashed danger line for ~2 seconds.
@@ -154,8 +117,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             // first so both directions (on and off) apply immediately.
             refreshForgePresentation()
             guard reduceMotion else { return }
+            // Keep an accepted request, but don't strand an open claw.
+            // The next update advances its mechanical phase immediately.
             // Keep transient popup/burst cleanup actions alive.
             let visuals = world.children.compactMap { ($0 as? BlobNode)?.childNode(withName: "visual") }
+            for visual in visuals {
+                visual.removeAllActions()
+                visual.setScale(1)
+            }
             for root in visuals + [childNode(withName: "background"), childNode(withName: "dropper")].compactMap({ $0 }) {
                 root.enumerateChildNodes(withName: "//*") { node, _ in
                     node.removeAllActions()
@@ -458,7 +427,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // the merge — glow alone satisfying the other
         // predicates was a coverage gap.
         let pop = animTimeline.contains {
-            $0.t > mergeT && $0.newbornScale > 1.01
+            $0.t > mergeT && $0.newbornScale > 1.04
         }
         let decay = animTimeline.contains {
             $0.t >= mergeT + 0.45 && $0.glowAlpha < 0.05
@@ -639,70 +608,111 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// cancelled by any direct dropBlob (drag release) or a
     /// snap/reset.
     private var pendingTapDropX: CGFloat?
-    // MARK: - One Drop (r32: ONE DROP sequence, ChatGPT pass 1)
-    /// Active drop-feel profile; persisted by name on change.
-    var dropFeel: DropFeel = DropFeel.persisted {
-        didSet {
-            UserDefaults.standard.set(
-                dropFeel.name, forKey: DropFeel.defaultsKey)
-        }
-    }
-    /// The orb currently falling from the claw. Tracked only until
-    /// its FIRST contact: the feel's gravityScale applies to this
-    /// orb alone (extra force in update()), so pile physics is
-    /// never touched.
-    private var fallingBlob: BlobNode?
-    /// True only in the staged One Drop test scene (DEBUG route):
-    /// drops there use the clearance-gated release (see
-    /// beginOneDropRelease). Normal play keeps the production
-    /// immediate spawn — the divergence is documented in
+    // MARK: - One Drop (r32, ChatGPT native revision 01)
+    /// True only in the staged One Drop trial (DEBUG route /
+    /// stageOneDropTrial): requests there use the ZIP request
+    /// state machine (busy-reject, clearance phases, single
+    /// release). Production play keeps the r28 tap/drop contract
+    /// — the conflict and its resolution are documented in
     /// DesignKit/ONE-DROP.md.
-    private(set) var oneDropMode = false
-    /// Merges since the last accepted drop (acceptance accessor).
+    private(set) var oneDropTrialActive = false
+    /// Merges since the last committed release (acceptance).
     private(set) var oneDropLastCascadeMerges = 0
-    /// First-contact events since scene creation (acceptance).
+    /// Released-orb (lineage depth 0) first contacts consumed.
     private(set) var oneDropFirstContactTotal = 0
-    /// Drop transaction id: increments per accepted drop; seat and
-    /// fuse for one first-contact event are mutually exclusive
-    /// under it (fuse wins — see registerFirstContact).
-    private var dropTransactionID = 0
-    private var cuesFiredThisDrop: Set<String> = []
-    private var collisionCounter = 0
-    /// DEBUG event log (pass-2 evidence): one entry per drop,
-    /// first contact, merge and cue, with drop/collision ids,
-    /// scene-clock timestamps, tiers, cue and chain depth.
+    /// Chain depth stamped onto the next emit() log entry
+    /// (merge/first-contact callers set it; emit consumes it).
+    private var emitChainDepth = 0
+    /// Unified frame-stamped event log (pass-2 evidence): every
+    /// emit() appends one entry stamped with scene.oneDropFrame.
     struct DropEventLogEntry {
         var event: String
-        var dropID: Int
-        var collisionID: Int
-        var time: TimeInterval
+        var dropID: UInt64?
+        var frame: UInt64
+        var x: Double
+        var y: Double
         var tiers: String
-        var cue: String
         var chainDepth: Int
     }
     private(set) var dropEventLog: [DropEventLogEntry] = []
-    private func recordEvent(event: String, cue: String,
-                             tiers: String, chainDepth: Int,
-                             collisionID: Int = 0) {
+    enum DropFeel: Equatable {
+        case crisp, heavy
+        var opening: TimeInterval { self == .crisp ? 0.095 : 0.145 }
+        var regrip: TimeInterval { self == .crisp ? 0.150 : 0.205 }
+        var clearance: TimeInterval { self == .crisp ? 0.095 : 0.125 }
+    }
+    enum OneDropEvent: String {
+        case tap, slide, release, fall, contact, seat, fuse, chain, settle, cancel, ready
+    }
+    /// Wire to the existing HUD/view model; fire only on frame edges.
+    var oneDropEvent: ((OneDropEvent, UInt64?, CGPoint) -> Void)?
+    /// Optional complete cue bank, governed by the host's mute preference.
+    /// If absent, existing SoundManager cues remain in use.
+    var oneDropAudio: ((OneDropEvent, BlobTier?) -> Void)?
+    var oneDropAvailabilityChanged: ((Bool) -> Void)?
+    var dropFeel: DropFeel = .crisp
+    private enum DropPhase: Equatable { case opening, clearing, closing }
+    private var dropPhase: DropPhase?
+    private var phaseTime: TimeInterval = 0
+    private var releaseFeel: DropFeel = .crisp
+    private var dropSerial: UInt64 = 0
+    private var requestID: UInt64?
+    private var activeClip: UInt64?
+    private weak var releasedBlob: BlobNode?
+    private var reportedReady: Bool?
+    private struct ContactHit {
+        let a: BlobNode
+        let b: BlobNode?
+        let point: CGPoint
+    }
+    private var contactHits: [ContactHit] = []
+    var oneDropReady: Bool {
+        prepared && !gameOver && !isPaused && !quenchActive
+            && pendingTapDropX == nil && dropPhase == nil && requestID == nil
+            && clock() - lastDropAt >= MergeGame.dropCooldown
+    }
+    private func reportDropReady() {
+        let ready = oneDropReady
+        guard reportedReady != ready else { return }
+        reportedReady = ready
+        oneDropAvailabilityChanged?(ready)
+    }
+    private func emit(_ e: OneDropEvent, id: UInt64?, at point: CGPoint,
+                      tier: BlobTier? = nil) {
+        oneDropEvent?(e, id, point)
         dropEventLog.append(DropEventLogEntry(
-            event: event, dropID: dropTransactionID,
-            collisionID: collisionID, time: clock(), tiers: tiers,
-            cue: cue, chainDepth: chainDepth))
+            event: e.rawValue, dropID: id, frame: oneDropFrame,
+            x: Double(point.x), y: Double(point.y),
+            tiers: tier?.name ?? "", chainDepth: emitChainDepth))
+        emitChainDepth = 0
         if dropEventLog.count > 4000 {
             dropEventLog.removeFirst(dropEventLog.count - 4000)
         }
+        switch e {
+        case .tap, .fall, .seat, .fuse, .chain:
+            if let audio = oneDropAudio {
+                audio(e, tier)
+            } else {
+                switch e {
+                case .tap: SoundManager.shared.play(.click)
+                case .fall: SoundManager.shared.play(.drop)
+                // No bogus merge cue for a nonmatching seat. The optional
+                // bank provides its own metal/glass seat sample.
+                case .seat: break
+                case .fuse:
+                    if let tier { SoundManager.shared.play(.merge(tier: tier.rawValue)) }
+                case .chain: SoundManager.shared.play(.combo)
+                default: break
+                }
+            }
+        default: break
+        }
     }
-    /// A clearance-gated One Drop release in flight: prongs are
-    /// opening, the orb has NOT spawned yet.
-    private struct PendingRelease {
-        var x: CGFloat
-        var tier: BlobTier
-        var gripPoseL: CGFloat
-        var gripPoseR: CGFloat
-        var age: TimeInterval = 0
-    }
-    private var pendingRelease: PendingRelease?
+    private var gripPoint: CGPoint { CGPoint(x: aimX, y: dropY) }
+
     private var lastUpdate: TimeInterval = 0
+    private var lastFrameDT: TimeInterval = 0
+    private(set) var oneDropFrame: UInt64 = 0
     private var dangerTime: TimeInterval = 0
     private var comboCount = 0
     private var lastMergeAt: TimeInterval = -10
@@ -887,6 +897,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         nextTier = drawDropTier()
         gameDelegate?.mergeScene(self, didChangeScore: 0)
         gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
+        reportDropReady()
     }
 
     /// Daily Challenge seed: every run with this seed deals the same drop
@@ -947,6 +958,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// design staging sync): claw rebuilds for the held tier so
     /// its grip pose registers on that tier's diameter.
     func setHeldTiers(current: BlobTier, next: BlobTier) {
+        cancelOneDrop()
         currentTier = current
         nextTier = next
         rebuildDropperOrb()
@@ -955,7 +967,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func layoutJar() {
-        pendingTapDropX = nil
+        cancelOneDrop()
         layoutSize = size
         // r23 phase A shared registration (KitLayout.board):
         // footer at frame scale (317*s), HUD band 56pt at 393pt
@@ -1178,6 +1190,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// guide, not a different one.
     private func updateGuideLength() {
         guard let guide = guideLine else { return }
+        guide.isHidden = dropPhase != nil
         let r = currentTier.radius
         var contactY = floorY
         for blob in world.children.compactMap({ $0 as? BlobNode }) {
@@ -1194,9 +1207,15 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// for Ruby, mount and hub rebuilt only when the tier changes, so
     /// a re-aim never rebuilds the mechanism.
     func rebuildDropperOrb() {
+        cancelOneDrop(rebuild: false)
+        replaceGripContents()
+    }
+
+    private func replaceGripContents() {
         guard let dropper = dropperNode else { return }
         dropper.removeAllChildren()
         dropper.addChild(GlassRenderer.dropperContents(radius: currentTier.radius, tier: currentTier, theme: theme, variant: designVariant, frameWidth: size.width))
+        guideLine?.isHidden = false
     }
 
     /// Aim follow rate (1/s): exponential approach with a ~45ms
@@ -1212,7 +1231,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// snaps (layout, reset, acceptance geometry). The drop
     /// itself spawns at the release column and retargets here.
     func setAimX(_ x: CGFloat, animated: Bool = true) {
-        guard prepared, !gameOver else { return }
+        guard prepared, !gameOver, dropPhase == nil else { return }
+        // A new drag/aim supersedes a queued tap; no latent drop.
+        if pendingTapDropX != nil { cancelOneDrop() }
         // r20: clamp by orb radius + 8 (8pt corner dead zone
         // every tier); prongs overhang the rim at edge aim like
         // the locked art. Drop clamp matches, so the orb spawns
@@ -1233,8 +1254,13 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// monotonic, no overshoot, frame-rate independent. Called
     /// from update(); internal so acceptance can step it.
     func updateAimAnimation(dt: TimeInterval) {
+        if dropPhase != nil {
+            advanceDropSequence(dt: dt)
+            // Clearing/closing may track the next tier's clamped aim.
+            if dropPhase == .opening { return }
+        }
         if aimX != aimTargetX {
-            let blend = 1 - exp(-Self.aimFollowRate * CGFloat(dt))
+            let blend = reduceMotion ? 1 : 1 - exp(-Self.aimFollowRate * CGFloat(max(0, dt)))
             aimX += (aimTargetX - aimX) * blend
             if abs(aimTargetX - aimX) < 0.05 { aimX = aimTargetX }
             guideLine?.position.x = aimX
@@ -1246,8 +1272,19 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // at the tapped column — NOW the prongs open.
         if let pending = pendingTapDropX,
            abs(aimX - pending) <= 0.5 {
+            aimX = pending
+            aimTargetX = pending
+            dropperNode?.position.x = pending
+            guideLine?.position.x = pending
             pendingTapDropX = nil
-            dropBlob(atX: pending)
+            // Scoped dispatch (see tapDrop): the ZIP opening
+            // sequence runs only inside the One Drop trial;
+            // a production deferred tap fires the r28 body.
+            if oneDropTrialActive {
+                beginOpening()
+            } else {
+                productionDropBlob(atX: pending)
+            }
         }
     }
 
@@ -1295,14 +1332,41 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// win is recorded by the view model before this is called.
     func completeRescueWin() {
         guard !gameOver else { return }
+        cancelOneDrop()
         gameOver = true
         isPaused = true
+        reportDropReady()
         SoundManager.shared.play(.combo)
         Haptics.success()
         gameDelegate?.mergeSceneDidEnd(self)
     }
 
     // MARK: - Dropping
+
+    /// CONFLICT RESOLUTION (parent direction, see ONE-DROP.md):
+    /// the ZIP revision routes EVERY tap/drop through its
+    /// busy-reject request machine and retires the r28 mid-slide /
+    /// pending-tap keys. The r28 production contract is reviewed
+    /// and stays: in normal play, tapDrop/dropBlob dispatch to
+    /// the r28 production bodies below. The ZIP machine
+    /// (requestDrop/beginOpening/commitRelease/cancelOneDrop,
+    /// one release per request, busy requests rejected) applies
+    /// INSIDE the One Drop trial only (oneDropTrialActive).
+    @discardableResult
+    func tapDrop(atX x: CGFloat) -> Bool {
+        if oneDropTrialActive {
+            return requestDrop(atX: x, useDisplayedWhileMoving: false)
+        }
+        return productionTapDrop(atX: x)
+    }
+
+    @discardableResult
+    func dropBlob(atX x: CGFloat) -> Bool {
+        if oneDropTrialActive {
+            return requestDrop(atX: x, useDisplayedWhileMoving: true)
+        }
+        return productionDropBlob(atX: x)
+    }
 
     /// Tap-to-drop (r28 claw priority, Henry Dec 15 2026):
     /// the PRIMARY input. A tap names a column and the claw
@@ -1325,14 +1389,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// column; both work in the same run with no mode
     /// toggle.
     @discardableResult
-    func tapDrop(atX x: CGFloat) -> Bool {
+    private func productionTapDrop(atX x: CGFloat) -> Bool {
         let clawInFlight = abs(aimTargetX - aimX) > 0.5
         if clawInFlight {
-            return dropBlob(atX: x)
+            return productionDropBlob(atX: x)
         }
         setAimX(x)
         if abs(aimTargetX - aimX) <= 0.5 {
-            return dropBlob(atX: aimTargetX)
+            return productionDropBlob(atX: aimTargetX)
         }
         pendingTapDropX = aimTargetX
         return true
@@ -1340,7 +1404,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     /// Drops the current blob at a scene-space x (clamped to the jar).
     @discardableResult
-    func dropBlob(atX x: CGFloat) -> Bool {
+    private func productionDropBlob(atX x: CGFloat) -> Bool {
         // Package K: no drops into a frozen Quench board (the
         // VoiceOver action reached here past the gesture guards).
         // A direct drop attempt supersedes any queued tap
@@ -1353,13 +1417,13 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let now = clock()
         guard now - lastDropAt >= MergeGame.dropCooldown else { return false }
         lastDropAt = now
-        // One Drop transaction: a new drop resets the cascade
-        // counters and the per-drop cue dedup set.
-        dropTransactionID += 1
-        cuesFiredThisDrop = []
+        // A committed production release starts a fresh cascade
+        // counter; the spawn below tags a new One Drop lineage
+        // clip so first-contact/chain cues follow the ZIP event
+        // contract without changing r28 motion.
         oneDropLastCascadeMerges = 0
-        recordEvent(event: "drop", cue: "drop",
-                    tiers: currentTier.name, chainDepth: 0)
+        emit(.tap, id: nil, at: CGPoint(x: aimX, y: dropY),
+             tier: currentTier)
 
         // Review §4C: a new drop begins a new cascade — the chain
         // resets here, so rapid independent drops cannot fabricate a
@@ -1391,19 +1455,16 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             dropperNode?.position.x = aimX
         }
         let spawnX = clawInFlight && !reduceMotion ? aimX : cx
-        if oneDropMode {
-            // One Drop test scene ONLY: clearance-gated release
-            // (ChatGPT pass 1) — the orb spawns when the prong
-            // tips clear it, not on a timer. See ONE-DROP.md for
-            // the documented divergence from normal play below.
-            beginOneDropRelease(spawnX: spawnX, tier: currentTier)
-            return true
-        }
         let blob = BlobNode(tier: currentTier, theme: theme)
         blob.position = CGPoint(x: spawnX, y: dropY)
         world.addChild(blob)
-        fallingBlob = blob
-        blob.settlePending = true
+        dropSerial &+= 1
+        blob.oneDropID = dropSerial
+        blob.needsFirstContact = true
+        blob.physicsBody?.usesPreciseCollisionDetection = true
+        activeClip = dropSerial
+        emit(.release, id: dropSerial, at: blob.position, tier: blob.tier)
+        emit(.fall, id: dropSerial, at: blob.position, tier: blob.tier)
         if !reduceMotion, let visual = blob.childNode(withName: "visual") {
             // Release continuity: the held orb displayed at 0.88
             // grip scale, so the dropped orb starts at 0.88 and
@@ -1415,7 +1476,6 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             visual.run(settle)
         }
 
-        SoundManager.shared.play(.drop)
         Haptics.light()
 
         currentTier = nextTier
@@ -1448,10 +1508,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
                 // Eased open/close (was linear): fast release,
                 // gentle seat onto the next orb's grip pose.
                 let open = SKAction.rotate(
-                    toAngle: pose + delta, duration: dropFeel.prongOpen)
+                    toAngle: pose + delta, duration: dropFeel.opening)
                 open.timingMode = .easeOut
                 let close = SKAction.rotate(
-                    toAngle: pose, duration: dropFeel.prongClose)
+                    toAngle: pose, duration: dropFeel.regrip)
                 close.timingMode = .easeInEaseOut
                 prong.run(.sequence([open, close]))
             }
@@ -1468,104 +1528,148 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         return true
     }
 
-    // MARK: - One Drop clearance-gated release (test scene only)
-
-    /// Prong-tip clearance adapter (ChatGPT pass 1 contract): the
-    /// tip travels on an arc of radius clawHalfWidth around its
-    /// hinge from the grip offset (held orb displayed at grip
-    /// scale); release is allowed only when the tip's horizontal
-    /// offset from the claw centre exceeds the orb radius.
-    static func hasReleaseClearance(orbRadius: CGFloat,
-                                    prongOpenDelta: CGFloat) -> Bool {
-        let gripOffset = orbRadius * ClawParams.standard.gripScale
-        let tipOffset = gripOffset
-            + clawHalfWidth * sin(abs(prongOpenDelta))
-        return tipOffset > orbRadius
+    private func requestDrop(atX x: CGFloat, useDisplayedWhileMoving: Bool) -> Bool {
+        guard oneDropReady else { return false }
+        let inset = Self.aimClamp(radius: currentTier.radius)
+        let target = min(max(x, jarLeft + inset), jarRight - inset)
+        let moving = abs(aimTargetX - aimX) > 0.5
+        dropSerial &+= 1
+        requestID = dropSerial
+        releaseFeel = dropFeel // changing A/B mid-drop cannot retime it
+        emit(.tap, id: requestID, at: gripPoint, tier: currentTier)
+        Haptics.light()
+        if reduceMotion {
+            aimX = target
+            aimTargetX = target
+            dropperNode?.position.x = target
+            guideLine?.position.x = target
+            beginOpening()
+            advanceDropSequence(dt: 0)
+        } else if useDisplayedWhileMoving && moving {
+            aimTargetX = aimX
+            beginOpening()
+        } else if abs(aimX - target) > 0.5 {
+            aimTargetX = target
+            pendingTapDropX = target
+            emit(.slide, id: requestID, at: gripPoint)
+        } else {
+            aimTargetX = aimX
+            beginOpening()
+        }
+        reportDropReady()
+        return true
     }
 
-    /// Starts a One Drop release: the drop cue fires at prong-open
-    /// start, the prongs rotate open around their hinges to the
-    /// provisional 46 degrees (0.80 rad, One Drop scene only), and
-    /// update() spawns the orb the moment clearance is geometric —
-    /// the claw keeps opening independently after release.
-    private func beginOneDropRelease(spawnX: CGFloat, tier: BlobTier) {
-        SoundManager.shared.play(.drop)
-        Haptics.light()
-        let prongL = dropperNode?.childNode(withName: "//prongL")
-        let prongR = dropperNode?.childNode(withName: "//prongR")
-        pendingRelease = PendingRelease(
-            x: spawnX, tier: tier,
-            gripPoseL: prongL?.zRotation ?? 0,
-            gripPoseR: prongR?.zRotation ?? 0)
-        guard !reduceMotion else {
-            // Reduced Motion: instant resolve, cues still in order.
-            completeOneDropRelease()
+    private func beginOpening() {
+        aimTargetX = aimX // freeze the hinge and orb together
+        dropPhase = .opening
+        phaseTime = 0
+        guideLine?.isHidden = true
+    }
+
+    /// Called once per update; no delayed closure can release after cancel.
+    /// Reduced motion removes cosmetic waits, not gravity or contact rules.
+    private func advanceDropSequence(dt: TimeInterval) {
+        guard let phase = dropPhase else { return }
+        phaseTime += max(0, dt)
+        switch phase {
+        case .opening:
+            let t = reduceMotion ? 1 : min(1, phaseTime / releaseFeel.opening)
+            GlassRenderer.setClawOpening(dropperNode, fraction: CGFloat(t))
+            if t >= 1 { commitRelease() }
+        case .clearing:
+            // Do not close through the previous orb: wait until its body
+            // has physically left the grip (or been consumed by a merge).
+            let clear = !world.children.compactMap { $0 as? BlobNode }.contains {
+                hypot($0.position.x - aimX, $0.position.y - dropY)
+                    < $0.tier.radius + currentTier.radius + 4
+            }
+            guard clear, reduceMotion || phaseTime >= releaseFeel.clearance else { return }
+            replaceGripContents()
+            guideLine?.isHidden = true
+            GlassRenderer.setClawOpening(dropperNode, fraction: 1)
+            dropPhase = .closing
+            phaseTime = 0
+            if reduceMotion { advanceDropSequence(dt: 0) }
+        case .closing:
+            let t = reduceMotion ? 1 : min(1, phaseTime / releaseFeel.regrip)
+            GlassRenderer.setClawOpening(dropperNode, fraction: 1 - CGFloat(t))
+            if t >= 1 {
+                dropPhase = nil
+                requestID = nil
+                releasedBlob = nil
+                guideLine?.isHidden = false
+                updateGuideLength()
+                emit(.ready, id: activeClip, at: gripPoint)
+                reportDropReady()
+            }
+        }
+    }
+
+    private func commitRelease() {
+        guard let id = requestID, let held = dropperNode?.childNode(withName: "//heldOrb") else {
+            cancelOneDrop()
             return
         }
-        let prongs: [(SKNode?, CGFloat)] = [
-            (prongL, -0.80), (prongR, 0.80),
-            (dropperNode?.childNode(withName: "//prongInnerL"), -0.48),
-            (dropperNode?.childNode(withName: "//prongInnerR"), 0.48),
-        ]
-        for (prong, delta) in prongs {
-            guard let prong else { continue }
-            let open = SKAction.rotate(
-                toAngle: prong.zRotation + delta,
-                duration: dropFeel.prongOpen)
-            open.timingMode = .easeOut
-            prong.run(open)
+        let origin = gripPoint
+        let scale = held.xScale
+        let tier = currentTier
+        // One transaction, same frame: hide old held art, insert its
+        // physical counterpart at exactly the same world centre/scale.
+        held.isHidden = true
+        let blob = BlobNode(tier: tier, theme: theme)
+        blob.position = origin
+        blob.oneDropID = id
+        blob.needsFirstContact = true
+        blob.physicsBody?.usesPreciseCollisionDetection = true
+        if let visual = blob.childNode(withName: "visual") {
+            visual.setScale(scale)
+            if !reduceMotion {
+                let expand = SKAction.scale(to: 1, duration: 0.075)
+                expand.timingMode = .easeOut
+                visual.run(expand, withKey: "releaseScale")
+            }
         }
-    }
-
-    /// Spawns the falling orb for a pending One Drop release:
-    /// detached at ZERO velocity, gravity from rest. The claw then
-    /// closes onto the next held orb on the feel's close duration.
-    private func completeOneDropRelease() {
-        guard let pending = pendingRelease else { return }
-        pendingRelease = nil
-        let blob = BlobNode(tier: pending.tier, theme: theme)
-        blob.position = CGPoint(x: pending.x, y: dropY)
-        blob.physicsBody?.velocity = .zero
         world.addChild(blob)
-        fallingBlob = blob
-        blob.settlePending = true
-        if !reduceMotion, let visual = blob.childNode(withName: "visual") {
-            visual.setScale(ClawParams.standard.gripScale)
-            let settle = SKAction.scale(to: 1.0, duration: 0.16)
-            settle.timingMode = .easeOut
-            visual.run(settle)
+        releasedBlob = blob
+        activeClip = id
+        lastDropAt = clock()
+        lastMergeAt = -10
+        if comboCount > 0 {
+            comboCount = 0
+            updateChainBadge()
+            gameDelegate?.mergeScene(self, didChangeCombo: 0)
         }
+        oneDropLastCascadeMerges = 0
         currentTier = nextTier
         nextTier = drawDropTier()
-        gameDelegate?.mergeScene(self, didChangeTiers: currentTier,
-                                 next: nextTier)
-        rebuildDropperOrb()
-        if !reduceMotion {
-            // The rebuilt prongs start at the open pose and close
-            // onto the new orb's grip pose.
-            let prongs: [(SKNode?, CGFloat)] = [
-                (dropperNode?.childNode(withName: "//prongL"), -0.80),
-                (dropperNode?.childNode(withName: "//prongR"), 0.80),
-                (dropperNode?.childNode(withName: "//prongInnerL"), -0.48),
-                (dropperNode?.childNode(withName: "//prongInnerR"), 0.48),
-            ]
-            for (prong, delta) in prongs {
-                guard let prong else { continue }
-                let pose = prong.zRotation
-                prong.zRotation = pose + delta
-                let close = SKAction.rotate(
-                    toAngle: pose, duration: dropFeel.prongClose)
-                close.timingMode = .easeInEaseOut
-                prong.run(close)
-            }
-            if let held = dropperNode?.childNode(withName: "//heldOrb") {
-                let base = held.xScale
-                held.setScale(base * 0.92)
-                let seat = SKAction.scale(to: base, duration: 0.16)
-                seat.timingMode = .easeOut
-                held.run(seat)
-            }
+        // Clamp for the next grip but do not move the departing orb.
+        let inset = Self.aimClamp(radius: currentTier.radius)
+        aimTargetX = min(max(aimX, jarLeft + inset), jarRight - inset)
+        dropPhase = .clearing
+        phaseTime = 0
+        emit(.release, id: id, at: origin, tier: tier)
+        emit(.fall, id: id, at: origin, tier: tier)
+        gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
+    }
+
+    /// Gesture cancel, pause, reset, relayout, tool entry. Before release,
+    /// the same held tier remains. After release, the real body stays.
+    func cancelOneDrop(rebuild: Bool = true) {
+        let wasBusy = dropPhase != nil || pendingTapDropX != nil
+        let id = requestID
+        pendingTapDropX = nil
+        dropPhase = nil
+        requestID = nil
+        releasedBlob = nil
+        phaseTime = 0
+        aimTargetX = aimX
+        if wasBusy {
+            if rebuild { replaceGripContents() }
+            guideLine?.isHidden = false
+            emit(.cancel, id: id, at: gripPoint)
         }
+        reportDropReady()
     }
 
     // MARK: - Earned jar tools (Package C, rewritten Package F)
@@ -1674,6 +1778,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// the new held orb immediately.
     func swapNextTier() {
         guard prepared, !gameOver, !isPaused else { return }
+        cancelOneDrop()
         swap(&currentTier, &nextTier)
         gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
         rebuildDropperOrb()
@@ -1746,7 +1851,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// drags exactly one orb. The view model gates the call.
     func startQuench() {
         guard prepared, !gameOver, !isPaused, !quenchActive else { return }
+        cancelOneDrop()
         quenchActive = true
+        reportDropReady()
         quenchDragBlob = nil
         quenchDragOrigin = nil
         physicsWorld.speed = 0
@@ -1855,118 +1962,69 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     // MARK: - Merging
 
     func didBegin(_ contact: SKPhysicsContact) {
-        let nodeA = contact.bodyA.node
-        let nodeB = contact.bodyB.node
-        if let a = nodeA as? BlobNode, let b = nodeB as? BlobNode {
-            handleBlobContact(a, b)
-            return
+        guard !gameOver, !isPaused, !quenchActive else { return }
+        let a = contact.bodyA.node as? BlobNode
+        let b = contact.bodyB.node as? BlobNode
+        guard let first = a ?? b else { return }
+        let second = a == nil ? nil : b
+        guard first.needsFirstContact || second?.needsFirstContact == true
+            || (second?.tier == first.tier) else { return }
+        // No graph/physics mutation inside SpriteKit's contact callback.
+        contactHits.append(ContactHit(a: first, b: second,
+                                      point: world.convert(contact.contactPoint, from: self)))
+    }
+
+    private func firstContact(_ blob: BlobNode, at point: CGPoint, matched: Bool) {
+        guard blob.needsFirstContact else { return }
+        blob.needsFirstContact = false
+        if blob.oneDropDepth == 0 {
+            oneDropFirstContactTotal += 1
         }
-        // Blob vs wall (floor/side): a first contact too — the
-        // falling orb seats here when its column is empty, and a
-        // newborn's settle squash fires when it lands on the floor.
-        if let blob = (nodeA as? BlobNode) ?? (nodeB as? BlobNode) {
-            handleWallContact(blob)
+        emitChainDepth = blob.oneDropDepth
+        blob.physicsBody?.usesPreciseCollisionDetection = false
+        if blob.oneDropDepth == 0, let visual = blob.childNode(withName: "visual") {
+            visual.removeAction(forKey: "releaseScale")
+            visual.setScale(1)
+        }
+        emit(.contact, id: blob.oneDropID, at: point, tier: blob.tier)
+        if !matched && blob.oneDropDepth == 0 {
+            emit(.seat, id: blob.oneDropID, at: point, tier: blob.tier)
         }
     }
 
-    private func mergeEligible(_ a: BlobNode, _ b: BlobNode) -> Bool {
-        !gameOver && !isPaused && a !== b
-            && a.parent === world && b.parent === world
-            && a.tier == b.tier && !a.merging && !b.merging
+    private func flushContacts() {
+        let hits = contactHits
+        contactHits.removeAll(keepingCapacity: true)
+        // Resolve valid matching pairs first so a simultaneous wall tap
+        // cannot earn a second seat sound before that actual fusion.
+        for hit in hits {
+            guard let b = hit.b else { continue }
+            mergeIfEligible(hit.a, b, contactPoint: hit.point)
+        }
+        for hit in hits {
+            guard !gameOver, !isPaused, hit.a.parent === world else { continue }
+            firstContact(hit.a, at: hit.point, matched: false)
+            if let b = hit.b, b.parent === world {
+                firstContact(b, at: hit.point, matched: false)
+            }
+        }
     }
 
-    private func mergeIfEligible(_ a: BlobNode, _ b: BlobNode) {
-        guard mergeEligible(a, b) else { return }
+    private func mergeIfEligible(_ a: BlobNode, _ b: BlobNode, contactPoint: CGPoint? = nil) {
+        guard !gameOver, !isPaused, !quenchActive, a !== b,
+              a.parent === world, b.parent === world,
+              a.tier == b.tier, !a.merging, !b.merging
+        else { return }
+        let point = contactPoint ?? CGPoint(x: (a.position.x + b.position.x) / 2,
+                                            y: (a.position.y + b.position.y) / 2)
+        firstContact(a, at: point, matched: true)
+        firstContact(b, at: point, matched: true)
         a.merging = true
         b.merging = true
-        mergeBlobs(a, b)
+        mergeBlobs(a, b, contactPoint: point)
     }
 
-    /// Blob-blob contact: first-contact bookkeeping (seat/fuse
-    /// dedup + settle squash) runs BEFORE the merge so the cue
-    /// decision is made on the same event the physics reported.
-    private func handleBlobContact(_ a: BlobNode, _ b: BlobNode) {
-        collisionCounter += 1
-        let willMerge = mergeEligible(a, b)
-        var fallingHandled: BlobNode?
-        if let f = fallingBlob, f === a || f === b {
-            fallingBlob = nil
-            fallingHandled = f
-            registerFirstContact(blob: f, willMerge: willMerge,
-                                 collisionID: collisionCounter)
-        }
-        if willMerge {
-            // The participants are consumed by the merge; a
-            // pending squash on either is moot, never fired late.
-            a.settlePending = false
-            b.settlePending = false
-            mergeIfEligible(a, b)
-        } else {
-            for blob in [a, b]
-            where blob.settlePending && blob !== fallingHandled {
-                applySettleSquash(to: blob)
-            }
-        }
-    }
-
-    private func handleWallContact(_ blob: BlobNode) {
-        collisionCounter += 1
-        if let f = fallingBlob, f === blob {
-            fallingBlob = nil
-            registerFirstContact(blob: f, willMerge: false,
-                                 collisionID: collisionCounter)
-        } else if blob.settlePending {
-            applySettleSquash(to: blob)
-        }
-    }
-
-    /// The falling orb's first contact, exactly once per drop
-    /// transaction: if the contact merges, the fuse cue owns the
-    /// event (played by mergeBlobs) and NO seat fires; if it does
-    /// not merge, the seat thud fires and the falling orb takes
-    /// its settle squash. Never both, never a merge cue without
-    /// a merge.
-    private func registerFirstContact(blob: BlobNode, willMerge: Bool,
-                                      collisionID: Int) {
-        oneDropFirstContactTotal += 1
-        if willMerge {
-            recordEvent(event: "firstContact", cue: "fuse",
-                        tiers: blob.tier.name, chainDepth: comboCount,
-                        collisionID: collisionID)
-        } else {
-            if cuesFiredThisDrop.insert("seat").inserted {
-                SoundManager.shared.play(.seat(pitch: dropFeel.seatPitch))
-            }
-            recordEvent(event: "firstContact", cue: "seat",
-                        tiers: blob.tier.name, chainDepth: comboCount,
-                        collisionID: collisionID)
-            applySettleSquash(to: blob)
-        }
-    }
-
-    /// Settle-under-weight squash (pass 1: 3-5% for 35-50ms,
-    /// overshoot <= 2%, rendered art only, fired once on first
-    /// contact — no squash at all under Reduce Motion).
-    private func applySettleSquash(to blob: BlobNode) {
-        guard blob.settlePending else { return }
-        blob.settlePending = false
-        blob.settleSquashFired = true
-        guard !reduceMotion,
-              let visual = blob.childNode(withName: "visual") else { return }
-        let amount = dropFeel.squashAmount
-        let dur = dropFeel.squashDuration
-        visual.xScale = 1 + amount * 0.6
-        visual.yScale = 1 - amount
-        let up = SKAction.group([
-            .scaleY(to: 1.015, duration: dur * 0.6),
-            .scaleX(to: 1.0, duration: dur * 0.6)])
-        up.timingMode = .easeOut
-        let back = SKAction.scaleY(to: 1.0, duration: dur * 0.4)
-        back.timingMode = .easeInEaseOut
-        visual.run(.sequence([up, back]))
-    }
-
-    private func mergeBlobs(_ a: BlobNode, _ b: BlobNode) {
+    private func mergeBlobs(_ a: BlobNode, _ b: BlobNode, contactPoint: CGPoint) {
         if animDemoActive {
             // Cycle-relative merge instant for the item-2
             // timeline (animCycleStart is set on the first
@@ -1980,6 +2038,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let tier = a.tier
         let mid = CGPoint(x: (a.position.x + b.position.x) / 2,
                           y: (a.position.y + b.position.y) / 2)
+        let owner = [a.oneDropID, b.oneDropID].compactMap { $0 }.max()
+        let parentDepth = [a, b].filter { $0.oneDropID == owner }.map { $0.oneDropDepth }.max() ?? 0
+        let realChain = owner != nil && owner == activeClip && parentDepth > 0
+            && clock() - lastMergeAt < comboWindowSeconds
+        let av = a.physicsBody?.velocity ?? .zero
+        let bv = b.physicsBody?.velocity ?? .zero
         a.removeFromParent()
         b.removeFromParent()
 
@@ -1991,9 +2055,6 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
         lastMergeAt = now
         oneDropLastCascadeMerges += 1
-        recordEvent(event: "merge",
-                    cue: comboCount >= 2 ? "chain" : "fuse",
-                    tiers: tier.name, chainDepth: comboCount)
         gameDelegate?.mergeScene(self, didChangeCombo: comboCount)
         updateChainBadge()
 
@@ -2018,8 +2079,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         if tier == .prism {
             gameDelegate?.mergeScene(self, didReachMilestone: .firstSupernova)
             gameDelegate?.mergeScene(self, didMerge: .supernova)
-            world.addChild(GlassRenderer.burst(at: mid, color: .white, tier: .prism))
-            world.addChild(GlassRenderer.burst(at: mid, color: theme.skColor(for: .prism), tier: .prism))
+            if !reduceMotion {
+                world.addChild(GlassRenderer.burst(at: contactPoint, color: .white, tier: .prism))
+                world.addChild(GlassRenderer.burst(at: contactPoint, color: theme.skColor(for: .prism), tier: .prism))
+            }
             // Package H (review A3-15): the Supernova ring — an
             // expanding circle over the bursts.
             world.addChild(GlassRenderer.shockwaveRing(radius: BlobTier.prism.radius,
@@ -2048,7 +2111,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         guard let next = BlobTier(rawValue: tier.rawValue + 1) else { return }
         let blob = BlobNode(tier: next, theme: theme)
         blob.position = mid
-        blob.settlePending = true
+        blob.oneDropID = owner
+        blob.oneDropDepth = parentDepth + 1
+        blob.needsFirstContact = owner != nil
+        blob.physicsBody?.usesPreciseCollisionDetection = owner != nil
+        // Carry subdued downward momentum into the heavier product.
+        // Never launch the product upwards or tween its centre.
+        blob.physicsBody?.velocity = CGVector(dx: (av.dx + bv.dx) * 0.25,
+                                              dy: min(0, (av.dy + bv.dy) * 0.30))
         world.addChild(blob)
         // EXCEED 2: every merge pops — a radial velocity impulse to the
         // neighbours, radius 2.6x the newborn's radius, strength scaled
@@ -2058,29 +2128,26 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         applyMergeShockwave(at: mid, newbornRadius: next.radius)
         gameDelegate?.mergeScene(self, didMerge: .tier(next))
         if !reduceMotion, let visual = blob.childNode(withName: "visual") {
-            // Fusion visual (ChatGPT pass 1, replacing the old
-            // 0.55 -> 1.10 pop in the merge path): spawn scale
-            // ~0.94, rise to at most 1.02, settle to 1.0. Total
-            // 120ms at depth 1 (band 100-130ms), 160ms on a
-            // chain step (band 140-180ms). Burst + glow below
-            // are unchanged.
-            visual.setScale(0.94)
-            let total: TimeInterval = comboCount >= 2 ? 0.16 : 0.12
-            let rise = SKAction.scale(to: 1.02, duration: total * 0.65)
-            rise.timingMode = .easeOut
-            let land = SKAction.scale(to: 1.0, duration: total * 0.35)
-            land.timingMode = .easeInEaseOut
-            visual.run(.sequence([rise, land]))
+            // Product is already full physical size. A restrained
+            // compression release adds weight without a disappearing orb.
+            visual.setScale(0.97)
+            let rebound = SKAction.scale(to: 1.05, duration: 0.075)
+            rebound.timingMode = .easeOut
+            let land = SKAction.scale(to: 1, duration: 0.105)
+            land.timingMode = .easeOut
+            visual.run(.sequence([rebound, land]))
             // Brief merge glow behind the newborn: expands and
             // fades in 0.28s, under the orb, never obscuring the
             // pile (additive, alpha <= 0.35).
             let glow = GlassRenderer.mergeGlow(
                 radius: next.radius, color: theme.skColor(for: next))
-            glow.position = mid
+            glow.position = contactPoint
             world.addChild(glow)
         }
 
-        world.addChild(GlassRenderer.burst(at: mid, color: theme.skColor(for: next), tier: next))
+        if !reduceMotion {
+            world.addChild(GlassRenderer.burst(at: contactPoint, color: theme.skColor(for: next), tier: next))
+        }
         // EXCEED 1: while the Forge is fired, every merge pays double.
         // The heat refreshes here too — this merge IS the event the
         // presentation scalar consumes (see update() for the decay).
@@ -2096,7 +2163,8 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // never as a big in-scene label stacked over the pile.
         addScore(points, at: mid)
 
-        SoundManager.shared.play(.merge(tier: next.rawValue, chainStep: comboCount))
+        emitChainDepth = parentDepth + 1
+        emit(realChain ? .chain : .fuse, id: owner, at: contactPoint, tier: next)
         switch next.rawValue {
         case 0...1: Haptics.light()
         case 2...3: Haptics.medium()
@@ -2251,6 +2319,8 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     override func update(_ currentTime: TimeInterval) {
         let dt = lastUpdate > 0 ? min(currentTime - lastUpdate, 0.1) : 0
         lastUpdate = currentTime
+        oneDropFrame &+= 1
+        lastFrameDT = max(0, dt)
         guard !gameOver, !isPaused else { return }
 
         // EXCEED 4: while a Quench is active the run is frozen — the
@@ -2264,36 +2334,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
         // Claw aim easing (one lerp; see setAimX).
         updateAimAnimation(dt: dt)
-
-        // One Drop feel gravity: the falling orb ALONE gets the
-        // profile's gravity scale, as an extra force each frame
-        // (mass x baseGravity x (scale - 1)); the pile and the
-        // world gravity are untouched. Ends at its first contact
-        // (fallingBlob is cleared in the contact handlers).
-        if let falling = fallingBlob, let body = falling.physicsBody {
-            let extra = body.mass * MergeGame.baseGravity
-                * (dropFeel.gravityScale - 1)
-            if extra != 0 {
-                body.applyForce(CGVector(dx: 0, dy: extra))
-            }
-        }
-
-        // One Drop clearance-gated release: spawn the orb the
-        // moment the prong tip geometrically clears it; the claw
-        // keeps opening independently afterwards. The age bound
-        // is a safety net for a missing prong node only — the
-        // gate itself is geometry, never the timer.
-        if var pending = pendingRelease {
-            pending.age += dt
-            pendingRelease = pending
-            let prongL = dropperNode?.childNode(withName: "//prongL")
-            let delta = prongL.map { abs($0.zRotation - pending.gripPoseL) } ?? 0
-            if Self.hasReleaseClearance(orbRadius: pending.tier.radius,
-                                        prongOpenDelta: delta)
-                || pending.age > dropFeel.prongOpen + 0.1 {
-                completeOneDropRelease()
-            }
-        }
+        reportDropReady()
 
         // Animation proof demo: sweep the aim target across
         // the jar on the production easing path and sample the
@@ -2434,7 +2475,23 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     }
 
     override func didSimulatePhysics() {
-        guard !gameOver, !isPaused else { return }
+        guard !gameOver, !isPaused, !quenchActive else {
+            contactHits.removeAll()
+            return
+        }
+        flushContacts()
+        // A settle is observed, never scheduled; no second audio cue.
+        for case let blob as BlobNode in world.children {
+            guard blob.oneDropID != nil, !blob.needsFirstContact,
+                  !blob.didSettle, let v = blob.physicsBody?.velocity else { continue }
+            if hypot(v.dx, v.dy) < 18 {
+                blob.quietTime += lastFrameDT
+                if blob.quietTime >= 0.12 {
+                    blob.didSettle = true
+                    emit(.settle, id: blob.oneDropID, at: blob.position, tier: blob.tier)
+                }
+            } else { blob.quietTime = 0 }
+        }
         let now = clock()
         if now - lastCheckpoint >= 2 {
             lastCheckpoint = now
@@ -2443,8 +2500,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func triggerGameOver() {
+        cancelOneDrop()
         gameOver = true
         isPaused = true // freeze the pile behind the game-over overlay
+        reportDropReady()
         SoundManager.shared.play(.gameOver)
         Haptics.error()
         gameDelegate?.mergeSceneDidEnd(self)
@@ -2453,11 +2512,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     // MARK: - Run control (called from SwiftUI)
 
     func reset() {
-        pendingTapDropX = nil
-        fallingBlob = nil
-        pendingRelease = nil
-        oneDropMode = false
-        cuesFiredThisDrop = []
+        cancelOneDrop()
+        contactHits.removeAll()
+        activeClip = nil
+        oneDropTrialActive = false
         isPaused = false
         world.removeAllActions()
         world.position = .zero
@@ -2608,7 +2666,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
 extension MergeScene {
     func setSuspended(_ suspended: Bool) {
+        if suspended { cancelOneDrop() }
         isPaused = suspended || gameOver
+        reportDropReady()
         lastUpdate = 0
         // EXCEED 2: SUSPENDING (Settings, Forge, background, pause)
         // ends the chain — and the heat with it, so the jar never
@@ -2645,6 +2705,9 @@ extension MergeScene {
     func restore(_ saved: RunSnapshot) {
         guard saved.isValid else { return }
         prepareIfNeeded()
+        cancelOneDrop()
+        contactHits.removeAll()
+        activeClip = nil
         world.removeAllChildren()
         score = saved.score
         currentTier = saved.current
@@ -2693,6 +2756,7 @@ extension MergeScene {
 
     func resizePreservingRun(to newSize: CGSize) {
         guard newSize != layoutSize, newSize.width > 100, newSize.height > 300 else { return }
+        cancelOneDrop()
         let saved = snapshot(continueUsed: false, isNewBest: false)
         let wasPaused = isPaused
         size = newSize
@@ -2725,6 +2789,34 @@ extension MergeScene {
         setSuspended(wasPaused)
     }
 }
+extension MergeScene {
+    /// Fresh, isolated trial; never call on a saved/paid gameplay run.
+    /// Run inside a dedicated SKView with the live scene pipeline.
+    @discardableResult
+    func stageOneDropTrial() -> [CGFloat] {
+        prepareIfNeeded()
+        reset()
+        oneDropTrialActive = true
+        let width = jarRight - jarLeft
+        let lanes = [jarLeft + width / 6, jarLeft + width / 2, jarLeft + width * 5 / 6]
+        let sets: [[BlobTier]] = [[.spark], [.ember, .spark], [.ember]]
+        for (x, stack) in zip(lanes, sets) {
+            var y = floorY
+            for tier in stack {
+                let radius = tier.radius * 0.94
+                let blob = BlobNode(tier: tier, theme: theme)
+                blob.position = CGPoint(x: x, y: y + radius)
+                world.addChild(blob)
+                y += 2 * radius
+            }
+        }
+        setHeldTiers(current: .spark, next: .spark)
+        setAimX(lanes[1], animated: false)
+        return lanes
+    }
+
+}
+
 #if DEBUG
 extension MergeScene {
     /// DEBUG-only screenshot staging: adds two touching blobs of the given
@@ -2763,33 +2855,12 @@ extension MergeScene {
         return jarLeft + interior * CGFloat(2 * index + 1) / 6
     }
 
-    /// Stages EXACTLY the exemplar trial: Left = [Spark],
-    /// Centre = [Ember bottom, Spark top] with the Spark resting
-    /// directly on the Ember (minimal 1pt gap — the chain must
-    /// happen because the newborn Ember physically falls onto
-    /// the Ember below, never by script), Right = [Ember], all
-    /// settled on the floor; held orb = Spark; heat/danger cold
-    /// (reset clears both; the pile is far below the line).
+    /// Stages the exemplar trial through the ZIP staging
+    /// (stageOneDropTrial: identical lanes/stacks, activates the
+    /// trial request machine). One staging implementation only.
     func stageOneDropFixture() {
         guard prepared else { return }
-        reset()
-        oneDropMode = true
-        let specs: [(tier: BlobTier, column: Int, y: CGFloat)] = [
-            (.spark, 0, floorY + BlobTier.spark.radius),
-            (.ember, 1, floorY + BlobTier.ember.radius),
-            (.spark, 1, floorY + BlobTier.ember.radius * 2
-                + BlobTier.spark.radius + 1),
-            (.ember, 2, floorY + BlobTier.ember.radius),
-        ]
-        for spec in specs {
-            let blob = BlobNode(tier: spec.tier, theme: theme)
-            blob.position = CGPoint(x: oneDropColumnX(spec.column),
-                                    y: spec.y)
-            blob.physicsBody?.velocity = .zero
-            world.addChild(blob)
-        }
-        setHeldTiers(current: .spark, next: .spark)
-        setAimX(oneDropColumnX(1), animated: false)
+        _ = stageOneDropTrial()
     }
 
     /// Tiers per column region (jar interior thirds), sorted
@@ -2807,34 +2878,36 @@ extension MergeScene {
         }
     }
 
-    /// The active feel (acceptance alias).
+    /// The active feel (acceptance alias; ZIP DropFeel enum).
     var currentDropFeel: DropFeel { dropFeel }
 
-    /// True while a drop is still in flight (release pending or
-    /// the falling orb has not contacted anything yet).
+    /// True while a trial drop is still unresolved: a request is
+    /// travelling/opening, or a lineage orb has not yet made its
+    /// first contact.
     var oneDropHasActiveFall: Bool {
-        fallingBlob != nil || pendingRelease != nil
+        dropPhase != nil || pendingTapDropX != nil
+            || world.children.compactMap { $0 as? BlobNode }
+                .contains { $0.needsFirstContact }
     }
 
-    var oneDropSettlePendingCount: Int {
+    /// Lineage orbs still awaiting their first contact.
+    var oneDropNeedsFirstContactCount: Int {
         world.children.compactMap { $0 as? BlobNode }
-            .filter { $0.settlePending }.count
+            .filter { $0.needsFirstContact }.count
     }
 
-    var oneDropSquashFiredCount: Int {
-        world.children.compactMap { $0 as? BlobNode }
-            .filter { $0.settleSquashFired }.count
-    }
-
-    /// Event log as JSON-ready dictionaries (pass-2 evidence;
-    /// written to one-drop-event-log.json by the acceptance
-    /// harness, mirroring anim-frames-report.json).
+    /// Unified event log as JSON-ready dictionaries (pass-2
+    /// evidence; written to one-drop-event-log.json by the
+    /// acceptance harness, mirroring anim-frames-report.json).
+    /// Frame = scene.oneDropFrame at emit time.
     var oneDropEventLogJSON: [[String: Any]] {
-        dropEventLog.map {
-            ["event": $0.event, "dropID": $0.dropID,
-             "collisionID": $0.collisionID, "t": $0.time,
-             "tiers": $0.tiers, "cue": $0.cue,
-             "chainDepth": $0.chainDepth]
+        dropEventLog.map { entry in
+            var dict: [String: Any] = [
+                "event": entry.event, "frame": entry.frame,
+                "x": entry.x, "y": entry.y,
+                "tiers": entry.tiers, "chainDepth": entry.chainDepth]
+            if let id = entry.dropID { dict["dropID"] = Int(id) }
+            return dict
         }
     }
 
@@ -2977,6 +3050,58 @@ extension MergeScene {
                 $0.zPosition >= ZLayer.jarFrame && $0.zPosition < ZLayer.claw
                     && $0.alpha == 1
             }
+        // ZIP native probes (r32, adapted to trial scoping:
+        // the probe scene stages the trial first, so its drops
+        // run the ZIP request machine; counts are relative to
+        // the 4-orb fixture). Names are the ZIP's own.
+        do {
+            let probe = MergeScene(size: CGSize(width: 393, height: 759))
+            probe.prepareIfNeeded()
+            let lanes = probe.stageOneDropTrial()
+            let fixtureCount = probe.blobCount()
+            var events: [MergeScene.OneDropEvent] = []
+            probe.oneDropEvent = { e, _, _ in events.append(e) }
+            let start = probe.dropBlob(atX: lanes[1])
+            probe.updateAimAnimation(dt: 0.094)
+            let stillHeld = probe.blobCount() == fixtureCount
+                && probe.dropperNode?.childNode(withName: "//heldOrb")?.isHidden == false
+                && events == [.tap]
+            probe.updateAimAnimation(dt: 0.002)
+            let released = probe.world.children
+                .compactMap { $0 as? BlobNode }.last
+            checks["one_drop_exact_release_boundary"] = start && stillHeld
+                && released?.position == CGPoint(x: lanes[1], y: probe.dropY)
+                && probe.dropperNode?.childNode(withName: "//heldOrb")?.isHidden == true
+                && events == [.tap, .release, .fall]
+            probe.reset()
+            events = []
+            _ = probe.stageOneDropTrial()
+            probe.dropFeel = .heavy
+            _ = probe.dropBlob(atX: lanes[1])
+            probe.updateAimAnimation(dt: 0.144)
+            let heavyHeld = probe.blobCount() == fixtureCount
+            probe.cancelOneDrop()
+            probe.updateAimAnimation(dt: 0.3)
+            checks["one_drop_heavy_cancel_before_release"] = heavyHeld
+                && probe.blobCount() == fixtureCount
+                && !events.contains(.fall)
+            probe.reset()
+            events = []
+            _ = probe.stageOneDropTrial()
+            probe.reduceMotion = true
+            let reducedAccepted = probe.dropBlob(atX: lanes[1])
+            checks["one_drop_reduced_motion_release_only"] = reducedAccepted
+                && probe.blobCount() == fixtureCount + 1
+                && events == [.tap, .release, .fall]
+            probe.reset()
+            _ = probe.stageOneDropTrial()
+            let beforeCancel = probe.blobCount()
+            _ = probe.tapDrop(atX: lanes[0])
+            probe.cancelOneDrop()
+            for _ in 0..<10 { probe.updateAimAnimation(dt: 0.05) }
+            checks["one_drop_cancel_does_not_spawn"] =
+                probe.blobCount() == beforeCancel
+        }
         scene.dropBlob(atX: -1000)
         let first = scene.world.children.compactMap { $0 as? BlobNode }.first!
         // r20: assert the literal aim clamp for the dropped tier
