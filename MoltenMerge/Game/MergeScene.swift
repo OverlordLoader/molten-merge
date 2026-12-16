@@ -2504,6 +2504,13 @@ extension MergeScene {
                 < 0.5
         scene.setAimX(120, animated: false)
         scene.setAimX(300, animated: true)
+        // The regression scene is 375pt wide (resized at the
+        // top of this suite), so the tap's clamped target is
+        // jarRight - (held radius + 8), not the literal 300.
+        let heldBeforeMid = scene.currentTier
+        let expectedMidTarget = min(
+            300, scene.playLayout.right
+                - MergeScene.aimClamp(radius: heldBeforeMid.radius))
         testTime += MergeGame.dropCooldown
         let midTapOK = scene.tapDrop(atX: 300)
         let midTapBlobs = scene.world.children
@@ -2516,11 +2523,12 @@ extension MergeScene {
         checks["tap_drop_mid_slide_position"] =
             abs((midTapBlobs.last?.position.x ?? 0) - 120) < 0.5
         checks["tap_drop_mid_slide_target"] =
-            scene.aimColumns.target == 300
+            scene.aimColumns.target == expectedMidTarget
+            && expectedMidTarget > 120
         checks["tap_drop_mid_slide_spawns_at_displayed"] =
             midTapOK && midTapBlobs.count == 6
             && abs((midTapBlobs.last?.position.x ?? 0) - 120) < 0.5
-            && scene.aimColumns.target == 300
+            && scene.aimColumns.target == expectedMidTarget
         scene.setAimX(120, animated: false)
         checks["drop_guide_follows_aim"] = scene.guideLine?.position.x == 120
         scene.setAimX(-1000, animated: false)
