@@ -743,8 +743,14 @@ enum NativeAcceptance {
             && abs((tapSpawn?.x ?? 0) - 260) < 1
         // (2) Same sub-threshold gesture, but the claw was
         // ALREADY sliding before the gesture began: the tap
-        // is a drop requested during pre-existing travel —
-        // immediate release at the DISPLAYED column (r24).
+        // is a drop requested during pre-existing travel.
+        // RENAMED for pass-3: the r24/r28 key asserted an
+        // IMMEDIATE release at the DISPLAYED column in the
+        // gesture-end call itself. Under the shared actuator
+        // the tap freezes the claw at the displayed column
+        // and releases there only after the prongs open — no
+        // body at gesture end, body at the displayed column
+        // after the opening is stepped.
         let slideVM = GameViewModel(defaults: defaults)
         let slideScene = slideVM.scene(for: viewSize)
         slideVM.startClassicRun()
@@ -757,13 +763,24 @@ enum NativeAcceptance {
         slideVM.dragAimEnded(
             at: CGPoint(x: 300, y: 300),
             translation: CGSize(width: 2, height: 0), in: viewSize)
+        let slideNoSpawnAtEnd = slideScene.blobCount() == 0
+        var slideSteps = 0
+        while slideScene.blobCount() == 0 && slideSteps < 80 {
+            slideScene.updateAimAnimation(dt: 0.05)
+            slideSteps += 1
+        }
         let slideSpawn = slideScene.blobPositions().last
-        checks["gesture_tap_during_preexisting_slide_releases_at_displayed"] =
-            slideScene.blobCount() == 1
+        checks["gesture_tap_during_preexisting_slide_freezes_and_releases_at_displayed"] =
+            slideNoSpawnAtEnd
+            && slideScene.blobCount() == 1
             && abs((slideSpawn?.x ?? 0) - 120) < 1
         // (3) Drag latch is by MAX translation: crossing
         // 10pt aims immediately, and an out-and-back ending
-        // still releases as a drag, never as a tap.
+        // still releases as a drag, never as a tap. (Pass-3:
+        // the latched drag's drop now opens before release,
+        // so the body is counted after stepping the sequence;
+        // it spawns at the displayed column, the drag target
+        // becoming the resume aim.)
         let dragVM = GameViewModel(defaults: defaults)
         let dragScene = dragVM.scene(for: viewSize)
         dragVM.startClassicRun()
@@ -776,6 +793,11 @@ enum NativeAcceptance {
         dragVM.dragAimEnded(
             at: CGPoint(x: 200, y: 300),
             translation: CGSize(width: 4, height: 0), in: viewSize)
+        var dragSteps = 0
+        while dragScene.blobCount() == 0 && dragSteps < 80 {
+            dragScene.updateAimAnimation(dt: 0.05)
+            dragSteps += 1
+        }
         checks["gesture_drag_latches_by_max_translation"] =
             dragAimed && dragScene.blobCount() == 1
         return checks
