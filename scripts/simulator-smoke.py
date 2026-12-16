@@ -117,7 +117,17 @@ REQUIRED_CHECKS = {
     "tap_": {
         "tap_drop_lands_at_tapped_column",
         "tap_drop_edge_column_clamps_radius_plus_8",
-        "tap_drop_mid_slide_spawns_at_displayed",
+        # Pass-3 rename: the r28 key asserted a body spawned in
+        # the tap call at the displayed column. Under the shared
+        # actuator the mid-slide tap FREEZES at the displayed
+        # column, opens, and releases there — same input promise,
+        # new release timing (ONE-DROP.md pass-3 section).
+        "tap_drop_mid_slide_no_premature_body",
+        "tap_drop_mid_slide_releases_at_displayed",
+        "tap_drop_mid_slide_resume_target",
+        "tap_drop_mid_slide_freeze_open_release",
+        "tap_rejected_during_cooldown_queues_nothing",
+        "tap_pending_superseded_by_drag_aim",
     },
     # r32: One Drop sequence (brief + ChatGPT pass 1).
     "marble_": {
@@ -159,6 +169,18 @@ REQUIRED_CHECKS = {
         "one_drop_ready_coherence",
         "one_drop_fall_acceleration",
         "one_drop_fall_acceleration_heavy",
+        # Pass-3 shared-actuator contract (ONE-DROP.md pass-3):
+        "one_drop_shared_production_center_5",
+        "one_drop_production_frame_sequence_captured",
+        "one_drop_actuator_ab_frame_delta",
+        "one_drop_production_twenty_consecutive_drops",
+        "one_drop_production_mid_slide_freeze_release",
+        "one_drop_production_cancel_during_opening",
+        "one_drop_production_reduced_motion_cascade",
+        "one_drop_production_trace_parity_actuator",
+        "one_drop_actuator_prong_clearance_spark",
+        "one_drop_actuator_prong_clearance_ruby",
+        "one_drop_actuator_ab_release_timing",
     },
     "intro_": {
         "intro_story_bounded_and_flow_completes",

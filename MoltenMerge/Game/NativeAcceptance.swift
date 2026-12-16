@@ -837,6 +837,7 @@ enum NativeAcceptance {
         var checks: [String: Bool] = [:]
         var densityGateReport: [String: Any]?
         var fallGradeReport: [String: Any] = [:]
+        var actuatorABReport: [String: Any] = [:]
         let relaunch = ProcessInfo.processInfo.arguments.contains("--acceptance-relaunch")
         let liveScene = live.scene(for: CGSize(width: 393, height: 759))
         checks.merge(designKitChecks()) { _, new in new }
@@ -857,6 +858,17 @@ enum NativeAcceptance {
             let vm = GameViewModel(defaults: defaults)
             let scene = vm.scene(for: CGSize(width: 393, height: 759))
             scene.dropBlob(atX: 170)
+            // Pass-3: under the shared actuator a production drop
+            // releases asynchronously (travel + opening before the
+            // body exists); step the aim/sequence so the pile is
+            // on the board before the pause assertions read it.
+            for _ in 0..<80 {
+                if scene.snapshot(continueUsed: false,
+                                  isNewBest: false).blobs.count > 0 {
+                    break
+                }
+                scene.updateAimAnimation(dt: 0.05)
+            }
             vm.showSettings = true
             checks["settings_pauses_scene"] = scene.isPaused
             let count = scene.snapshot(continueUsed: false, isNewBest: false).blobs.count
@@ -2328,11 +2340,19 @@ enum NativeAcceptance {
             let touch = correlated.first { $0.event == "request" }
             let latch = correlated.first { $0.event == "tap" }
             let contact = correlated.first { $0.event == "contact" }
-            checks["one_drop_production_trace_parity"] = releases.count == 1
+            // RENAMED for pass-3 (was one_drop_production_trace_
+            // parity): the legacy production body emitted the tap
+            // latch and the release in the SAME frame (spawn-then-
+            // open). Under the shared actuator the latch is stamped
+            // at the true touch (same frame as the request row)
+            // and the release lands strictly LATER, after travel
+            // + opening — the ordering this key now pins.
+            checks["one_drop_production_trace_parity_actuator"] =
+                releases.count == 1
                 && releaseID != nil && touch != nil && latch != nil && contact != nil
                 && correlated.allSatisfy { $0.mode == "production" }
-                && (touch?.frame ?? UInt64.max) < (releases.first?.frame ?? 0)
-                && (latch?.frame ?? UInt64.max) == (releases.first?.frame ?? 0)
+                && touch?.frame == latch?.frame
+                && (latch?.frame ?? UInt64.max) < (releases.first?.frame ?? 0)
                 && (contact?.frame ?? 0) >= (releases.first?.frame ?? UInt64.max)
             // Production Right: no merge, exactly one seat event.
             liveScene.stageOneDropProductionFixture()
@@ -2491,6 +2511,239 @@ enum NativeAcceptance {
                 firstContactsBefore: liveScene.oneDropFirstContactTotal)
             checks["one_drop_ready_coherence"] = coherenceOK
                 && sawBusy && sawReady && pairOK
+
+            // ---- Pass-3: shared production actuator proofs ----
+            // The actuator is the production DEFAULT (pass-3
+            // migration, ONE-DROP.md). These probes pin the new
+            // contract on the production path: no body before the
+            // prongs clear, busy requests rejected, tap strictly
+            // before release, one transaction per drop.
+
+            // Production Centre cascade x5 through the actuator,
+            // with the sequence assertions per attempt (adapted
+            // from the pass-2 candidate probe; the candidate's
+            // opt-in toggle is gone — the default itself is on
+            // trial here).
+            var sharedPasses = 0
+            for _ in 0..<5 {
+                liveScene.stageOneDropProductionFixture()
+                let fc = liveScene.oneDropFirstContactTotal
+                let before = liveScene.blobCount()
+                let start = liveScene.dropEventLog.count
+                let accepted = liveScene.tapDrop(
+                    atX: liveScene.oneDropColumnX(1))
+                let noPrematureBody = liveScene.blobCount() == before
+                let busyRejected = !liveScene.tapDrop(
+                    atX: liveScene.oneDropColumnX(1))
+                let settled = await waitOneDropSettled(
+                    firstContactsBefore: fc)
+                let rows = Array(liveScene.dropEventLog.dropFirst(start))
+                let taps = rows.filter { $0.event == "tap" }
+                let releases = rows.filter { $0.event == "release" }
+                let contacts = rows.filter { $0.event == "contact" }
+                if accepted && noPrematureBody && busyRejected
+                    && settled
+                    && liveScene.oneDropLastCascadeMerges == 2
+                    && liveScene.oneDropColumnTiers()[1].contains(.flame)
+                    && taps.count == 1 && releases.count == 1
+                    && taps.first?.dropID != nil
+                    && taps.first?.dropID == releases.first?.dropID
+                    && (taps.first?.frame ?? UInt64.max)
+                        < (releases.first?.frame ?? 0)
+                    && (contacts.first?.frame ?? 0)
+                        >= (releases.first?.frame ?? UInt64.max) {
+                    sharedPasses += 1
+                }
+            }
+            checks["one_drop_shared_production_center_5"] =
+                sharedPasses == 5 && liveScene.usesSharedProductionActuator
+
+            // Distinct rendered pre-release / release frames from
+            // the PRODUCTION path (the trial sequence was captured
+            // above; the capture bookkeeping is reset so the same
+            // names can be requested again for this drop).
+            liveScene.resetOneDropCaptureState()
+            liveScene.oneDropCaptureArmed = true
+            liveScene.stageOneDropProductionFixture()
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(1))
+            var prodCaptureSettled = false
+            for _ in 0..<300 {
+                try? await Task.sleep(for: .milliseconds(100))
+                if !liveScene.oneDropHasActiveFall,
+                   liveScene.oneDropFrameIndex.contains(where: {
+                       ($0["name"] as? String) == "settle"
+                   }) {
+                    prodCaptureSettled = true
+                    break
+                }
+            }
+            liveScene.oneDropCaptureArmed = false
+            let prodFrameNames = Set(liveScene.oneDropFrameIndex
+                .compactMap { $0["name"] as? String })
+            let prodFramesOK = !liveScene.oneDropFrameIndex.isEmpty
+                && liveScene.oneDropFrameIndex.allSatisfy {
+                    ($0["captured"] as? Bool) == true
+                }
+            let prodBeforeFrame = liveScene.oneDropFrameIndex.first {
+                ($0["name"] as? String) == "pre-release"
+            }?["frame"] as? Int
+            let prodReleaseFrame = liveScene.oneDropFrameIndex.first {
+                ($0["name"] as? String) == "release"
+            }?["frame"] as? Int
+            checks["one_drop_production_frame_sequence_captured"] =
+                prodCaptureSettled && prodFramesOK
+                && prodBeforeFrame != nil && prodReleaseFrame != nil
+                && prodBeforeFrame! < prodReleaseFrame!
+                && ["pre-release", "release", "first-contact",
+                    "first-fusion", "second-contact", "settle"]
+                    .allSatisfy { prodFrameNames.contains($0) }
+
+            // A/B release timing in frames (oneDropFrame units,
+            // ~60fps): actuator OFF (legacy r28) stamps tap and
+            // release in the SAME frame (spawn-in-call); actuator
+            // ON stamps the release strictly after the opening.
+            // Both legs run the production Centre cascade.
+            func actuatorLeg(actuatorOn: Bool) async
+                -> (toggled: Bool, settled: Bool, delta: Int,
+                    merges: Int) {
+                liveScene.stageOneDropProductionFixture()
+                let toggled = liveScene.setSharedProductionActuator(
+                    actuatorOn)
+                let start = liveScene.dropEventLog.count
+                let fc = liveScene.oneDropFirstContactTotal
+                _ = liveScene.tapDrop(
+                    atX: liveScene.oneDropColumnX(1))
+                let settled = await waitOneDropSettled(
+                    firstContactsBefore: fc)
+                let rows = Array(liveScene.dropEventLog.dropFirst(start))
+                let tapFrame = rows.first { $0.event == "tap" }?.frame
+                let relFrame = rows.first { $0.event == "release" }?.frame
+                let delta = (tapFrame != nil && relFrame != nil)
+                    ? Int(relFrame!) - Int(tapFrame!) : -1
+                return (toggled, settled, delta,
+                        liveScene.oneDropLastCascadeMerges)
+            }
+            let offLeg = await actuatorLeg(actuatorOn: false)
+            let onLeg = await actuatorLeg(actuatorOn: true)
+            actuatorABReport = [
+                "off_tap_to_release_frames": offLeg.delta,
+                "on_tap_to_release_frames": onLeg.delta,
+                "off_merges": offLeg.merges,
+                "on_merges": onLeg.merges,
+                "contract": "OFF = legacy r28 spawn-in-call "
+                    + "(tap frame == release frame); ON = shared "
+                    + "actuator (release after travel + opening)"]
+            checks["one_drop_actuator_ab_frame_delta"] =
+                offLeg.toggled && onLeg.toggled
+                && offLeg.settled && onLeg.settled
+                && offLeg.delta == 0 && onLeg.delta >= 2
+                && onLeg.delta <= 40
+                && offLeg.merges == 2 && onLeg.merges == 2
+                && liveScene.usesSharedProductionActuator
+
+            // Twenty consecutive production drops, UNINTERRUPTED:
+            // one classic run, no restaging — each drop waits for
+            // the ready cue (the actuator's own admissibility),
+            // taps a cycling column, and must produce exactly one
+            // release and one depth-0 first contact under its own
+            // drop ID.
+            live.startClassicRun()
+            live.setAppActive(true)
+            let runLogStart = liveScene.dropEventLog.count
+            let runFCStart = liveScene.oneDropFirstContactTotal
+            let runColumns = [1, 0, 2, 1]
+            var runAccepted = 0
+            for i in 0..<20 {
+                var ready = false
+                for _ in 0..<500 {
+                    if liveScene.canAcceptDropRequest() {
+                        ready = true
+                        break
+                    }
+                    try? await Task.sleep(for: .milliseconds(16))
+                }
+                if !ready { break }
+                if liveScene.tapDrop(atX: liveScene.oneDropColumnX(
+                    runColumns[i % 4])) {
+                    runAccepted += 1
+                } else {
+                    break
+                }
+            }
+            let runSettled = await waitOneDropSettled(
+                firstContactsBefore: runFCStart)
+            let runRows = Array(liveScene.dropEventLog
+                .dropFirst(runLogStart))
+            let runReleases = runRows.filter { $0.event == "release" }
+            let runContacts0 = runRows.filter {
+                $0.event == "contact" && $0.chainDepth == 0
+            }
+            checks["one_drop_production_twenty_consecutive_drops"] =
+                runAccepted == 20 && runSettled
+                && runReleases.count == 20
+                && Set(runReleases.compactMap { $0.dropID }).count == 20
+                && runContacts0.count == 20
+
+            // Mid-slide tap on the live production scene: the
+            // claw is sliding LEFT when the tap names the RIGHT
+            // column — the release must land at the DISPLAYED
+            // column (centre, where the claw physically is), not
+            // the tapped one, with exactly one release.
+            liveScene.reset()
+            liveScene.setHeldTiers(current: .spark, next: .spark)
+            let displayedAtTap = liveScene.aimColumns.displayed
+            liveScene.setAimX(liveScene.oneDropColumnX(0),
+                              animated: true)
+            let slideLogStart = liveScene.dropEventLog.count
+            let slideFC = liveScene.oneDropFirstContactTotal
+            let slideAccepted = liveScene.tapDrop(
+                atX: liveScene.oneDropColumnX(2))
+            let slideSettled = await waitOneDropSettled(
+                firstContactsBefore: slideFC)
+            let slideRows = Array(liveScene.dropEventLog
+                .dropFirst(slideLogStart))
+            let slideReleases = slideRows.filter {
+                $0.event == "release"
+            }
+            checks["one_drop_production_mid_slide_freeze_release"] =
+                slideAccepted && slideSettled
+                && slideReleases.count == 1
+                && abs((slideReleases.first?.x ?? -999)
+                       - Double(displayedAtTap)) < 3
+
+            // Cancel during opening: a production request whose
+            // prongs have started opening is cancelled before
+            // release — no body, no release row, machine idle.
+            liveScene.stageOneDropProductionFixture()
+            let cancelBefore = liveScene.blobCount()
+            let cancelLogStart = liveScene.dropEventLog.count
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(1))
+            liveScene.cancelOneDrop()
+            try? await Task.sleep(for: .milliseconds(600))
+            let cancelRows = Array(liveScene.dropEventLog
+                .dropFirst(cancelLogStart))
+            checks["one_drop_production_cancel_during_opening"] =
+                liveScene.blobCount() == cancelBefore
+                && !cancelRows.contains { $0.event == "release" }
+                && !liveScene.oneDropHasActiveFall
+
+            // Reduced motion on the production path: the same
+            // commit and physics with cosmetic waits skipped —
+            // the Centre cascade still chains x2.
+            liveScene.stageOneDropProductionFixture()
+            liveScene.reduceMotion = true
+            let rmFC = liveScene.oneDropFirstContactTotal
+            let rmAccepted = liveScene.tapDrop(
+                atX: liveScene.oneDropColumnX(1))
+            let rmSettled = await waitOneDropSettled(
+                firstContactsBefore: rmFC)
+            liveScene.reduceMotion = false
+            checks["one_drop_production_reduced_motion_cascade"] =
+                rmAccepted && rmSettled
+                && liveScene.oneDropLastCascadeMerges == 2
+                && liveScene.oneDropColumnTiers()[1].contains(.flame)
+            live.startClassicRun()
+            live.setAppActive(true)
 
             // Marble Flight traces (R02, supersedes the interim
             // hand-rolled velocity sampler): the scene's opt-in
@@ -3014,7 +3267,14 @@ enum NativeAcceptance {
                         mAccepted += 1
                     }
                     mDrops += 1
-                    try? await Task.sleep(for: .milliseconds(320))
+                    // Pass-3 cadence: a production drop now runs
+                    // the shared actuator cycle (travel + opening
+                    // + clearance + regrip, ~0.5s) before the next
+                    // request is admissible; the old 320ms cadence
+                    // predates that cycle and would mostly sample
+                    // busy-rejects. Composition is unchanged —
+                    // only the pacing of the generator moved.
+                    try? await Task.sleep(for: .milliseconds(520))
                 }
                 // Package L: drop60 snapshot taken here — inside the
                 // loop it was unreachable (loop exits at 60).
@@ -3086,7 +3346,7 @@ enum NativeAcceptance {
                     let layoutNow = liveScene.playLayout
                     if nearDanger {
                         // maxSpeed guard: a just-dropped orb is still
-                        // falling through the band at 320ms cadence.
+                        // falling through the band at loop cadence.
                         if m.top >= layoutNow.danger - 60 && m.maxSpeed < 80 { break }
                     } else if m.fill >= 0.53
                                 && (m.tierCounts[BlobTier.prism.name] ?? 0) >= 1 {
@@ -3114,7 +3374,9 @@ enum NativeAcceptance {
                         accepted += 1
                     }
                     drops += 1
-                    try? await Task.sleep(for: .milliseconds(320))
+                    // Pass-3 cadence (see the merging-player loop
+                    // above): matches the shared actuator cycle.
+                    try? await Task.sleep(for: .milliseconds(520))
                 }
                 try? await Task.sleep(for: .seconds(3))
                 preSettle = liveScene.densityGateMetrics()
@@ -3397,6 +3659,7 @@ enum NativeAcceptance {
             "scope": "native integration and simulator physics; excludes live ads, real purchases and device acceptance"]
         if let densityGateReport { report["density_gate"] = densityGateReport }
         if !fallGradeReport.isEmpty { report["fall_grades"] = fallGradeReport }
+        if !actuatorABReport.isEmpty { report["actuator_ab"] = actuatorABReport }
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let name = relaunch ? "acceptance-relaunch.json" : "acceptance.json"
         do {
