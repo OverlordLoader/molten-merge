@@ -119,6 +119,20 @@ REQUIRED_CHECKS = {
         "tap_drop_edge_column_clamps_radius_plus_8",
         "tap_drop_mid_slide_spawns_at_displayed",
     },
+    # r32: One Drop sequence (brief + ChatGPT pass 1).
+    "one_drop_": {
+        "one_drop_fixture_tiers_correct",
+        "one_drop_center_cascade_merges_two",
+        "one_drop_chain_sound_step_recorded",
+        "one_drop_squash_flag_consumed",
+        "one_drop_left_single_merge_no_flame",
+        "one_drop_seat_not_doubled_on_merges",
+        "one_drop_right_no_merge",
+        "one_drop_seat_fires_on_nonmerge_drop",
+        "one_drop_feel_toggle_persists",
+        "one_drop_heavy_profile",
+        "one_drop_twenty_consecutive_drops",
+    },
     "intro_": {
         "intro_story_bounded_and_flow_completes",
         "intro_never_reshows_after_completion",
@@ -246,6 +260,10 @@ def main():
             print(f"[smoke] {filename}: {result.get('count')} checks, passed={result.get('passed')}", flush=True)
             if not result.get("passed") or not result.get("count"):
                 raise RuntimeError(f"Native regression failed: {result}")
+            if filename == "acceptance.json":
+                # One Drop checks live in the initial acceptance
+                # only (the relaunch reports carry a subset).
+                assert_check_prefix(result, "one_drop_", "One Drop")
         time.sleep(3)
         processes = run("xcrun", "simctl", "spawn", device_id, "launchctl", "list")
         if bundle not in processes:
@@ -269,7 +287,7 @@ def main():
         # flame). Both are staged AFTER the report is written (see
         # NativeAcceptance) because the harness screenshots ~4s after the
         # rewrite, long after the 1.4s chain window would lapse.
-        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald", "grip-spark", "grip-ember", "grip-flame", "grip-ruby", "grip-gold-spark", "grip-gold-ruby", "demo", "level-violet-fever", "chain-left", "anim", "danger-grace", "intro", "intro-3", "guidance-0", "guidance-3", "tap-drop"):
+        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald", "grip-spark", "grip-ember", "grip-flame", "grip-ruby", "grip-gold-spark", "grip-gold-ruby", "demo", "level-violet-fever", "chain-left", "anim", "danger-grace", "intro", "intro-3", "guidance-0", "guidance-3", "tap-drop", "one-drop", "one-drop-drop-center", "one-drop-drop-left", "one-drop-drop-heavy-center"):
             terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0
@@ -551,6 +569,24 @@ def main():
             # screen, app gone) while the reports passed — so prove the
             # app is still alive at screenshot time, and say so in the
             # log. A dead app here means the overlay/sheet killed it.
+            if screen.startswith("one-drop"):
+                # Pass-2 evidence: harvest the DEBUG event log the
+                # app wrote for this launch (per-screen copy; the
+                # crisp centre drop's log is the canonical one).
+                log_src = container / "Documents" / "one-drop-event-log.json"
+                deadline = time.monotonic() + 30
+                while not log_src.exists() and time.monotonic() < deadline:
+                    time.sleep(1)
+                if not log_src.exists():
+                    raise RuntimeError(
+                        f"One-drop event log missing for --show-{screen}")
+                (OUTPUT / f"{screen}-event-log.json").write_bytes(
+                    log_src.read_bytes())
+                if screen == "one-drop-drop-center":
+                    (OUTPUT / "one-drop-event-log.json").write_bytes(
+                        log_src.read_bytes())
+                print(f"[smoke] one-drop event log harvested for {screen}",
+                      flush=True)
             alive = bundle in run("xcrun", "simctl", "spawn", device_id, "launchctl", "list")
             print(f"[smoke] after --show-{screen}: app alive={alive}", flush=True)
             if not alive:
