@@ -1113,6 +1113,19 @@ enum DesignKit {
         #endif
     }
 
+    /// Tap-drop staging route (DEBUG only): --show-tap-drop
+    /// cycles tap-drops across left/centre/right columns so
+    /// the tap -> slide -> prongs-open -> drop sequence can
+    /// be captured as a contact sheet (r28 claw priority).
+    static var tapDropRequested: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments
+            .contains("--show-tap-drop")
+        #else
+        return false
+        #endif
+    }
+
     /// Gold grip staging route (DEBUG only):
     /// --show-grip-gold-{spark,ruby} holds the smallest and
     /// largest droppable tiers in the GOLD claw (r28 item 3).

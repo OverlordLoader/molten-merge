@@ -2680,6 +2680,7 @@ enum NativeAcceptance {
         // classic grip proof. Reset to classic first, the same
         // pattern the density-gate hooks use.
         if DesignKit.gripStagingTier != nil
+            || DesignKit.tapDropRequested
             || DesignKit.goldGripStagingTier != nil
             || DesignKit.dangerGraceRequested
             || DesignKit.introStagingPanel != nil
@@ -2697,6 +2698,28 @@ enum NativeAcceptance {
             live.showForge = false
             live.applyGripStaging(gripTier)
             live.setAppActive(true)
+        }
+        if DesignKit.tapDropRequested {
+            // Claw-priority capture: tap a new column every
+            // 1.6s (left edge, centre, right edge, centre) —
+            // each tap slides the claw on its easing and drops
+            // there, so a burst capture spans full sequences.
+            Task { @MainActor in
+                live.showSettings = false
+                live.showForge = false
+                live.startClassicRun()
+                live.setAppActive(true)
+                let columns: [CGFloat] = [70, 200, 330, 200]
+                var step = 0
+                while !Task.isCancelled {
+                    let col = columns[step % columns.count]
+                    live.tapDrop(at: CGPoint(x: col, y: 0),
+                                 in: liveScene.size)
+                    step += 1
+                    try? await Task.sleep(
+                        for: .milliseconds(1600))
+                }
+            }
         }
         if let goldTier = DesignKit.goldGripStagingTier {
             // Item 3 capture: smallest + largest gold grips.

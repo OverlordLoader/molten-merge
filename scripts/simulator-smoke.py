@@ -114,6 +114,11 @@ REQUIRED_CHECKS = {
         "anim_merge_sequence_pre_merge_frame",
         "anim_merge_sequence_merge_frame_and_glow_peak",
     },
+    "tap_": {
+        "tap_drop_lands_at_tapped_column",
+        "tap_drop_edge_column_clamps_radius_plus_8",
+        "tap_drop_mid_slide_spawns_at_displayed",
+    },
     "intro_": {
         "intro_story_bounded_and_flow_completes",
         "intro_never_reshows_after_completion",
@@ -264,7 +269,7 @@ def main():
         # flame). Both are staged AFTER the report is written (see
         # NativeAcceptance) because the harness screenshots ~4s after the
         # rewrite, long after the 1.4s chain window would lapse.
-        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald", "grip-spark", "grip-ember", "grip-flame", "grip-ruby", "grip-gold-spark", "grip-gold-ruby", "demo", "level-violet-fever", "chain-left", "anim", "danger-grace", "intro", "intro-3", "guidance-0", "guidance-3"):
+        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald", "grip-spark", "grip-ember", "grip-flame", "grip-ruby", "grip-gold-spark", "grip-gold-ruby", "demo", "level-violet-fever", "chain-left", "anim", "danger-grace", "intro", "intro-3", "guidance-0", "guidance-3", "tap-drop"):
             terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0
@@ -348,6 +353,9 @@ def main():
                 if not (nd_score > 0 and nd_score <= nd_best <= nd_score * 1.3):
                     raise RuntimeError(
                         f"Near-danger BEST not sane: score={nd_score} best={nd_best}")
+            if screen == "tap-drop":
+                assert_check_prefix(screen_result, "tap_",
+                                    "Tap-to-drop")
             if screen == "danger-grace":
                 assert_check_prefix(screen_result, "danger_",
                                     "Danger grace/hot-chain")
@@ -373,6 +381,57 @@ def main():
                     run("xcrun", "simctl", "io", device_id,
                         "screenshot",
                         str(OUTPUT / f"danger-grace-{idx}.png"))
+            if screen == "tap-drop":
+                # Burst spanning several 1.6s tap cycles
+                # (20 x 0.12s), contact sheet selected by
+                # measured frame-to-frame change: the largest
+                # change is the drop moment; frames around it
+                # show tap -> slide -> prongs open/drop ->
+                # settle. Labels name the selection basis.
+                burst = []
+                for idx in range(20):
+                    frame = OUTPUT / f"tap-burst-{idx:02d}.png"
+                    run("xcrun", "simctl", "io", device_id,
+                        "screenshot", str(frame))
+                    burst.append(frame)
+                    if idx < 19:
+                        time.sleep(0.12)
+                try:
+                    from PIL import Image, ImageDraw
+                    def frame_delta(a, b):
+                        ia = Image.open(a).convert("L").resize((60, 130))
+                        ib = Image.open(b).convert("L").resize((60, 130))
+                        pa, pb = list(ia.getdata()), list(ib.getdata())
+                        return sum(abs(x - y) for x, y in zip(pa, pb)) / len(pa)
+                    deltas = [frame_delta(burst[i], burst[i + 1])
+                              for i in range(len(burst) - 1)]
+                    drop_idx = max(range(len(deltas)),
+                                   key=lambda i: deltas[i]) + 1
+                    picks = [
+                        (max(drop_idx - 3, 0), "TAP (column chosen)"),
+                        (max(drop_idx - 1, 0), "SLIDE (claw easing there)"),
+                        (drop_idx, "PRONGS OPEN + DROP (largest change)"),
+                        (min(drop_idx + 3, len(burst) - 1), "SETTLE (orb falling)"),
+                    ]
+                    thumb_w = 300
+                    thumbs = []
+                    for idx, label in picks:
+                        img = Image.open(burst[idx]).convert("RGB")
+                        thumbs.append((img.resize(
+                            (thumb_w, int(img.height * thumb_w / img.width))), label))
+                    sheet_h = max(t.height for t, _ in thumbs) + 28
+                    sheet = Image.new("RGB", (thumb_w * len(thumbs), sheet_h), (12, 8, 5))
+                    draw = ImageDraw.Draw(sheet)
+                    for col, (th, label) in enumerate(thumbs):
+                        sheet.paste(th, (col * thumb_w, 28))
+                        draw.text((col * thumb_w + 6, 8), label, fill=(255, 200, 90))
+                    sheet.save(OUTPUT / "tap-drop-contact-sheet.png")
+                    print(f"[smoke] tap-drop contact sheet: drop frame "
+                          f"{drop_idx}, deltas "
+                          f"{[round(d, 1) for d in deltas]}", flush=True)
+                except Exception as error:
+                    raise RuntimeError(
+                        f"Tap-drop contact sheet failed: {error}")
             if screen == "anim":
                 # Round B frame sequence: 3 more frames 0.35s
                 # apart + the app's motion report. Frames must

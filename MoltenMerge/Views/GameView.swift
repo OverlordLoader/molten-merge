@@ -557,6 +557,17 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         scene?.dropBlob(atX: point.x)
     }
 
+    /// Tap-to-drop (r28 claw priority): the primary input.
+    /// Same guards as a drag-release drop; the scene slides
+    /// the claw to the tapped column on its easing and drops
+    /// through the shared dropBlob path. Drag-aim (aim/drop
+    /// below) stays available in the same run, no toggle.
+    func tapDrop(at point: CGPoint, in size: CGSize) {
+        guard !isGameOver, !showSettings, !showForge, appActive, !quenchActive, !isPlayerPaused else { return }
+        aimX = point.x
+        scene?.tapDrop(atX: point.x)
+    }
+
     /// Moves the drop guide line without dropping (drag-aim).
     func aim(at point: CGPoint, in size: CGSize) {
         guard !isGameOver, !showSettings, !showForge, appActive, !isPlayerPaused else { return }
@@ -1954,14 +1965,33 @@ struct GameView: View {
                                         viewModel.endQuenchDrag()
                                     }
                                 } else if !viewModel.isBombTargeting {
-                                    viewModel.drop(at: value.location, in: geo.size)
+                                    // Tap vs drag (r28 claw
+                                    // priority): a sub-10pt
+                                    // gesture is a TAP — the
+                                    // primary input, routed to
+                                    // tapDrop (slide + drop at
+                                    // the tapped column). A
+                                    // real drag keeps drag-aim +
+                                    // release-drop. One gesture
+                                    // recognizer, so a tap can
+                                    // never double-drop.
+                                    if hypot(value.translation.width,
+                                             value.translation.height) < 10 {
+                                        viewModel.tapDrop(
+                                            at: value.location,
+                                            in: geo.size)
+                                    } else {
+                                        viewModel.drop(
+                                            at: value.location,
+                                            in: geo.size)
+                                    }
                                 }
                             }
                     )
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Glass jar")
                     .accessibilityValue("Drop \(viewModel.currentTier.name), next \(viewModel.nextTier.name), position \(Int(accessibleDropPosition * 100)) percent")
-                    .accessibilityHint("Swipe up or down to aim. Double tap to drop.")
+                    .accessibilityHint("Tap a column to drop there, or drag to aim and release to drop.")
                     .accessibilityAdjustableAction { direction in
                         switch direction {
                         case .increment: accessibleDropPosition = min(1, accessibleDropPosition + 0.1)

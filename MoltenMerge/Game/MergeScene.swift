@@ -1164,6 +1164,25 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     // MARK: - Dropping
 
+    /// Tap-to-drop (r28 claw priority, Henry Dec 15 2026):
+    /// the PRIMARY input. A tap names a column; the claw
+    /// slides there on the existing ~45ms easing (setAimX,
+    /// no snap — the locked claw's geometry and motion are
+    /// unchanged), and the orb drops through the exact same
+    /// dropBlob path a drag-release uses, so a tap landing
+    /// mid-slide spawns at the DISPLAYED column (the r24
+    /// release-continuity rule) and edge taps clamp by
+    /// radius+8. If the drop itself is cooldown-rejected,
+    /// the slide still happens — the tap always aims.
+    /// Drag-aim + release-drop is the same dropBlob with a
+    /// drag-chosen column; both work in the same run with
+    /// no mode toggle.
+    @discardableResult
+    func tapDrop(atX x: CGFloat) -> Bool {
+        setAimX(x)
+        return dropBlob(atX: x)
+    }
+
     /// Drops the current blob at a scene-space x (clamped to the jar).
     @discardableResult
     func dropBlob(atX x: CGFloat) -> Bool {
@@ -2453,6 +2472,41 @@ extension MergeScene {
         testTime += MergeGame.dropCooldown
         scene.dropBlob(atX: 1000)
         checks["drop_allowed_at_cooldown_boundary"] = scene.world.children.compactMap { $0 as? BlobNode }.count == 3
+        // Tap-to-drop (r28 claw priority): converged tap
+        // drops AT the tapped column; an edge tap clamps by
+        // the held tier's radius+8; a tap fired mid-slide
+        // spawns at the DISPLAYED column and retargets the
+        // slide to the tapped column (the r24 rule, extended
+        // to the tap path).
+        scene.setAimX(260, animated: false)
+        testTime += MergeGame.dropCooldown
+        let tapOK = scene.tapDrop(atX: 260)
+        let tapBlobs = scene.world.children
+            .compactMap { $0 as? BlobNode }
+        checks["tap_drop_lands_at_tapped_column"] =
+            tapOK && tapBlobs.count == 4
+            && abs((tapBlobs.last?.position.x ?? 0) - 260) < 0.5
+        let heldBeforeEdge = scene.currentTier
+        testTime += MergeGame.dropCooldown
+        let edgeOK = scene.tapDrop(atX: -1000)
+        let edgeBlobs = scene.world.children
+            .compactMap { $0 as? BlobNode }
+        checks["tap_drop_edge_column_clamps_radius_plus_8"] =
+            edgeOK && edgeBlobs.count == 5
+            && abs((edgeBlobs.last?.position.x ?? 0)
+                   - (scene.jarLeft
+                      + MergeScene.aimClamp(radius: heldBeforeEdge.radius)))
+                < 0.5
+        scene.setAimX(120, animated: false)
+        scene.setAimX(300, animated: true)
+        testTime += MergeGame.dropCooldown
+        let midTapOK = scene.tapDrop(atX: 300)
+        let midTapBlobs = scene.world.children
+            .compactMap { $0 as? BlobNode }
+        checks["tap_drop_mid_slide_spawns_at_displayed"] =
+            midTapOK && midTapBlobs.count == 6
+            && abs((midTapBlobs.last?.position.x ?? 0) - 120) < 0.5
+            && scene.aimColumns.target == 300
         scene.setAimX(120, animated: false)
         checks["drop_guide_follows_aim"] = scene.guideLine?.position.x == 120
         scene.setAimX(-1000, animated: false)
