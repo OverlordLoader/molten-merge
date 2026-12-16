@@ -2270,6 +2270,107 @@ enum NativeAcceptance {
             live.startClassicRun()
             live.setAppActive(true)
 
+            // ---- Production-path headline (fold-in Dec 16
+            // 01:09): the SAME fixture staged inside the
+            // production scene, drops through the real production
+            // tap-to-drop path (trial machine OFF). The centre
+            // cascade must chain x2 through production physics,
+            // five attempts, counted.
+            liveScene.dropFeel = .crisp
+            var prodAttempts: [[String: Any]] = []
+            var prodPasses = 0
+            for attempt in 1...5 {
+                liveScene.stageOneDropProductionFixture()
+                let fcP = liveScene.oneDropFirstContactTotal
+                _ = liveScene.tapDrop(
+                    atX: liveScene.oneDropColumnX(1))
+                let okP = await waitOneDropSettled(
+                    firstContactsBefore: fcP)
+                let colsP = liveScene.oneDropColumnTiers()
+                let passed = okP
+                    && liveScene.oneDropLastCascadeMerges == 2
+                    && colsP[1].contains(.flame)
+                if passed { prodPasses += 1 }
+                prodAttempts.append([
+                    "attempt": attempt,
+                    "merges": liveScene.oneDropLastCascadeMerges,
+                    "flameInCenter": colsP[1].contains(.flame),
+                    "passed": passed])
+            }
+            liveScene.oneDropProductionAttempts = prodAttempts
+            liveScene.oneDropProductionAttemptsPassed = prodPasses
+            checks["one_drop_production_center_cascade_5"] =
+                prodPasses == 5
+            // Production Left: one merge, no Flame.
+            liveScene.stageOneDropProductionFixture()
+            var fcPL = liveScene.oneDropFirstContactTotal
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(0))
+            let okPL = await waitOneDropSettled(
+                firstContactsBefore: fcPL)
+            let colsPL = liveScene.oneDropColumnTiers()
+            checks["one_drop_production_left_single_merge"] = okPL
+                && liveScene.oneDropLastCascadeMerges == 1
+                && !colsPL.flatMap { $0 }.contains(.flame)
+            // Production Right: no merge, exactly one seat event.
+            liveScene.stageOneDropProductionFixture()
+            fcPL = liveScene.oneDropFirstContactTotal
+            let logPR = liveScene.dropEventLog.count
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(2))
+            let okPR = await waitOneDropSettled(
+                firstContactsBefore: fcPL)
+            let segPR = Array(liveScene.dropEventLog.dropFirst(logPR))
+            checks["one_drop_production_right_seat_only"] = okPR
+                && liveScene.oneDropLastCascadeMerges == 0
+                && segPR.filter { $0.event == "seat" }.count == 1
+
+            // Ready coherence (Codex proposal Dec 16 01:46):
+            // across a full production drop cycle, sample
+            // (oneDropReady, canAcceptDropRequest) — the probe
+            // runs the identical guard chain as the production
+            // input path, side-effect free. The two must agree
+            // on every sample: ready means a tap NOW is accepted.
+            liveScene.stageOneDropProductionFixture()
+            var coherenceOK = true
+            var sawBusy = false
+            var sawReady = false
+            let fcC = liveScene.oneDropFirstContactTotal
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(1))
+            var settledSamples = 0
+            for _ in 0..<400 {
+                try? await Task.sleep(for: .milliseconds(16))
+                let ready = liveScene.oneDropReady
+                let probe = liveScene.canAcceptDropRequest()
+                if ready != probe { coherenceOK = false }
+                if ready { sawReady = true } else { sawBusy = true }
+                if liveScene.oneDropFirstContactTotal > fcC
+                    && !liveScene.oneDropHasActiveFall {
+                    settledSamples += 1
+                    if settledSamples >= 30 { break }
+                }
+            }
+            // Rapid double tap exactly at the ready cue: the
+            // first is accepted, the second hits the restarted
+            // cooldown — exactly one body, exactly one latch.
+            for _ in 0..<200 where !liveScene.oneDropReady {
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+            let blobsBeforePair = liveScene.blobCount()
+            let logBeforePair = liveScene.dropEventLog.count
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(0))
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(0))
+            try? await Task.sleep(for: .milliseconds(120))
+            let pairSeg = Array(liveScene.dropEventLog
+                .dropFirst(logBeforePair))
+            let pairOK = liveScene.blobCount() == blobsBeforePair + 1
+                && pairSeg.filter { $0.event == "tap" }.count == 1
+            _ = await waitOneDropSettled(
+                firstContactsBefore: liveScene.oneDropFirstContactTotal)
+            checks["one_drop_ready_coherence"] = coherenceOK
+                && sawBusy && sawReady && pairOK
+            liveScene.dropFeel = savedDropFeel
+            live.startClassicRun()
+            live.setAppActive(true)
+
             // Look fix: the single-slot notification + view-layer shake,
             // driven on a FRESH view model so the live run's state
             // doesn't pollute the priority sequence. Ordinary merges
@@ -3073,18 +3174,25 @@ enum NativeAcceptance {
                 }
             }
         }
-        if DesignKit.oneDropRequested {
+        if DesignKit.oneDropRequested
+            || DesignKit.oneDropProductionRequested {
             // One Drop captures: stage the exemplar trial; the
             // driven variants perform their column's drop ~0.9s
             // after staging (fixture settled), then write the
             // DEBUG event log for the pass-2 evidence bundle
-            // (mirrors the anim-frames-report pattern).
+            // (mirrors the anim-frames-report pattern). The
+            // production route stages the identical fixture with
+            // the trial machine OFF — the actual game.
             live.showSettings = false
             live.showForge = false
             if DesignKit.oneDropHeavyRequested {
                 liveScene.dropFeel = .heavy
             }
-            liveScene.stageOneDropFixture()
+            if DesignKit.oneDropProductionRequested {
+                liveScene.stageOneDropProductionFixture()
+            } else {
+                liveScene.stageOneDropFixture()
+            }
             live.setAppActive(true)
             let sceneRef = liveScene
             Task { @MainActor in
@@ -3107,6 +3215,10 @@ enum NativeAcceptance {
                 let logPayload: [String: Any] = [
                     "events": sceneRef.oneDropEventLogJSON,
                     "centerAttempts": sceneRef.oneDropCenterAttempts,
+                    "productionAttempts":
+                        sceneRef.oneDropProductionAttempts,
+                    "productionAttemptsPassed":
+                        sceneRef.oneDropProductionAttemptsPassed,
                     "centerAttemptsPassed":
                         sceneRef.oneDropCenterAttemptsPassed,
                     "frames": sceneRef.oneDropFrameIndex]

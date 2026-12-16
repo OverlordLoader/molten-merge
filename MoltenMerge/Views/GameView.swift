@@ -2874,6 +2874,11 @@ struct OneDropDebugOverlay: View {
     var size: CGSize
     @State private var heavy = false
     @State private var resolved = false
+    /// True once a drop has been attempted in this staging, so
+    /// the plate button stays on screen — BUSY while the drop
+    /// runs (disabled, desaturated plate treatment), READY at
+    /// the cue — instead of popping in only after the resolve.
+    @State private var attempted = false
 
     var body: some View {
         VStack {
@@ -2881,21 +2886,28 @@ struct OneDropDebugOverlay: View {
             HStack(spacing: 10) {
                 feelButton(title: "A\u{00B7}Crisp", isHeavy: false)
                 feelButton(title: "B\u{00B7}Heavy", isHeavy: true)
-                if resolved {
-                    // The trial's primary action button carries
+                if attempted {
+                    // The trial's primary plate button carries
                     // the ZIP OneDropForgePlateStyle with the real
-                    // Kit 01 plate image; disabled binds to
-                    // scene.oneDropReady via the view model.
+                    // Kit 01 plate image. Its state derives from
+                    // the SAME source as the input gate
+                    // (scene.oneDropReady via the view model):
+                    // busy while a drop runs — disabled, and the
+                    // style's disabled treatment (desaturated,
+                    // darkened painted plate; Kit 01 has NO
+                    // painted busy/disabled state) — ready at the
+                    // cue, pressed = the style's displacement.
                     Button("Replay") {
                         viewModel.restageOneDrop(in: size)
                         resolved = false
+                        attempted = false
                     }
                     .buttonStyle(OneDropForgePlateStyle(
                         plate: KitLayout.image(
                             theme: .classic,
                             id: KitLayout.toolPlateID(
                                 tool: .swap, state: .ready))))
-                    .disabled(!viewModel.oneDropReady)
+                    .disabled(!viewModel.oneDropReady || !resolved)
                 }
             }
             .padding(.bottom, KitLayout.footerHeight(
@@ -2905,6 +2917,11 @@ struct OneDropDebugOverlay: View {
             heavy = viewModel.oneDropFeelIsHeavy(in: size)
             while !Task.isCancelled {
                 resolved = viewModel.oneDropResolved(in: size)
+                if !attempted {
+                    let scene = viewModel.scene(for: size)
+                    attempted = scene.oneDropLastCascadeMerges > 0
+                        || scene.oneDropHasActiveFall
+                }
                 try? await Task.sleep(for: .milliseconds(200))
             }
         }

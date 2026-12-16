@@ -1148,14 +1148,34 @@ enum DesignKit {
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("--show-one-drop-drop-center")
-            || arguments.contains("--show-one-drop-drop-heavy-center") {
+            || arguments.contains("--show-one-drop-drop-heavy-center")
+            || arguments.contains("--show-one-drop-prod-drop-center") {
             return 1
         }
-        if arguments.contains("--show-one-drop-drop-left") { return 0 }
+        if arguments.contains("--show-one-drop-drop-left")
+            || arguments.contains("--show-one-drop-prod-drop-left") {
+            return 0
+        }
         if arguments.contains("--show-one-drop-drop-right") { return 2 }
         return nil
         #else
         return nil
+        #endif
+    }
+
+    /// Production-path One Drop route (DEBUG only, fold-in
+    /// Dec 16 01:09): --show-one-drop-prod stages the identical
+    /// fixture in the production scene (trial machine OFF) so the
+    /// cascade evidence is the actual game; the -drop-center
+    /// variant performs the centre production tap after settle.
+    static var oneDropProductionRequested: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains {
+            $0 == "--show-one-drop-prod"
+                || $0.hasPrefix("--show-one-drop-prod-")
+        }
+        #else
+        return false
         #endif
     }
 

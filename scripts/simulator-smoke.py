@@ -145,6 +145,10 @@ REQUIRED_CHECKS = {
         "one_drop_busy_reject_no_queue",
         "one_drop_audio_bank_loaded",
         "one_drop_event_log_cue_path",
+        "one_drop_production_center_cascade_5",
+        "one_drop_production_left_single_merge",
+        "one_drop_production_right_seat_only",
+        "one_drop_ready_coherence",
     },
     "intro_": {
         "intro_story_bounded_and_flow_completes",
@@ -300,7 +304,7 @@ def main():
         # flame). Both are staged AFTER the report is written (see
         # NativeAcceptance) because the harness screenshots ~4s after the
         # rewrite, long after the 1.4s chain window would lapse.
-        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald", "grip-spark", "grip-ember", "grip-flame", "grip-ruby", "grip-gold-spark", "grip-gold-ruby", "demo", "level-violet-fever", "chain-left", "anim", "danger-grace", "intro", "intro-3", "guidance-0", "guidance-3", "tap-drop", "one-drop", "one-drop-drop-center", "one-drop-drop-left", "one-drop-drop-heavy-center"):
+        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald", "grip-spark", "grip-ember", "grip-flame", "grip-ruby", "grip-gold-spark", "grip-gold-ruby", "demo", "level-violet-fever", "chain-left", "anim", "danger-grace", "intro", "intro-3", "guidance-0", "guidance-3", "tap-drop", "one-drop", "one-drop-drop-center", "one-drop-drop-left", "one-drop-drop-heavy-center", "one-drop-prod", "one-drop-prod-center"):
             terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0
