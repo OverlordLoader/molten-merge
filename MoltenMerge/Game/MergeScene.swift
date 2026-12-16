@@ -319,11 +319,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     // records a timestamped timeline sample every ~0.05s of
     // the CURRENT cycle: pair distance before contact, the
     // merge instant, the newborn's pop scale, and the live
-    // mergeGlow node's alpha. The smoke harness timestamps its
-    // own screenshots against the same cycle clock and selects
-    // pre-merge / merge / glow-peak / decay frames for the
-    // contact sheet — phases are asserted from this timeline,
-    // not eyeballed from a late screenshot.
+    // mergeGlow node's alpha. Phases are asserted from this
+    // timeline, not eyeballed from a late screenshot. (The
+    // smoke contact sheet is a separate burst capture whose
+    // frames are selected by measured brightness; it is
+    // illustrative and is NOT timestamp-locked to this clock
+    // — Codex r28 A1.)
     static let animCycleLength: TimeInterval = 3.0
     private(set) var animMergeCycleTimes: [Double] = []
     private var animCycleStart: TimeInterval = 0
@@ -408,12 +409,20 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             $0.t >= mergeT && $0.t <= mergeT + 0.15 && $0.glowAlpha > 0.10
         }
         let peak = (animTimeline.map(\.glowAlpha).max() ?? 0) >= 0.25
+        // Pop excursion (Codex r28 A2): the newborn's scale
+        // must actually LEAVE 1.0 (overshoot past 1.04) after
+        // the merge — glow alone satisfying the other
+        // predicates was a coverage gap.
+        let pop = animTimeline.contains {
+            $0.t > mergeT && $0.newbornScale > 1.04
+        }
         let decay = animTimeline.contains {
             $0.t >= mergeT + 0.45 && $0.glowAlpha < 0.05
                 && $0.newbornScale >= 0.92 && $0.newbornScale <= 1.08
         }
         return ["preMerge": pre, "mergeFrame": mergeFrame,
-                "glowPeak": peak, "decay": decay]
+                "glowPeak": peak, "popExcursion": pop,
+                "decay": decay]
     }
 
     /// Motion report for the smoke harness: sampled aim
@@ -578,6 +587,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private var currentTier: BlobTier = .spark
     private var nextTier: BlobTier = .ember
     private var lastDropAt: TimeInterval = -10
+    /// Column of a travel-initiating tap whose drop is
+    /// deferred until the claw ARRIVES (Codex r28 B1): a tap
+    /// that starts a slide must release at the tapped column
+    /// after the slide, never at the column the claw is
+    /// leaving. Fired by updateAimAnimation on convergence;
+    /// cancelled by any direct dropBlob (drag release) or a
+    /// snap/reset.
+    private var pendingTapDropX: CGFloat?
     private var lastUpdate: TimeInterval = 0
     private var dangerTime: TimeInterval = 0
     private var comboCount = 0
@@ -1096,6 +1113,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         aimTargetX = min(max(x, jarLeft + r), jarRight - r)
         if !animated || reduceMotion {
             aimX = aimTargetX
+            pendingTapDropX = nil
             guideLine?.position.x = aimX
             dropperNode?.position.x = aimX
             updateChainBadge()
@@ -1107,14 +1125,22 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// monotonic, no overshoot, frame-rate independent. Called
     /// from update(); internal so acceptance can step it.
     func updateAimAnimation(dt: TimeInterval) {
-        guard aimX != aimTargetX else { return }
-        let blend = 1 - exp(-Self.aimFollowRate * CGFloat(dt))
-        aimX += (aimTargetX - aimX) * blend
-        if abs(aimTargetX - aimX) < 0.05 { aimX = aimTargetX }
-        guideLine?.position.x = aimX
-        dropperNode?.position.x = aimX
-        updateChainBadge()
-        updateGuideLength()
+        if aimX != aimTargetX {
+            let blend = 1 - exp(-Self.aimFollowRate * CGFloat(dt))
+            aimX += (aimTargetX - aimX) * blend
+            if abs(aimTargetX - aimX) < 0.05 { aimX = aimTargetX }
+            guideLine?.position.x = aimX
+            dropperNode?.position.x = aimX
+            updateChainBadge()
+            updateGuideLength()
+        }
+        // Deferred tap drop (r28 B1): the claw has arrived
+        // at the tapped column — NOW the prongs open.
+        if let pending = pendingTapDropX,
+           abs(aimX - pending) <= 0.5 {
+            pendingTapDropX = nil
+            dropBlob(atX: pending)
+        }
     }
 
     /// Current displayed / target aim columns (acceptance).
@@ -1165,22 +1191,37 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     // MARK: - Dropping
 
     /// Tap-to-drop (r28 claw priority, Henry Dec 15 2026):
-    /// the PRIMARY input. A tap names a column; the claw
+    /// the PRIMARY input. A tap names a column and the claw
     /// slides there on the existing ~45ms easing (setAimX,
     /// no snap — the locked claw's geometry and motion are
-    /// unchanged), and the orb drops through the exact same
-    /// dropBlob path a drag-release uses, so a tap landing
-    /// mid-slide spawns at the DISPLAYED column (the r24
-    /// release-continuity rule) and edge taps clamp by
-    /// radius+8. If the drop itself is cooldown-rejected,
-    /// the slide still happens — the tap always aims.
-    /// Drag-aim + release-drop is the same dropBlob with a
-    /// drag-chosen column; both work in the same run with
-    /// no mode toggle.
+    /// unchanged). Two cases, distinguished per Codex r28
+    /// B1:
+    /// - Travel-initiating tap (claw idle or converged): the
+    ///   drop is DEFERRED — prongs open only when the claw
+    ///   arrives at the tapped column (pendingTapDropX,
+    ///   fired by updateAimAnimation). Releasing at the
+    ///   departure column was the B1 defect.
+    /// - Tap while a slide is ALREADY in flight: a drop
+    ///   requested during travel in progress releases NOW
+    ///   at the DISPLAYED column (the r24 release-continuity
+    ///   rule), through the same dropBlob a drag-release
+    ///   uses.
+    /// Edge taps clamp by radius+8 either way. Drag-aim +
+    /// release-drop is the same dropBlob with a drag-chosen
+    /// column; both work in the same run with no mode
+    /// toggle.
     @discardableResult
     func tapDrop(atX x: CGFloat) -> Bool {
+        let clawInFlight = abs(aimTargetX - aimX) > 0.5
+        if clawInFlight {
+            return dropBlob(atX: x)
+        }
         setAimX(x)
-        return dropBlob(atX: x)
+        if abs(aimTargetX - aimX) <= 0.5 {
+            return dropBlob(atX: aimTargetX)
+        }
+        pendingTapDropX = aimTargetX
+        return true
     }
 
     /// Drops the current blob at a scene-space x (clamped to the jar).
@@ -1192,6 +1233,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let now = clock()
         guard now - lastDropAt >= MergeGame.dropCooldown else { return false }
         lastDropAt = now
+        pendingTapDropX = nil
 
         // Review §4C: a new drop begins a new cascade — the chain
         // resets here, so rapid independent drops cannot fabricate a
@@ -2483,32 +2525,51 @@ extension MergeScene {
         testTime += MergeGame.dropCooldown
         scene.dropBlob(atX: 1000)
         checks["drop_allowed_at_cooldown_boundary"] = scene.world.children.compactMap { $0 as? BlobNode }.count == 3
-        // Tap-to-drop (r28 claw priority): converged tap
-        // drops AT the tapped column; an edge tap clamps by
-        // the held tier's radius+8; a tap fired mid-slide
-        // spawns at the DISPLAYED column and retargets the
-        // slide to the tapped column (the r24 rule, extended
-        // to the tap path).
-        scene.setAimX(260, animated: false)
+        // Tap-to-drop (r28 claw priority + Codex B1 fix):
+        // a TRAVEL-INITIATING tap (claw idle at a different
+        // column) must NOT release at the departure column —
+        // no spawn until the claw eases to the tapped column,
+        // then the orb lands there. (The first version of
+        // these checks pre-snapped the claw to the destination
+        // and missed exactly this — Codex r28 B1.)
+        scene.setAimX(120, animated: false)
         testTime += MergeGame.dropCooldown
         let tapOK = scene.tapDrop(atX: 260)
-        let tapBlobs = scene.world.children
+        var tapBlobs = scene.world.children
             .compactMap { $0 as? BlobNode }
+        let noEarlySpawn = tapBlobs.count == 3
+        scene.updateAimAnimation(dt: 0.05)
+        let easedNotSnapped = scene.aimColumns.displayed > 120
+            && scene.aimColumns.displayed < 260
+        var tapSteps = 0
+        while tapBlobs.count < 4 && tapSteps < 60 {
+            scene.updateAimAnimation(dt: 0.05)
+            tapSteps += 1
+            tapBlobs = scene.world.children
+                .compactMap { $0 as? BlobNode }
+        }
         checks["tap_drop_lands_at_tapped_column"] =
-            tapOK && tapBlobs.count == 4
+            tapOK && noEarlySpawn && easedNotSnapped
+            && tapBlobs.count == 4
             && abs((tapBlobs.last?.position.x ?? 0) - 260) < 0.5
-        // Edge tap, CONVERGED at the edge first: the tap
-        // path's own clamp is what is asserted (a far tap
-        // fired mid-slide spawns at the displayed column —
-        // that is the NEXT check, not this one).
-        scene.setAimX(-1000, animated: false)
+        // Edge tap from a settled centre: same deferral, and
+        // the arrival column is the radius+8 clamp.
+        scene.setAimX(120, animated: false)
         let heldBeforeEdge = scene.currentTier
         testTime += MergeGame.dropCooldown
         let edgeOK = scene.tapDrop(atX: -1000)
-        let edgeBlobs = scene.world.children
+        var edgeBlobs = scene.world.children
             .compactMap { $0 as? BlobNode }
+        let edgeNoEarlySpawn = edgeBlobs.count == 4
+        var edgeSteps = 0
+        while edgeBlobs.count < 5 && edgeSteps < 60 {
+            scene.updateAimAnimation(dt: 0.05)
+            edgeSteps += 1
+            edgeBlobs = scene.world.children
+                .compactMap { $0 as? BlobNode }
+        }
         checks["tap_drop_edge_column_clamps_radius_plus_8"] =
-            edgeOK && edgeBlobs.count == 5
+            edgeOK && edgeNoEarlySpawn && edgeBlobs.count == 5
             && abs((edgeBlobs.last?.position.x ?? 0)
                    - (scene.jarLeft
                       + MergeScene.aimClamp(radius: heldBeforeEdge.radius)))

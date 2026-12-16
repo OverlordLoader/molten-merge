@@ -365,14 +365,14 @@ def main():
             if screen in ("intro", "intro-3", "guidance-0", "guidance-3"):
                 assert_check_prefix(screen_result, "intro_",
                                     "Intro/guidance")
-            if screen.startswith("grip-gold"):
-                # Item 3: the bounded gold calibration gates
-                # every launch's design-kit suite; require the
-                # specific check on the gold grip captures.
-                if screen_result.get("checks", {}).get(
+            # Item 3: the bounded gold calibration gates every
+            # launch's design-kit suite; require the specific
+            # check on the gold grip captures.
+            if screen.startswith("grip-gold") and screen_result.get(
+                    "checks", {}).get(
                         "design_kit_gold_grip_calibrated") is not True:
-                    raise RuntimeError(
-                        f"Gold grip calibration failed for --show-{screen}")
+                raise RuntimeError(
+                    f"Gold grip calibration failed for --show-{screen}")
             time.sleep(4)
             run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / f"{screen}.png"))
             if screen == "danger-grace":
@@ -411,10 +411,10 @@ def main():
                     drop_idx = max(range(len(deltas)),
                                    key=lambda i: deltas[i]) + 1
                     picks = [
-                        (max(drop_idx - 3, 0), "TAP (column chosen)"),
-                        (max(drop_idx - 1, 0), "SLIDE (claw easing there)"),
-                        (drop_idx, "PRONGS OPEN + DROP (largest change)"),
-                        (min(drop_idx + 3, len(burst) - 1), "SETTLE (orb falling)"),
+                        (max(drop_idx - 3, 0), "BURST -3 (before release)"),
+                        (max(drop_idx - 1, 0), "BURST -1 (claw sliding)"),
+                        (drop_idx, "RELEASE (largest frame change)"),
+                        (min(drop_idx + 3, len(burst) - 1), "BURST +3 (after release)"),
                     ]
                     thumb_w = 300
                     thumbs = []
@@ -432,7 +432,7 @@ def main():
                     print(f"[smoke] tap-drop contact sheet: drop frame "
                           f"{drop_idx}, deltas "
                           f"{[round(d, 1) for d in deltas]}", flush=True)
-                except Exception as error:
+                except (OSError, ValueError) as error:
                     raise RuntimeError(
                         f"Tap-drop contact sheet failed: {error}")
             if screen == "anim":
@@ -481,6 +481,7 @@ def main():
                 if not (phases.get("preMerge") is True
                         and phases.get("mergeFrame") is True
                         and phases.get("glowPeak") is True
+                        and phases.get("popExcursion") is True
                         and phases.get("decay") is True
                         and len(areport.get("mergeCycleTimes", [])) >= 1
                         and len(areport.get("timeline", [])) >= 20):
@@ -513,10 +514,10 @@ def main():
                     levels = [centre_brightness(f) for f in burst]
                     peak = max(range(len(burst)), key=lambda i: levels[i])
                     picks = [
-                        (0, "PRE-MERGE (cycle start)"),
-                        (max(peak - 1, 0), "CONTACT / MERGE"),
-                        (peak, "POP + GLOW PEAK (brightest centre)"),
-                        (min(peak + 4, len(burst) - 1), "DECAY (+0.6s)"),
+                        (0, "BURST FRAME 0"),
+                        (max(peak - 1, 0), "PRE-PEAK FRAME"),
+                        (peak, "BRIGHTEST CENTRE (merge glow)"),
+                        (min(peak + 4, len(burst) - 1), "PEAK + 4 FRAMES"),
                     ]
                     seen = []
                     for idx, _label in picks:
@@ -542,7 +543,7 @@ def main():
                     print(f"[smoke] anim contact sheet: peak frame "
                           f"{peak}, levels "
                           f"{[round(x, 1) for x in levels]}", flush=True)
-                except Exception as error:
+                except (OSError, ValueError) as error:
                     raise RuntimeError(
                         f"Anim contact sheet failed: {error}")
             # The forge/gameover captures in the first green run were
