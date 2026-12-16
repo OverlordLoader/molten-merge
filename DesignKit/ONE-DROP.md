@@ -295,3 +295,50 @@ agree; nothing here claims the feel is fixed — improving only.
   still gated); the exemplar's instant-resolve variant is not
   implemented.
 - No device/glass check. "Getting there" only.
+
+## Measured results — CI run 49830165839 (2026-12-16, branch head)
+
+Full native acceptance GREEN: **355/355 checks passed**, including every
+`one_drop_*` and `marble_*` check and the retained r28 keys
+(`tap_drop_mid_slide_*`, `tap_pending_cancelled_by_rejected_drop`).
+
+- **Cascade (trial fixture):** Centre ×2 chain repeatable 5/5 attempts
+  (`one_drop_center_cascade_repeatable_5`); Left 1 merge, Right seat-only,
+  Crisp and Heavy. Frame-stamped trial log for the driven Centre drop:
+  tap f55 → release f59 → contact f88 → fuse (Ember, chain 1) f88 →
+  newborn contact f89 → chain fuse (Flame, chain 2) f89 → settle f97.
+- **Cascade (production scene, real tap path):** Centre ×2 chain 5/5
+  (`one_drop_production_center_cascade_5`), Left/Right proven. NOTE:
+  production drops do not emit entries into the frame-stamped event log
+  (emission is scoped to the trial request machine); production cascade
+  evidence is the acceptance assertions on scene state + the
+  `one-drop-prod*` captures. Flagged for ChatGPT pass 2: extend `emit`
+  to the production path if log parity is wanted.
+- **Pad clearance (measured):** `clearanceMargin` on the release log
+  entries = **37.03 pt** for the held Spark (prong-tip inner edge to orb
+  edge at the release frame, computed from prong pivot transforms).
+  Release frame capture shows both pads visibly clear of the orb, prongs
+  rotated about the hinge bearings, no penetration frame.
+- **Marble flight (R02):** 62 trace segments analysed with
+  `analyze-flight.py`: physics PASS 61, FAIL 0 (1 segment ungraded —
+  the Centre newborn, born in contact with the Ember below: 0
+  pre-contact samples, contact still resolved at pile damping 0.12).
+  Impact speed on long falls 0 → 1230 pt/s, weakest per-step Δv +30.
+  Pacing reported separately per protocol: median frame interval
+  16.67 ms (nominal), max gap ~32 ms under CI load → pacing FAIL on
+  the simulator; device pacing remains [U].
+- **Ready coherence:** `one_drop_ready_coherence` passed — per-frame
+  `oneDropReady` == `canAcceptDropRequest()` across a production drop
+  cycle; rapid second tap at the ready-cue frame accepted exactly once.
+- **20 consecutive drops** (mixed columns/feels) passed with exactly one
+  first-contact event per drop and deduped cues.
+
+## R02 vs R01 / r24 note
+
+R02 supersedes the r24 release-continuity behaviour in the drop path:
+the dropped orb no longer ease-scales 0.88 → 1.0 during the fall. The
+grip → full-size transition now completes in the last 35% of claw
+opening, pre-release; flight art is rigid at scale 1 (trace-verified:
+`visualScale` constant 1.0 in every air sample). This is a deliberate
+ChatGPT-directed change (Revision 02 "Marble Flight"), flagged in the
+pass-2 return.
