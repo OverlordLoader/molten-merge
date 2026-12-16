@@ -829,8 +829,14 @@ enum NativeAcceptance {
         supVM.dragAimChanged(
             at: CGPoint(x: 260, y: 300),
             translation: CGSize(width: 15, height: 0), in: viewSize)
+        // B7 (round 4): step to the REAL arrival threshold
+        // (<= 0.5pt of the queued column) — stopping at
+        // displayed < 259 exited one update before a stale
+        // pending could fire, so the old loop could not
+        // distinguish cleared from dormant.
         var supSteps = 0
-        while supScene.aimColumns.displayed < 259 && supSteps < 80 {
+        while abs(supScene.aimColumns.displayed - 260) > 0.5
+                && supSteps < 80 {
             supScene.updateAimAnimation(dt: 0.05)
             supSteps += 1
         }
@@ -858,6 +864,66 @@ enum NativeAcceptance {
         checks["gesture_final_value_crossing_is_drag"] =
             finVM.lastGestureReleaseWasDrag == true
             && finScene.blobCount() == 1
+        // (7) B8: final-value-only drag commitment whose
+        // release drop is REJECTED by a VM guard (paused)
+        // must still supersede the queued tap — on resume,
+        // revisiting the queued column spawns nothing.
+        let b8VM = GameViewModel(defaults: defaults)
+        let b8Scene = b8VM.scene(for: viewSize)
+        b8VM.startClassicRun()
+        b8VM.setAppActive(true)
+        b8Scene.setAimX(120, animated: false)
+        b8VM.tapDrop(at: CGPoint(x: 260, y: 300), in: viewSize)
+        b8VM.dragAimChanged(
+            at: CGPoint(x: 200, y: 300),
+            translation: CGSize(width: 3, height: 0), in: viewSize)
+        b8VM.togglePlayerPause()
+        b8VM.dragAimEnded(
+            at: CGPoint(x: 200, y: 300),
+            translation: CGSize(width: 15, height: 0), in: viewSize)
+        b8VM.togglePlayerPause()
+        b8Scene.setAimX(260, animated: true)
+        for _ in 0..<60 { b8Scene.updateAimAnimation(dt: 0.05) }
+        checks["gesture_final_value_commitment_supersedes_queued_tap"] =
+            b8VM.lastGestureReleaseWasDrag == true
+            && abs(b8Scene.aimColumns.displayed - 260) <= 0.5
+            && b8Scene.blobCount() == 0
+        // (8) B4: a drag latched, then Bomb targeting is
+        // entered and cancelled WITHOUT the normal gesture
+        // ever ending (the view routes its release to the
+        // tool branch). The latch must not leak: the next
+        // short tap keeps its touch-down aim, spawns
+        // nothing on release, classifies as a tap, and
+        // drops once on arrival.
+        let b4VM = GameViewModel(defaults: defaults)
+        let b4Scene = b4VM.scene(for: viewSize)
+        b4VM.startClassicRun()
+        b4VM.setAppActive(true)
+        b4Scene.setAimX(120, animated: false)
+        b4VM.mergeScene(b4Scene, didMerge: .supernova) // earns Bomb
+        b4VM.dragAimChanged(
+            at: CGPoint(x: 200, y: 300),
+            translation: CGSize(width: 15, height: 0), in: viewSize)
+        let b4Entered = b4VM.useTool(.bomb) && b4VM.isBombTargeting
+        b4VM.cancelBomb()
+        for _ in 0..<60 { b4Scene.updateAimAnimation(dt: 0.05) }
+        let b4SettledX = b4Scene.aimColumns.displayed
+        let b4BlobsBefore = b4Scene.blobCount()
+        b4VM.dragAimChanged(
+            at: CGPoint(x: 300, y: 300),
+            translation: .zero, in: viewSize)
+        let b4TouchDownAim = b4Scene.aimColumns.displayed
+        b4VM.dragAimEnded(
+            at: CGPoint(x: 300, y: 300),
+            translation: .zero, in: viewSize)
+        let b4NoReleaseSpawn = b4Scene.blobCount() == b4BlobsBefore
+        for _ in 0..<80 { b4Scene.updateAimAnimation(dt: 0.05) }
+        checks["gesture_tool_mode_entry_clears_latch"] =
+            b4Entered
+            && abs(b4TouchDownAim - b4SettledX) < 0.5
+            && b4NoReleaseSpawn
+            && b4VM.lastGestureReleaseWasDrag == false
+            && b4Scene.blobCount() == b4BlobsBefore + 1
         return checks
     }
 

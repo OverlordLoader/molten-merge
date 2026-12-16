@@ -2653,19 +2653,28 @@ extension MergeScene {
                 .compactMap { $0 as? BlobNode }.count == b3Base + 1
         scene.setAimX(120, animated: false)
         testTime += MergeGame.dropCooldown
-        _ = scene.tapDrop(atX: 300)           // queues pending again
+        // B5 (round 4): queue at x260 — an interior column
+        // whose clamped destination is x260 for EVERY
+        // droppable tier (the tightest right clamp, Ruby's,
+        // is ~267 in this geometry), so the revisit targets
+        // the exact queued column regardless of which tier
+        // the random draw left held. (x300 clamped
+        // differently per tier and could skip the old
+        // column in 0.5pt arrival steps.)
+        _ = scene.tapDrop(atX: 260)           // queues pending again
         scene.reset()
         for _ in 0..<5 { scene.updateAimAnimation(dt: 0.05) }
-        // B5 strengthening (round 3): merely idling after
-        // reset cannot distinguish a cleared pending from a
-        // dormant one (reset recentres the aim away from
-        // the queued column). Deliberately revisit the
-        // queued column — a surviving pending would fire
+        // Merely idling after reset cannot distinguish a
+        // cleared pending from a dormant one (reset
+        // recentres the aim away from the queued column).
+        // Deliberately revisit the queued column and assert
+        // arrival AT it — a surviving pending would fire
         // on arrival and spawn.
-        scene.setAimX(300, animated: true)
+        scene.setAimX(260, animated: true)
         for _ in 0..<40 { scene.updateAimAnimation(dt: 0.05) }
         checks["tap_pending_cancelled_by_reset"] =
-            scene.world.children
+            abs(scene.aimColumns.displayed - 260) <= 0.5
+            && scene.world.children
                 .compactMap { $0 as? BlobNode }.count == 0
         // Resize boundary, on its own scene (the resize
         // restore rebuilds run state; doing it on the shared

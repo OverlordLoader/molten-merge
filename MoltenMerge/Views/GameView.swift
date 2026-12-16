@@ -642,8 +642,18 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // value still counts (round-3 B6 coverage note).
         let magnitude = hypot(translation.width, translation.height)
         gestureMaxTranslation = max(gestureMaxTranslation, magnitude)
+        let newlyCommitted = !gestureDragLatched && gestureMaxTranslation >= 10
         if gestureMaxTranslation >= 10 {
             gestureDragLatched = true
+        }
+        if newlyCommitted {
+            // r28 B8: drag commitment first recognized in the
+            // final value supersedes a queued tap NOW — the
+            // release drop below may be rejected by a VM guard
+            // (pause/inactive/sheet), and the queued tap must
+            // not survive a committed drag either way. Mirrors
+            // the changed-value latch path.
+            scene?.cancelPendingTapDrop()
         }
         let wasDrag = gestureDragLatched
         lastGestureReleaseWasDrag = wasDrag
@@ -1162,6 +1172,11 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         case .bomb:
             // Enter target selection; the budget is consumed on confirm,
             // not on entry — a cancelled Bomb costs nothing.
+            // r28 B4: entering a tool mode cancels any in-flight
+            // normal gesture — the view routes later callbacks
+            // to the tool branch, so the normal gesture's end
+            // may never reach the dispatcher.
+            resetGestureState()
             isBombTargeting = true
             bombSelectedPoint = nil
             updateSuspension()
@@ -1191,6 +1206,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         guard let blob = scene.bombTarget(at: point) else { return false }
         scene.applyBomb(to: blob)
         spendToolUse(.bomb)
+        resetGestureState()
         isBombTargeting = false
         bombSelectedPoint = nil
         updateSuspension()
@@ -1202,6 +1218,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// consumed, the scene resumes.
     func cancelBomb() {
         guard isBombTargeting else { return }
+        resetGestureState()
         scene?.clearBombTarget()
         isBombTargeting = false
         bombSelectedPoint = nil
@@ -1221,6 +1238,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// player drags one orb. Returns false when unavailable.
     func useQuench() -> Bool {
         guard quenchAvailable, let scene else { return false }
+        // r28 B4: entering Quench cancels any in-flight normal
+        // gesture (same routing argument as Bomb entry).
+        resetGestureState()
         scene.startQuench()
         quenchActive = true
         return true
@@ -1229,6 +1249,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// The Quench ended (drag done or cancelled): the use is spent,
     /// physics has resumed. Called by the scene delegate.
     func mergeSceneQuenchDidEnd(_ scene: MergeScene) {
+        resetGestureState()
         quenchActive = false
         quenchDragInProgress = false
         quenchUsed = true
@@ -1240,6 +1261,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// by cancel + reload used to restore the moved orb AND the
     /// spent use, because cancel never saved (r3 review).
     func mergeSceneQuenchDidCancel(_ scene: MergeScene) {
+        resetGestureState()
         quenchActive = false
         quenchDragInProgress = false
         saveRun()
@@ -1248,6 +1270,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// Cancel button on the Quench hint (Package K).
     func cancelQuench() {
         guard quenchActive, let scene else { return }
+        resetGestureState()
         quenchDragInProgress = false
         scene.cancelQuench()
     }
