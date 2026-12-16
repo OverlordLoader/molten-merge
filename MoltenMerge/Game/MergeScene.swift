@@ -648,6 +648,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// NativeAcceptance and written into one-drop-event-log.json.
     var oneDropCenterAttempts: [[String: Any]] = []
     var oneDropCenterAttemptsPassed = 0
+    /// Same, for the production-path headline attempts.
+    var oneDropProductionAttempts: [[String: Any]] = []
+    var oneDropProductionAttemptsPassed = 0
     var oneDropCaptureArmed = false
     private(set) var oneDropFrameIndex: [[String: Any]] = []
     private var pendingCaptureNames: [String] = []
@@ -672,8 +675,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         for name in names {
             var ok = false
             if let view, let texture = view.texture(from: self),
-               let cg = texture.cgImage(),
-               let data = UIImage(cgImage: cg).pngData() {
+               let data = UIImage(cgImage: texture.cgImage()).pngData() {
                 let file = dir.appendingPathComponent("\(name).png")
                 ok = (try? data.write(to: file)) != nil
             }
@@ -1460,6 +1462,28 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     /// Drops the current blob at a scene-space x (clamped to the jar).
     @discardableResult
+    /// The production input guard chain, extracted so the input
+    /// path and the coherence probe run the IDENTICAL predicate
+    /// (Codex proposal Dec 16 01:46): a production drop is
+    /// accepted iff the scene is prepared, live, unpaused, not in
+    /// Quench, and the drop cooldown has elapsed. In production
+    /// the trial-machine clauses of oneDropReady (pendingTap /
+    /// dropPhase / requestID) are structurally nil, so this is
+    /// exactly oneDropReady's production reduction.
+    private var productionInputReady: Bool {
+        prepared && !gameOver && !isPaused && !quenchActive
+            && clock() - lastDropAt >= MergeGame.dropCooldown
+    }
+
+    /// DEBUG/acceptance probe: would a drop request issued THIS
+    /// frame be accepted? Runs the identical guard chain as the
+    /// active mode's input path, with no side effects — trial:
+    /// the request machine's own guard (oneDropReady); production:
+    /// productionInputReady.
+    func canAcceptDropRequest() -> Bool {
+        oneDropTrialActive ? oneDropReady : productionInputReady
+    }
+
     private func productionDropBlob(atX x: CGFloat) -> Bool {
         // Package K: no drops into a frozen Quench board (the
         // VoiceOver action reached here past the gesture guards).
@@ -1469,10 +1493,8 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // r28 re-review B3: a cooldown-rejected drag release
         // previously left the stale tap live).
         pendingTapDropX = nil
-        guard prepared, !gameOver, !isPaused, !quenchActive else { return false }
-        let now = clock()
-        guard now - lastDropAt >= MergeGame.dropCooldown else { return false }
-        lastDropAt = now
+        guard productionInputReady else { return false }
+        lastDropAt = clock()
         // A committed production release starts a fresh cascade
         // counter; the spawn below tags a new One Drop lineage
         // clip so first-contact/chain cues follow the ZIP event
@@ -2882,10 +2904,14 @@ extension MergeScene {
     /// Fresh, isolated trial; never call on a saved/paid gameplay run.
     /// Run inside a dedicated SKView with the live scene pipeline.
     @discardableResult
-    func stageOneDropTrial() -> [CGFloat] {
+    func stageOneDropTrial(activateTrial: Bool = true) -> [CGFloat] {
         prepareIfNeeded()
         reset()
-        oneDropTrialActive = true
+        // Fold-in (Dec 16 01:09): the headline cascade evidence
+        // runs the SAME fixture through the PRODUCTION scene with
+        // the trial machine OFF (activateTrial: false) — real
+        // production tap-to-drop, real production physics.
+        oneDropTrialActive = activateTrial
         let width = jarRight - jarLeft
         let lanes = [jarLeft + width / 6, jarLeft + width / 2, jarLeft + width * 5 / 6]
         let sets: [[BlobTier]] = [[.spark], [.ember, .spark], [.ember]]
@@ -2950,6 +2976,15 @@ extension MergeScene {
     func stageOneDropFixture() {
         guard prepared else { return }
         _ = stageOneDropTrial()
+    }
+
+    /// The identical fixture staged in the PRODUCTION scene: the
+    /// trial request machine stays OFF, so drops run the r28
+    /// production tap path. This is the actual game — the fixture
+    /// only sets the board.
+    func stageOneDropProductionFixture() {
+        guard prepared else { return }
+        _ = stageOneDropTrial(activateTrial: false)
     }
 
     /// Tiers per column region (jar interior thirds), sorted
