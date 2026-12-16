@@ -2182,8 +2182,17 @@ enum NativeAcceptance {
                 && liveScene.oneDropFrameIndex.allSatisfy {
                     ($0["captured"] as? Bool) == true
                 }
+            let beforeFrame = liveScene.oneDropFrameIndex.first {
+                ($0["name"] as? String) == "pre-release"
+            }?["frame"] as? Int
+            let releaseFrame = liveScene.oneDropFrameIndex.first {
+                ($0["name"] as? String) == "release"
+            }?["frame"] as? Int
+            checks["one_drop_pre_release_capture_distinct"] =
+                beforeFrame != nil && releaseFrame != nil
+                && beforeFrame! < releaseFrame!
             checks["one_drop_frame_sequence_captured"] = captureSettled
-                && framesOK
+                && framesOK && checks["one_drop_pre_release_capture_distinct"] == true
                 && ["pre-release", "release", "first-contact",
                     "first-fusion", "second-contact", "settle"]
                     .allSatisfy { frameNames.contains($0) }
@@ -2304,6 +2313,7 @@ enum NativeAcceptance {
             // Production Left: one merge, no Flame.
             liveScene.stageOneDropProductionFixture()
             var fcPL = liveScene.oneDropFirstContactTotal
+            let leftLogStart = liveScene.dropEventLog.count
             _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(0))
             let okPL = await waitOneDropSettled(
                 firstContactsBefore: fcPL)
@@ -2311,6 +2321,19 @@ enum NativeAcceptance {
             checks["one_drop_production_left_single_merge"] = okPL
                 && liveScene.oneDropLastCascadeMerges == 1
                 && !colsPL.flatMap { $0 }.contains(.flame)
+            let leftRows = Array(liveScene.dropEventLog.dropFirst(leftLogStart))
+            let releases = leftRows.filter { $0.event == "release" }
+            let releaseID = releases.first?.dropID
+            let correlated = leftRows.filter { $0.dropID == releaseID }
+            let touch = correlated.first { $0.event == "request" }
+            let latch = correlated.first { $0.event == "tap" }
+            let contact = correlated.first { $0.event == "contact" }
+            checks["one_drop_production_trace_parity"] = releases.count == 1
+                && releaseID != nil && touch != nil && latch != nil && contact != nil
+                && correlated.allSatisfy { $0.mode == "production" }
+                && (touch?.frame ?? UInt64.max) < (releases.first?.frame ?? 0)
+                && (latch?.frame ?? UInt64.max) == (releases.first?.frame ?? 0)
+                && (contact?.frame ?? 0) >= (releases.first?.frame ?? UInt64.max)
             // Production Right: no merge, exactly one seat event.
             liveScene.stageOneDropProductionFixture()
             fcPL = liveScene.oneDropFirstContactTotal
@@ -2365,10 +2388,11 @@ enum NativeAcceptance {
             }
             let prodSegment = Array(liveScene.dropEventLog
                 .dropFirst(logBeforeProdSeg))
-            // Shared vocabulary: the trial's phase-machine
-            // entries (slide / ready / cancel) have no
-            // production analogue and are excluded; everything
-            // else must match exactly.
+            // Shared vocabulary: the pass-2 diagnostic rows
+            // (request / slide / rejected / cancel) and the
+            // trial's phase-machine entries (ready) describe
+            // each path's own input plumbing and are excluded;
+            // the cue-event sequence must match exactly.
             let sharedVocab: Set<String> = ["tap", "release",
                 "fall", "contact", "fuse", "chain", "settle"]
             let trialSeq = trialSegment.filter {
@@ -2478,7 +2502,7 @@ enum NativeAcceptance {
             // flights grade as separate segments.
             var traceStore: [String: [MergeScene.MarbleFlightSample]] = [:]
             // Per-segment grading report, exported to
-            // grades.json. A segment with <3 pre-contact samples
+            // grades.json. A segment with <4 actual air samples
             // is INSUFFICIENT to grade (R02 gate note: short
             // falls cannot prove the acceleration trend) — it is
             // reported, not passed or failed; its contact must
@@ -2503,26 +2527,31 @@ enum NativeAcceptance {
                 var segReports: [[String: Any]] = []
                 for key in order {
                     let seg = groups[key]!
-                    let air = seg.filter {
-                        $0.phase == "air" || $0.phase == "release"
+                    let air = seg.filter { $0.phase == "air" }
+                    let starting = seg.filter {
+                        $0.phase == "release" || $0.phase == "birth"
                     }
+                    let freeFlight = starting + air
                     let resolved = seg.first(where: {
                         $0.phase == "contactResolved"
                     })
+                    let contact = seg.filter { $0.phase == "contact" }
                     var segPass = resolved != nil
                         && abs((resolved?.damping ?? 0) - 0.12) < 0.001
-                    var reason = segPass ? "ok" : "no-contact-resolved"
-                    if air.count < 3 {
+                        && starting.count == 1 && contact.count == 1
+                    var reason = segPass ? "ok" : "missing-flight-boundary"
+                    if air.count < 4 {
                         segReports.append([
                             "segment": key, "airSamples": air.count,
-                            "graded": false, "passed": segPass,
+                            "graded": false, "passed": NSNull(),
+                            "contactBoundaryPassed": segPass,
                             "reason": segPass
                                 ? "insufficient-samples" : reason])
                         if !segPass { allPass = false }
                         continue
                     }
                     graded += 1
-                    let speeds = air.map { -$0.vy }
+                    let speeds = freeFlight.map { -$0.vy }
                     for i in 1..<speeds.count
                     where speeds[i] < speeds[i - 1] - 0.5 {
                         segPass = false; reason = "speed-decrease"
@@ -2530,7 +2559,7 @@ enum NativeAcceptance {
                     if (speeds.last ?? 0) - (speeds.first ?? 0) <= 1 {
                         segPass = false; reason = "no-net-gain"
                     }
-                    for smp in air
+                    for smp in freeFlight
                     where smp.damping != 0
                         || abs(smp.visualScale - 1) > 0.001 {
                         segPass = false; reason = "damping-or-scale"

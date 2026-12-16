@@ -266,6 +266,16 @@ grades the exported traces per segment (drop × lineage depth):
 pre-contact downward speed nondecreasing within 0.5 units, net
 gain, damping 0, visual scale constant 1, per-frame
 displacement growing, contactResolved at damping 0.12.
+Pass-2 stricter gate (ChatGPT recount): only segments with
+**≥4 actual `air` samples** are graded — `release` / `birth`
+rows are flight-boundary rows, not air samples, though they
+join the speed series as the starting point. A segment must
+also show exactly one starting row and exactly one `contact`
+row, and a resolved contact at pile damping, to pass its
+boundary. A short segment is reported `graded: false`,
+`passed: null`, with `contactBoundaryPassed` carrying the
+boundary verdict — insufficient is neither a pass nor a
+physics failure, and a failed boundary still fails the run.
 Scenarios: empty-jar Spark + Ruby × centre/edge columns ×5 per
 feel, plus the populated centre cascade (two flights graded
 separately). R02's analyzer (`analyze-flight.py`) runs on the
@@ -322,7 +332,13 @@ Full native acceptance GREEN: **355/355 checks passed**, including every
   `analyze-flight.py`: physics PASS 61, FAIL 0 (1 segment ungraded —
   the Centre newborn, born in contact with the Ember below: 0
   pre-contact samples, contact still resolved at pile damping 0.12).
-  Impact speed on long falls 0 → 1230 pt/s, weakest per-step Δv +30.
+  **Correction (pass-2 recount, supersedes the figures above):**
+  the run's exported grades hold **63 segment records**; under
+  the stricter ≥4-air-sample gate the recount is **61 eligible
+  passes, 0 physics failures, 2 insufficient-airborne-sample**
+  segments (the two Centre newborns: 0 and 3 air samples — the
+  earlier count missed one record and treated release/birth
+  rows as air samples). Impact speed on long falls 0 → 1230 pt/s, weakest per-step Δv +30.
   Pacing reported separately per protocol: median frame interval
   16.67 ms (nominal), max gap ~32 ms under CI load → pacing FAIL on
   the simulator; device pacing remains [U].
@@ -332,61 +348,91 @@ Full native acceptance GREEN: **355/355 checks passed**, including every
 - **20 consecutive drops** (mixed columns/feels) passed with exactly one
   first-contact event per drop and deduped cues.
 
-## Production event-log parity (pass-2 follow-up, Dec 16)
+## Production event-log parity (pass-2, Dec 16)
 
-Production drops now write the same frame-stamped event log as the
-trial request machine. Contact / seat / fuse / chain / settle were
-already shared code (firstContact, mergeBlobs, didSimulatePhysics)
-and fired identically for production lineage orbs; the two
-field-level breaks were in `productionDropBlob` itself, and both
-are fixed without touching production gesture/tap behaviour, the
-r28 keys, or the trial machine:
+Integrated from ChatGPT's pass-2 review (`pass2-evidence.patch`,
+applied cleanly to the reviewed blobs ada77e1 / df4e65d) plus this
+lane's parity checks. The shared-actuator candidate patch was
+NOT applied and its mode stays off — that is a separate follow-on
+lane with its own input-contract decision.
 
-- The production `tap` (drop-request) entry carried `id: nil`;
-  it now carries the serial the spawn takes (`dropSerial &+ 1` at
-  emit time — the serial increments exactly once in the function,
-  at the spawn), so tap / release / fall / contact / fuse / chain /
-  settle for one production drop all read under one drop ID.
-- The production `release` entry carried no `clearanceMargin`;
-  it now stamps the measured pad clearance via
-  `gripPadClearanceMargin`, the helper extracted from
-  `commitRelease` so both paths run the identical computation
-  (pad centres from prong pivot transforms, inner edge minus the
-  released orb's edge). Production's orb edge is taken at scale 1
-  (R02 rigid full-scale spawn), matching the trial's effective
-  release scale.
+The event model is now correlated by drop ID on both paths:
 
-Acceptance (NativeAcceptance, beside the production headline
-checks): `one_drop_production_event_log_sequence` (a production
-Centre drop's shared-vocabulary segment is exactly tap → release
-→ fall → contact → fuse → contact → chain → settle, fuse at chain
-depth 1, chain at depth 2, frames nondecreasing),
-`one_drop_production_event_log_fields` (tap/release/fall/contact/
-fuse/chain/settle share the one drop ID; contact depths [0, 1];
-release carries a clearance margin; tap/release tier names agree),
-and `one_drop_production_event_log_parity_with_trial` (the trial
-and production Centre segments have identical event-name and
-chain-depth sequences over the shared vocabulary, and the trial
-release carries its margin too).
+- Every log entry carries frame, sceneTime, wallTime, and mode
+  ("trial" / "production") in addition to the original fields;
+  the JSON export adds `clearanceMarginKind` beside the
+  backward-compatible `clearanceMargin`.
+- **Production inputs reserve their ID at request time**
+  (`newProductionInputID`): a `request` diagnostic row is stamped
+  at the actual touch, a deferred travel intent logs `slide`,
+  the commit logs the `tap` latch (legacy timing preserved — the
+  latch fires at the commit, the request row is the touch
+  timestamp), and a superseded or cancelled pending intent logs
+  `cancel`; a rejected direct attempt logs `rejected`. The ID
+  reserved at request is the ID the spawn takes — the deferred
+  release inherits it (`inheritedID`), never a fresh one.
+  Diagnostic rows go through `logDropEvent` only: they never
+  fire the cue callback and never replay a sound.
+- The trial machine logs the same `request` row at request time;
+  its phase entries (slide / ready / cancel) remain its own.
+- **Fallback audio routing fixed (patch):** with no optional
+  bank attached, a non-matching seat now plays the seat cue and
+  a chain plays the merge cue at its chain step, instead of the
+  old seat-silence / combo substitution. Diagnostic rows never
+  reach this path.
+- **Clearance diagnostics corrected (patch):** the release
+  entry's margin is a NOMINAL PAD-ANCHOR clearance — for painted
+  prongs it uses the KitLayout nominal point (15,104 frame px
+  from the shoulder), not procedural pad coordinates, and it is
+  explicitly not a painted silhouette/alpha-edge measurement
+  and not a collision gate. The computation lives in the shared
+  helper `gripPadClearanceMargin` (extracted from
+  `commitRelease`), and the production release entry stamps the
+  same field via the same helper (orb edge at scale 1, the R02
+  rigid full-scale spawn) — so both paths' release entries carry
+  the identical field. The trial's 37.03 pt figure from run
+  49830165839 was computed with the old procedural coordinates
+  and is superseded by the nominal-anchor definition.
+- **Captures (patch):** `pre-release` is now requested during
+  opening (t in [0.65, 1)) while the old held orb still exists,
+  so it is a distinct frame from `release`;
+  `one_drop_pre_release_capture_distinct` asserts the ordering
+  and is folded into `one_drop_frame_sequence_captured`.
+
+Acceptance: the patch adds `one_drop_production_trace_parity`
+(production Left drop: exactly one release; its request row
+precedes it under the same ID; the tap latch shares the release
+frame; first contact at/after release; every correlated row is
+mode "production"). This lane adds, beside the production
+headline checks: `one_drop_production_event_log_sequence` (a
+production Centre drop's cue-event segment is exactly tap →
+release → fall → contact → fuse → contact → chain → settle,
+fuse at chain depth 1, chain at depth 2, frames nondecreasing),
+`one_drop_production_event_log_fields` (tap/release/fall/
+contact/fuse/chain/settle share the one drop ID; contact depths
+[0, 1]; release carries the nominal clearance; tap/release tier
+names agree), and `one_drop_production_event_log_parity_with_trial`
+(trial and production Centre segments have identical event-name
+and chain-depth sequences over the cue vocabulary, diagnostic
+and phase rows excluded; the trial release carries its margin
+too).
 
 Behaviour differences that remain, named plainly:
 
-- **Request-entry frame stamp:** the trial stamps `tap` at
-  request time and the release later, on claw arrival; production
-  stamps its single `tap` entry at the commit frame inside
-  `productionDropBlob` (a deferred production tap fires there on
-  arrival). The entry set and fields match; the stamp timing of
-  that one entry differs because production has no request phase.
-- **Phase-machine entries are trial-only:** `slide`, `ready`,
-  and `cancel` describe the trial's opening/clearing/closing
-  phases and its busy-reject requests. Production has no such
-  phases (r28: prongs open as the orb drops), so it emits none of
-  them; parity is asserted over the shared vocabulary only.
+- **Two stamps for one intent, by design:** production keeps
+  the r28 latch timing (the `tap` cue entry lands at the
+  commit frame) and gains the `request` row at the true touch
+  frame. Correlating the two is what the shared ID is for.
 - **Clearance VALUE differs by pose:** the trial measures at
-  full prong opening (37.03 pt for the held Spark in run
-  49830165839); production measures at the same formula in the
-  grip pose its release starts from, so its margin is smaller.
-  Same field, same computation, different pose — by design.
+  full prong opening; production measures with the same formula
+  in the grip pose its release starts from, so its margin is
+  smaller. Same field, same computation, different pose.
+- **Production timing itself is unchanged:** the patch
+  preserves the default production gesture/body timing (spawn,
+  then prong animation — the opening-before-spawn staging is
+  still trial-only). ChatGPT's verdict on that gap stands in
+  the pass-2 README; the shared-actuator candidate that would
+  close it is deliberately not enabled here.
 
 ## R02 vs R01 / r24 note
 

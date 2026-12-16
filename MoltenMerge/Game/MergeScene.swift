@@ -628,6 +628,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// cancelled by any direct dropBlob (drag release) or a
     /// snap/reset.
     private var pendingTapDropX: CGFloat?
+    // Only the legacy production travel intent uses this ID. It is
+    // separate from the trial actuator ID so r28 input semantics
+    // and cooldown guards are unchanged by evidence collection.
+    private var pendingProductionDropID: UInt64?
     // MARK: - One Drop (r32, ChatGPT native revision 01)
     /// True only in the staged One Drop trial (DEBUG route /
     /// stageOneDropTrial): requests there use the ZIP request
@@ -653,10 +657,13 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         var y: Double
         var tiers: String
         var chainDepth: Int
-        /// Release entries only: measured pad clearance — the
-        /// smaller horizontal gap (points) between a grip pad's
-        /// inner edge and the released orb's edge, computed from
-        /// the prong node transforms in the release frame.
+        var sceneTime: Double
+        var wallTime: Double
+        var mode: String
+        /// Release entries only: nominal PAD ANCHOR clearance — the
+        /// smaller horizontal gap (points) to a nominal contact
+        /// anchor, NOT a measured painted silhouette/alpha edge.
+        /// It is evidence only, not a collision gate.
         var clearanceMargin: Double? = nil
     }
     private(set) var dropEventLog: [DropEventLogEntry] = []
@@ -810,19 +817,31 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         reportedReady = ready
         oneDropAvailabilityChanged?(ready)
     }
-    private func emit(_ e: OneDropEvent, id: UInt64?, at point: CGPoint,
-                      tier: BlobTier? = nil,
-                      clearanceMargin: Double? = nil) {
-        oneDropEvent?(e, id, point)
+    private func logDropEvent(_ event: String, id: UInt64?, at point: CGPoint,
+                              tier: BlobTier? = nil, depth: Int = 0,
+                              clearanceMargin: Double? = nil) {
         dropEventLog.append(DropEventLogEntry(
-            event: e.rawValue, dropID: id, frame: oneDropFrame,
+            event: event, dropID: id, frame: oneDropFrame,
             x: Double(point.x), y: Double(point.y),
-            tiers: tier?.name ?? "", chainDepth: emitChainDepth,
+            tiers: tier?.name ?? "", chainDepth: depth,
+            sceneTime: lastUpdate, wallTime: clock(),
+            mode: oneDropTrialActive ? "trial" : "production",
             clearanceMargin: clearanceMargin))
-        emitChainDepth = 0
         if dropEventLog.count > 4000 {
             dropEventLog.removeFirst(dropEventLog.count - 4000)
         }
+    }
+
+    private func emit(_ e: OneDropEvent, id: UInt64?, at point: CGPoint,
+                      tier: BlobTier? = nil,
+                      clearanceMargin: Double? = nil) {
+        let depth = emitChainDepth
+        emitChainDepth = 0
+        logDropEvent(e.rawValue, id: id, at: point, tier: tier,
+                     depth: depth, clearanceMargin: clearanceMargin)
+        oneDropEvent?(e, id, point)
+        // Diagnostic request/slide/cancel/reject rows use logDropEvent,
+        // never replay a cue. Only real cue events come here.
         switch e {
         case .tap, .fall, .seat, .fuse, .chain:
             if let audio = oneDropAudio {
@@ -831,18 +850,34 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
                 switch e {
                 case .tap: SoundManager.shared.play(.click)
                 case .fall: SoundManager.shared.play(.drop)
-                // No bogus merge cue for a nonmatching seat. The optional
-                // bank provides its own metal/glass seat sample.
-                case .seat: break
+                case .seat: SoundManager.shared.play(.seat())
                 case .fuse:
                     if let tier { SoundManager.shared.play(.merge(tier: tier.rawValue)) }
-                case .chain: SoundManager.shared.play(.combo)
+                case .chain:
+                    if let tier {
+                        SoundManager.shared.play(.merge(tier: tier.rawValue,
+                                                        chainStep: max(2, depth)))
+                    }
                 default: break
                 }
             }
         default: break
         }
     }
+
+    private func newProductionInputID(at x: CGFloat) -> UInt64 {
+        dropSerial &+= 1
+        logDropEvent("request", id: dropSerial,
+                     at: CGPoint(x: x, y: dropY), tier: currentTier)
+        return dropSerial
+    }
+
+    private func cancelProductionPendingLog() {
+        guard let id = pendingProductionDropID else { return }
+        pendingProductionDropID = nil
+        logDropEvent("cancel", id: id, at: gripPoint, tier: currentTier)
+    }
+
     private var gripPoint: CGPoint { CGPoint(x: aimX, y: dropY) }
 
     private var lastUpdate: TimeInterval = 0
@@ -1425,7 +1460,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             if oneDropTrialActive {
                 beginOpening()
             } else {
-                productionDropBlob(atX: pending)
+                // Same intent ID from the original touch; do not stamp
+                // the deferred release as a new user request.
+                let id = pendingProductionDropID
+                pendingProductionDropID = nil
+                productionDropBlob(atX: pending, inheritedID: id)
             }
         }
     }
@@ -1541,6 +1580,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             return productionDropBlob(atX: aimTargetX)
         }
         pendingTapDropX = aimTargetX
+        let id = newProductionInputID(at: x)
+        pendingProductionDropID = id
+        logDropEvent("slide", id: id, at: gripPoint, tier: currentTier)
         return true
     }
 
@@ -1568,7 +1610,8 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     }
 
     @discardableResult
-    private func productionDropBlob(atX x: CGFloat) -> Bool {
+    private func productionDropBlob(atX x: CGFloat,
+                                    inheritedID: UInt64? = nil) -> Bool {
         // Package K: no drops into a frozen Quench board (the
         // VoiceOver action reached here past the gesture guards).
         // A direct drop attempt supersedes any queued tap
@@ -1577,22 +1620,24 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // r28 re-review B3: a cooldown-rejected drag release
         // previously left the stale tap live).
         pendingTapDropX = nil
-        guard productionInputReady else { return false }
+        // If a new direct input supersedes a queued travel request,
+        // close the old diagnostic transaction even if this is rejected.
+        if inheritedID == nil { cancelProductionPendingLog() }
+        let id = inheritedID ?? newProductionInputID(at: x)
+        guard productionInputReady else {
+            logDropEvent("rejected", id: id,
+                         at: CGPoint(x: x, y: dropY), tier: currentTier)
+            return false
+        }
         lastDropAt = clock()
         // A committed production release starts a fresh cascade
         // counter; the spawn below tags a new One Drop lineage
         // clip so first-contact/chain cues follow the ZIP event
         // contract without changing r28 motion.
         oneDropLastCascadeMerges = 0
-        // Log parity with the trial machine (pass-2 follow-up):
-        // the request entry carries the serial the spawn below
-        // takes — dropSerial increments exactly once in this
-        // function, at the spawn — so a production log segment
-        // reads tap -> release -> fall -> contact -> fuse/chain
-        // -> settle under one drop ID, the trial's field shape.
-        // (Was id: nil — the production log's one field break.)
-        emit(.tap, id: dropSerial &+ 1, at: CGPoint(x: aimX, y: dropY),
-             tier: currentTier)
+        // Legacy latch timing remains at the commit. The earlier
+        // "request" row is the actual touch timestamp.
+        emit(.tap, id: id, at: gripPoint, tier: currentTier)
 
         // Review §4C: a new drop begins a new cascade — the chain
         // resets here, so rapid independent drops cannot fabricate a
@@ -1627,23 +1672,22 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let blob = BlobNode(tier: currentTier, theme: theme)
         blob.position = CGPoint(x: spawnX, y: dropY)
         world.addChild(blob)
-        dropSerial &+= 1
-        blob.oneDropID = dropSerial
+        blob.oneDropID = id
         blob.beginMarbleFlight()
-        activeClip = dropSerial
-        // Release entry carries the same measured pad-clearance
-        // field as the trial's commitRelease (shared helper,
-        // log parity). The released orb is full-scale (R02
-        // rigid spawn), so its edge is tier.radius at scale 1.
-        // The prong POSE differs by design — production
-        // releases from the grip pose and the prongs swing
-        // open as the orb falls (r28), where the trial
-        // measures at full opening — so the value differs;
-        // the field and its computation are the same.
-        emit(.release, id: dropSerial, at: blob.position, tier: blob.tier,
+        activeClip = id
+        // Release entry carries the same nominal pad-anchor
+        // clearance field as the trial's commitRelease (shared
+        // helper, log parity). The released orb is full-scale
+        // (R02 rigid spawn), so its edge is tier.radius at
+        // scale 1. The prong POSE differs by design —
+        // production releases from the grip pose and the
+        // prongs swing open as the orb falls (r28), where the
+        // trial measures at full opening — so the value
+        // differs; the field and its computation are the same.
+        emit(.release, id: id, at: blob.position, tier: blob.tier,
              clearanceMargin: gripPadClearanceMargin(
                 tier: blob.tier, scale: 1, origin: blob.position))
-        emit(.fall, id: dropSerial, at: blob.position, tier: blob.tier)
+        emit(.fall, id: id, at: blob.position, tier: blob.tier)
         recordMarbleFlight(blob, phase: "release")
         // R02 (supersedes r24 release-continuity IN THE DROP
         // PATH, a deliberate ChatGPT-directed change): the visual
@@ -1713,6 +1757,8 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         dropSerial &+= 1
         requestID = dropSerial
         releaseFeel = dropFeel // changing A/B mid-drop cannot retime it
+        logDropEvent("request", id: requestID,
+                     at: CGPoint(x: x, y: dropY), tier: currentTier)
         emit(.tap, id: requestID, at: gripPoint, tier: currentTier)
         Haptics.light()
         if reduceMotion {
@@ -1766,10 +1812,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
                 held.setScale(openingGripScale
                     + (1 - openingGripScale) * blend)
             }
-            if t >= 1 {
-                requestOneDropCapture("pre-release")
-                commitRelease()
-            }
+            // The old capture queued pre-release AND release in the
+            // same update and rendered both after spawn. Only request
+            // pre-release while the old held body still exists.
+            if t >= 0.65 && t < 1 { requestOneDropCapture("pre-release") }
+            if t >= 1 { commitRelease() }
         case .clearing:
             // Do not close through the previous orb: wait until its body
             // has physically left the grip (or been consumed by a merge).
@@ -1799,25 +1846,36 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
     }
 
-    /// Measured pad clearance for a release log entry: pad
-    /// centres from the prong pivots' live transforms (pad
-    /// local = tip (∓27, -52) inset 4pt toward centre, +3 up),
-    /// inner edge minus the released orb's edge at its release
-    /// scale. Shared by the trial release (commitRelease) and
-    /// the production release (productionDropBlob) so both
-    /// paths stamp the identical field (log parity, pass-2
-    /// follow-up). Nil when the prong nodes are absent.
+    /// Nominal pad-anchor clearance for a release log entry
+    /// (pass-2 corrected diagnostics): for painted prongs, the
+    /// KitLayout nominal point (15,104 frame px from the
+    /// left/right shoulder), not fallback procedural pad
+    /// coordinates in scene points; inner edge minus the
+    /// released orb's edge at its release scale. This is a
+    /// nominal horizontal margin only — NOT a measured painted
+    /// silhouette/alpha edge, and not a collision gate. Shared
+    /// by the trial release (commitRelease) and the production
+    /// release (productionDropBlob) so both paths stamp the
+    /// identical field (log parity). Nil when the prong nodes
+    /// are absent.
     private func gripPadClearanceMargin(tier: BlobTier, scale: CGFloat,
                                         origin: CGPoint) -> Double? {
         guard let dropper = dropperNode,
               let pl = dropper.childNode(withName: "//prongL"),
               let pr = dropper.childNode(withName: "//prongR")
         else { return nil }
-        let padL = pl.convert(CGPoint(x: -23, y: -49), to: self)
-        let padR = pr.convert(CGPoint(x: 23, y: -49), to: self)
+        let painted = dropper.childNode(withName: "//paintedClaw") != nil
+        let s = KitLayout.scale(screenWidth: size.width)
+        let left = painted ? CGPoint(x: 15 * s, y: -104 * s)
+                           : CGPoint(x: -23, y: -49)
+        let right = painted ? CGPoint(x: -15 * s, y: -104 * s)
+                            : CGPoint(x: 23, y: -49)
+        let padL = pl.convert(left, to: self)
+        let padR = pr.convert(right, to: self)
         let orbR = Double(tier.radius * scale)
-        let gapL = Double(origin.x - padL.x) - 2.5 - orbR
-        let gapR = Double(padR.x - origin.x) - 2.5 - orbR
+        let padInset: Double = painted ? 0 : 2.5
+        let gapL = Double(origin.x - padL.x) - padInset - orbR
+        let gapR = Double(padR.x - origin.x) - padInset - orbR
         return min(gapL, gapR)
     }
 
@@ -1861,8 +1919,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         aimTargetX = min(max(aimX, jarLeft + inset), jarRight - inset)
         dropPhase = .clearing
         phaseTime = 0
-        // Measured pad clearance (fold-in gap 4), computed by
-        // the helper the production release shares (log parity).
+        // Nominal pad-anchor clearance (pass-2 corrected
+        // diagnostics), computed by the helper the production
+        // release shares (log parity).
         let padMargin = gripPadClearanceMargin(
             tier: tier, scale: scale, origin: origin)
         requestOneDropCapture("release")
@@ -1877,6 +1936,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     func cancelOneDrop(rebuild: Bool = true) {
         let wasBusy = dropPhase != nil || pendingTapDropX != nil
         let id = requestID
+        cancelProductionPendingLog()
         pendingTapDropX = nil
         dropPhase = nil
         requestID = nil
@@ -1886,7 +1946,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         if wasBusy {
             if rebuild { replaceGripContents() }
             guideLine?.isHidden = false
-            emit(.cancel, id: id, at: gripPoint)
+            // Legacy-production cancellation already logged its
+            // own correlated diagnostic row above; avoid nil-ID noise.
+            if let id { emit(.cancel, id: id, at: gripPoint) }
         }
         reportDropReady()
     }
@@ -3172,10 +3234,13 @@ extension MergeScene {
             var dict: [String: Any] = [
                 "event": entry.event, "frame": entry.frame,
                 "x": entry.x, "y": entry.y,
-                "tiers": entry.tiers, "chainDepth": entry.chainDepth]
+                "tiers": entry.tiers, "chainDepth": entry.chainDepth,
+                "sceneTime": entry.sceneTime, "wallTime": entry.wallTime,
+                "mode": entry.mode]
             if let id = entry.dropID { dict["dropID"] = Int(id) }
             if let m = entry.clearanceMargin {
-                dict["clearanceMargin"] = m
+                dict["clearanceMargin"] = m // backward-compatible field
+                dict["clearanceMarginKind"] = "nominal-pad-anchor-not-alpha-edge"
             }
             return dict
         }
