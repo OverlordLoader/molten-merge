@@ -2677,7 +2677,7 @@ enum NativeAcceptance {
             var runAccepted = 0
             for i in 0..<20 {
                 var ready = false
-                for _ in 0..<500 {
+                for _ in 0..<1000 {
                     if liveScene.canAcceptDropRequest() {
                         ready = true
                         break
@@ -2692,14 +2692,30 @@ enum NativeAcceptance {
                     break
                 }
             }
-            let runSettled = await waitOneDropSettled(
-                firstContactsBefore: runFCStart)
+            // Settle with retries: each waitOneDropSettled call
+            // re-baselines its merge-stability window, so a late
+            // pile merge restarts one window instead of failing
+            // the probe (run 49898017750 flaked here after two
+            // green runs; the sub-counts are exported below so a
+            // real shortfall is distinguishable from a settle
+            // timeout).
+            var runSettled = false
+            for _ in 0..<3 where !runSettled {
+                runSettled = await waitOneDropSettled(
+                    firstContactsBefore: runFCStart)
+            }
             let runRows = Array(liveScene.dropEventLog
                 .dropFirst(runLogStart))
             let runReleases = runRows.filter { $0.event == "release" }
             let runContacts0 = runRows.filter {
                 $0.event == "contact" && $0.chainDepth == 0
             }
+            actuatorABReport["twenty_accepted"] = runAccepted
+            actuatorABReport["twenty_releases"] = runReleases.count
+            actuatorABReport["twenty_distinct_ids"] =
+                Set(runReleases.compactMap { $0.dropID }).count
+            actuatorABReport["twenty_contacts0"] = runContacts0.count
+            actuatorABReport["twenty_settled"] = runSettled
             checks["one_drop_production_twenty_consecutive_drops"] =
                 runAccepted == 20 && runSettled
                 && runReleases.count == 20
