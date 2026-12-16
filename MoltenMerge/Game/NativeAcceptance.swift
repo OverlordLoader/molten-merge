@@ -2155,11 +2155,11 @@ enum NativeAcceptance {
 
             // ---- Fold-in evidence (Dec 16 00:45 checklist) ----
 
-            // Quarter-speed frame sequence of the centre cascade:
-            // scene.speed slows PLAYBACK of the same simulation;
-            // physics parameters are unaltered.
+            // Frame sequence of the centre cascade at NORMAL
+            // simulation speed (R02 evidence rule: quarter-speed
+            // review replays the recording at 0.25x; the scene
+            // speed is never set to 0.25).
             liveScene.dropFeel = .crisp
-            liveScene.speed = 0.25
             liveScene.oneDropCaptureArmed = true
             liveScene.stageOneDropFixture()
             _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(1))
@@ -2174,7 +2174,6 @@ enum NativeAcceptance {
                     break
                 }
             }
-            liveScene.speed = 1
             liveScene.oneDropCaptureArmed = false
             let frameNames = Set(liveScene.oneDropFrameIndex
                 .compactMap { $0["name"] as? String })
@@ -2368,67 +2367,140 @@ enum NativeAcceptance {
             checks["one_drop_ready_coherence"] = coherenceOK
                 && sawBusy && sawReady && pairOK
 
-            // Fall acceleration (Henry Dec 16 02:40 — the falling
-            // orb must accelerate like a marble, no damping until
-            // first contact): production scene, empty jar, Spark
-            // dropped at centre; the scene samples (frame, vy, y)
-            // every frame until first contact. Assert |vy|
-            // monotonically non-decreasing (1% per-step epsilon)
-            // and impact speed >= 90% of sqrt(2 * g * distance)
-            // with the scene's effective gravity in pt/s^2
-            // (|gravity.dy| x 100, the SpriteKit point scale).
-            var fallReport: [String: Any] = [:]
-            for heavy in [false, true] {
-                liveScene.dropFeel = heavy ? .heavy : .crisp
-                liveScene.reset()
-                liveScene.setHeldTiers(current: .spark, next: .spark)
-                liveScene.setAimX(liveScene.oneDropColumnX(1),
-                                  animated: false)
-                liveScene.beginOneDropFallSampling()
-                _ = liveScene.tapDrop(
-                    atX: liveScene.oneDropColumnX(1))
-                for _ in 0..<200
-                where liveScene.oneDropFallSamplingArmed {
-                    try? await Task.sleep(for: .milliseconds(16))
+            // Marble Flight traces (R02, supersedes the interim
+            // hand-rolled velocity sampler): the scene's opt-in
+            // trace observer buffers MarbleFlightSamples; segments
+            // (dropID x depth) are graded on pre-contact samples
+            // only — downward speed nondecreasing within 0.5
+            // units, net gain, damping 0, visual scale constant
+            // 1, per-frame displacement growing — and each
+            // segment must end in a contactResolved at pile
+            // damping 0.12. Empty-jar long falls: Spark + Ruby,
+            // centre + both edge columns, x5, Crisp and Heavy;
+            // then the populated centre cascade, whose two free
+            // flights grade as separate segments.
+            var traceStore: [String: [MergeScene.MarbleFlightSample]] = [:]
+            func gradeSegments(
+                _ samples: [MergeScene.MarbleFlightSample]
+            ) -> Bool {
+                var order: [String] = []
+                var groups: [String: [MergeScene.MarbleFlightSample]] = [:]
+                for smp in samples {
+                    let key = "\(smp.dropID):\(smp.depth)"
+                    if groups[key] == nil { order.append(key) }
+                    groups[key, default: []].append(smp)
                 }
-                let samples = liveScene.oneDropFallSamples
-                let vys = samples.map {
-                    abs($0["vy"] as? Double ?? 0)
-                }
-                var monotone = samples.count >= 8
-                if monotone {
-                    for i in 1..<vys.count
-                    where vys[i] < vys[i - 1] * 0.99 {
-                        monotone = false
+                guard !order.isEmpty else { return false }
+                for key in order {
+                    let seg = groups[key]!
+                    let air = seg.filter {
+                        $0.phase == "air" || $0.phase == "release"
+                    }
+                    guard air.count >= 3,
+                          let resolved = seg.first(where: {
+                              $0.phase == "contactResolved"
+                          }),
+                          abs(resolved.damping - 0.12) < 0.001
+                    else { return false }
+                    let speeds = air.map { -$0.vy }
+                    for i in 1..<speeds.count
+                    where speeds[i] < speeds[i - 1] - 0.5 {
+                        return false
+                    }
+                    guard (speeds.last ?? 0) - (speeds.first ?? 0) > 1
+                    else { return false }
+                    for smp in air
+                    where smp.damping != 0
+                        || abs(smp.visualScale - 1) > 0.001 {
+                        return false
+                    }
+                    if air.count >= 3 {
+                        let firstDisp = air[0].y - air[1].y
+                        let lastDisp = air[air.count - 2].y
+                            - air[air.count - 1].y
+                        if lastDisp < firstDisp - 0.01 { return false }
                     }
                 }
-                let distance = (samples.first?["y"] as? Double ?? 0)
-                    - (samples.last?["y"] as? Double ?? 0)
-                let g = abs(Double(liveScene.physicsWorld
-                    .gravity.dy)) * 100
-                let predicted = (2 * g * max(0, distance))
-                    .squareRoot()
-                let impact = vys.last ?? 0
-                let fallOK = monotone && predicted > 0
-                    && impact >= 0.9 * predicted
-                fallReport[heavy ? "heavy" : "crisp"] = [
-                    "samples": samples, "monotone": monotone,
-                    "distance": distance, "gravityPtS2": g,
-                    "predictedImpact": predicted,
-                    "impactSpeed": impact,
-                    "impactRatio": predicted > 0
-                        ? impact / predicted : 0,
-                    "passed": fallOK]
-                checks[heavy ? "one_drop_fall_acceleration_heavy"
-                             : "one_drop_fall_acceleration"] = fallOK
+                return true
             }
-            if let data = try? JSONSerialization.data(
-                withJSONObject: fallReport,
-                options: [.prettyPrinted, .sortedKeys]) {
-                let folder = FileManager.default.urls(
-                    for: .documentDirectory, in: .userDomainMask)[0]
-                try? data.write(to: folder.appendingPathComponent(
-                    "fall-velocity.json"))
+            func tracedDrop(scenario: String, tier: BlobTier,
+                            column: Int, fixture: Bool,
+                            expectChain: Bool) async {
+                var buffer: [MergeScene.MarbleFlightSample] = []
+                if fixture {
+                    liveScene.stageOneDropProductionFixture()
+                } else {
+                    liveScene.reset()
+                    liveScene.setHeldTiers(current: tier,
+                                           next: .spark)
+                    liveScene.setAimX(
+                        liveScene.oneDropColumnX(column),
+                        animated: false)
+                }
+                liveScene.marbleFlightTrace = { buffer.append($0) }
+                _ = liveScene.tapDrop(
+                    atX: liveScene.oneDropColumnX(column))
+                for _ in 0..<200 {
+                    try? await Task.sleep(for: .milliseconds(16))
+                    let depth0 = buffer.contains {
+                        $0.phase == "contactResolved" && $0.depth == 0
+                    }
+                    let depth1 = buffer.contains {
+                        $0.phase == "contactResolved" && $0.depth == 1
+                    }
+                    if depth0 && (!expectChain || depth1) { break }
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+                liveScene.marbleFlightTrace = nil
+                traceStore[scenario, default: []]
+                    .append(contentsOf: buffer)
+            }
+            var crispFallOK = true
+            var heavyFallOK = true
+            for heavy in [false, true] {
+                liveScene.dropFeel = heavy ? .heavy : .crisp
+                for tier in [BlobTier.spark, .ruby] {
+                    for column in [1, 0, 2] {
+                        for _ in 0..<5 {
+                            await tracedDrop(
+                                scenario: "empty-\(heavy ? "heavy" : "crisp")-\(tier.name)-c\(column)",
+                                tier: tier, column: column,
+                                fixture: false, expectChain: false)
+                        }
+                    }
+                }
+                let feelSamples = traceStore
+                    .filter { $0.key.hasPrefix(
+                        "empty-\(heavy ? "heavy" : "crisp")") }
+                    .values.flatMap { $0 }
+                if heavy {
+                    heavyFallOK = gradeSegments(feelSamples)
+                } else {
+                    crispFallOK = gradeSegments(feelSamples)
+                }
+            }
+            liveScene.dropFeel = .crisp
+            await tracedDrop(scenario: "center-populated-crisp",
+                             tier: .spark, column: 1,
+                             fixture: true, expectChain: true)
+            crispFallOK = crispFallOK && gradeSegments(
+                traceStore["center-populated-crisp"] ?? [])
+            checks["one_drop_fall_acceleration"] = crispFallOK
+            checks["one_drop_fall_acceleration_heavy"] = heavyFallOK
+            // Export the traces for the pass-2 package (the R02
+            // analyzer runs on these files).
+            let tracesDir = FileManager.default.urls(
+                for: .documentDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("traces", isDirectory: true)
+            try? FileManager.default.createDirectory(
+                at: tracesDir, withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            for (name, samples) in traceStore {
+                if let data = try? encoder.encode(samples) {
+                    try? data.write(to: tracesDir
+                        .appendingPathComponent("\(name).json"))
+                }
             }
             liveScene.dropFeel = savedDropFeel
             live.startClassicRun()

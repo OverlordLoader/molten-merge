@@ -202,53 +202,85 @@ heavy cancel before release (no spawn), reduced-motion release
 only, cancel does not spawn. The full log is written to
 `one-drop-event-log.json` in the smoke artifacts.
 
-## Fall feel: the marble fix (Henry Dec 16 02:40)
+## Fall feel: Marble Flight (R02, supersedes the interim fix)
 
-Henry, playing the web playtest: "when they fall, they slow
-down, they don't actually fall smoothly like it would be a
-marble." The same defect was in native: `BlobNode` set
-`physicsBody.linearDamping = 0.12`, and SpriteKit damping decays
-velocity every step, so acceleration flattened as the fall went
-on instead of growing monotonically.
+Henry, Dec 16 02:40: "when they fall, they slow down, they
+don't actually fall smoothly like it would be a marble."
+ChatGPT Revision 02 ("Marble Flight") was integrated adapted on
+top of the interim damping fix; where they differ, R02 wins.
 
-**Before → after:** with damping 0.12 the falling orb's
-acceleration decayed ~11% per second (e^(−0.12t)) and over the
-~1 s full-height fall it reached only ≈94% of the undamped
-impact speed — visibly, it stopped accelerating. Now the falling
-orb flies with `linearDamping = 0` from release until its first
-contact, where 0.12 is restored so pile settle behaviour
-(friction 0.45, restitution 0.1, sleep) is unchanged. Applied at
-both spawn sites (`commitRelease`, `productionDropBlob`); the
-restore rides the existing first-contact hook. Newborn orbs from
-merges are born at contact and keep 0.12 from birth; fixture
-orbs unchanged. Gravity, restitution and friction values were
-NOT changed.
+What R02 changed vs R01 and vs the interim fix:
 
-**Fall-speed audit (everything else that could eat the fall):**
+- **Damping schedule** — same endpoints, now structural:
+  `BlobNode.beginMarbleFlight()` (damping 0, precise collision,
+  gravity on) at release and for drop-owned merge products;
+  `finishMarbleFlight()` (pile damping 0.12 restored) inside
+  first contact, guarded once. Plus the survivor rule: queued
+  contacts resolve each surviving body independently, so a body
+  whose partner was consumed by a merge never keeps 0 damping
+  after its own contact.
+- **Airborne scale REMOVED (supersedes r24 release continuity
+  in the drop path — a deliberate ChatGPT-directed change, to
+  be flagged in the pass-2 return).** R01 scaled the visual
+  0.88→1.0 during the fall (75 ms trial / 160 ms production);
+  the easing rim expansion read as slowing and mismatched the
+  full-size collider. Now the grip→full transition completes in
+  the LAST 35% of claw opening, pre-release (trial), and the
+  production spawn is rigid at full scale. Flight art is rigid
+  at constant diameter in both paths. The pre-release expansion
+  still owes the pad-clearance visual check, especially Ruby.
+- **Merge products rigid for drop-owned merges**: no
+  0.97→1.05→1 elastic scale on products of the active drop's
+  lineage (they begin their own marble flight); unowned/demo
+  merges keep the old pop. Birth momentum stays damped
+  inelastic; burst/glow stay at the contact point.
+- **Shockwave exclusion**: the merge shockwave no longer
+  impulses bodies still awaiting first contact (a synthetic
+  upward/horizontal impulse was a genuine mid-flight brake).
+  Contacted pile neighbours unchanged. Shuffle is explicitly
+  exempt and trace-marked (`phase: "shuffle"`).
+- **Telemetry**: `MarbleFlightSample` trace observer
+  (`scene.marbleFlightTrace`, nil = zero collection on the
+  normal path; buffered, no print/IO in the callback), sampled
+  after physics and before contact mutation; the contact frame
+  is marked and excluded from grading. This supersedes the
+  interim hand-rolled velocity sampler, which was removed.
+- **Evidence method**: falls are recorded at simulation speed
+  1×; quarter-speed review replays the RECORDING at 0.25×. The
+  scene speed is never set to 0.25 for evidence (the earlier
+  frame-sequence capture now runs at 1×).
 
-- Position tweens on the falling orb: NONE. The only SKAction at
-  release scales the visual child (grip-scale settle); the body
-  is physics-driven from the spawn frame.
-- Velocity clamps: NONE on the falling orb. The per-frame blob
-  loops in `update()`/`didSimulatePhysics` only READ velocity
-  (danger proximity, settle detection). Velocity writes exist
-  only in the density-fixture deal (zeroing staged orbs), the
-  Quench drag (a held orb, not a falling one), and merge-time
-  code (shockwave impulses and the newborn's damped parent
-  momentum — all post-contact by construction).
-- Gravity: `physicsWorld.gravity` is `MergeGame.baseGravity`
-  (−12, ≈1200 pt/s²), scaled upward only while chain heat burns
-  (a post-merge state; a fresh drop falls at base gravity).
-- Angular damping: present on bodies but irrelevant to the
-  vertical fall read; untouched.
+Gravity was NOT raised; restitution 0.1, friction 0.45 and the
+settle threshold are unchanged.
 
-**Evidence:** `one_drop_fall_acceleration` (+ `_heavy`) in
-NativeAcceptance — the scene samples the falling orb's
-(frame, vy, y) every frame from release to first contact in an
-empty production lane; the check asserts |vy| monotonically
-non-decreasing (≤1% per-step epsilon) and impact speed ≥ 90% of
-√(2·g·distance). The full series for both feels is written to
-`fall-velocity.json` in the pass-2 package.
+**Fall-speed audit (re-checked under R02):** no position
+tweens on the falling orb (the only release-time action was the
+airborne scale, now removed); no velocity clamps on the falling
+orb (per-frame loops read velocity only; writes exist only in
+the fixture deal, the Quench drag, and post-contact merge
+code); gravity is `MergeGame.baseGravity` (−12), scaled only
+while chain heat burns (post-merge state).
+
+**Acceptance:** `one_drop_fall_acceleration` (+ `_heavy`)
+grades the exported traces per segment (drop × lineage depth):
+pre-contact downward speed nondecreasing within 0.5 units, net
+gain, damping 0, visual scale constant 1, per-frame
+displacement growing, contactResolved at damping 0.12.
+Scenarios: empty-jar Spark + Ruby × centre/edge columns ×5 per
+feel, plus the populated centre cascade (two flights graded
+separately). R02's analyzer (`analyze-flight.py`) runs on the
+exported traces in the pass-2 package; its pacing verdict is
+reported separately from the physics verdict. R02 regression
+probes: `marble_release_rigid_no_air_damping`,
+`marble_contact_restores_pile_damping`,
+`marble_reduced_motion_same_flight`,
+`marble_shockwave_does_not_brake_free_flight`,
+`marble_contacted_neighbour_retains_shockwave`,
+`marble_owned_product_starts_rigid_free_flight`.
+
+Caveat (R02's own): the exact onboard cause of Henry's
+observation is unconfirmed until the trace and Henry's eyes
+agree; nothing here claims the feel is fixed — improving only.
 
 ## Honest unverified list
 

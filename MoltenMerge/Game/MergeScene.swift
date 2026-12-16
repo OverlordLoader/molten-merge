@@ -60,7 +60,8 @@ final class BlobNode: SKNode {
     // of the same released orb get the brighter chain cue.
     var oneDropID: UInt64?
     var oneDropDepth = 0
-    var needsFirstContact = false
+    private(set) var needsFirstContact = false
+    static let pileDamping: CGFloat = 0.12
     var quietTime: TimeInterval = 0
     var didSettle = false
 
@@ -80,12 +81,31 @@ final class BlobNode: SKNode {
         // check — dense and still, not dead.
         body.restitution = 0.1
         body.friction = 0.45
-        body.linearDamping = 0.12
+        body.linearDamping = Self.pileDamping
         body.allowsRotation = false
         physicsBody = body
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    // R02 Marble Flight: only a newly released body (or a
+    // drop-owned merge product) is in free flight — zero damping,
+    // precise collision, gravity on. The rest of the pile keeps
+    // its previous feel.
+    func beginMarbleFlight() {
+        needsFirstContact = true
+        physicsBody?.linearDamping = 0
+        physicsBody?.affectedByGravity = true
+        physicsBody?.usesPreciseCollisionDetection = true
+    }
+
+    // First contact ends the flight exactly once: pile damping
+    // (0.12) and normal collision precision return.
+    func finishMarbleFlight() {
+        needsFirstContact = false
+        physicsBody?.linearDamping = Self.pileDamping
+        physicsBody?.usesPreciseCollisionDetection = false
+    }
 
     static func makeVisual(tier: BlobTier, theme: BlobTheme) -> SKNode {
         let node = GlassRenderer.mergeBlobNode(radius: tier.radius, tier: tier, theme: theme)
@@ -644,17 +664,6 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     // DEBUG frame-sequence capture (fold-in evidence): event hooks
     // request named frames; they render at the end of the same
     // update into Documents/one-drop-frames/ with a frame index.
-    /// Fall-velocity evidence (Henry Dec 16 02:40 fix): while
-    /// armed, update() records the falling orb's (frame, vy, y)
-    /// every frame until its first contact appends the impact
-    /// sample and disarms.
-    var oneDropFallSamplingArmed = false
-    private(set) var oneDropFallSamples: [[String: Any]] = []
-    func beginOneDropFallSampling() {
-        oneDropFallSamples = []
-        oneDropFallSamplingArmed = true
-    }
-
     /// Fold-in evidence: centre-cascade attempt records, set by
     /// NativeAcceptance and written into one-drop-event-log.json.
     var oneDropCenterAttempts: [[String: Any]] = []
@@ -710,11 +719,75 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// If absent, existing SoundManager cues remain in use.
     var oneDropAudio: ((OneDropEvent, BlobTier?) -> Void)?
     var oneDropAvailabilityChanged: ((Bool) -> Void)?
+
+    /// R02 Marble Flight telemetry. Opt-in device evidence: the
+    /// observer is nil on the normal path (zero collection, no
+    /// per-frame print/IO). When set, samples are buffered by the
+    /// host and exported after the test.
+    struct MarbleFlightSample: Codable {
+        let dropID: UInt64
+        let depth: Int
+        let frame: UInt64
+        let phase: String
+        let sceneTime: Double
+        let wallTime: Double
+        let rawFrameDT: Double
+        let x: Double
+        let y: Double
+        let vx: Double
+        let vy: Double
+        let visualScale: Double
+        let damping: Double
+        let gravityY: Double
+        let sceneSpeed: Double
+        let physicsSpeed: Double
+    }
+    var marbleFlightTrace: ((MarbleFlightSample) -> Void)?
+    private var rawFrameDT: TimeInterval = 0
+
+    private func recordMarbleFlight(_ blob: BlobNode, phase: String) {
+        guard let sink = marbleFlightTrace,
+              let id = blob.oneDropID, let body = blob.physicsBody
+        else { return }
+        sink(MarbleFlightSample(
+            dropID: id, depth: blob.oneDropDepth, frame: oneDropFrame,
+            phase: phase, sceneTime: lastUpdate, wallTime: clock(),
+            rawFrameDT: rawFrameDT, x: Double(blob.position.x),
+            y: Double(blob.position.y), vx: Double(body.velocity.dx),
+            vy: Double(body.velocity.dy),
+            visualScale: Double(
+                blob.childNode(withName: "visual")?.xScale ?? 1),
+            damping: Double(body.linearDamping),
+            gravityY: Double(physicsWorld.gravity.dy),
+            sceneSpeed: Double(speed),
+            physicsSpeed: Double(physicsWorld.speed)))
+    }
+
+    private func traceFlightAfterPhysics() {
+        guard marbleFlightTrace != nil else { return }
+        // didBegin already observed these actual contacts. The
+        // contact frame's velocity is post-solver, so it is
+        // marked "contact" and never graded as free flight.
+        var touched = Set<ObjectIdentifier>()
+        for hit in contactHits {
+            touched.insert(ObjectIdentifier(hit.a))
+            if let b = hit.b { touched.insert(ObjectIdentifier(b)) }
+        }
+        for case let blob as BlobNode in world.children
+        where blob.needsFirstContact {
+            recordMarbleFlight(blob, phase: touched.contains(
+                ObjectIdentifier(blob)) ? "contact" : "air")
+        }
+    }
     var dropFeel: DropFeel = .crisp
     private enum DropPhase: Equatable { case opening, clearing, closing }
     private var dropPhase: DropPhase?
     private var phaseTime: TimeInterval = 0
     private var releaseFeel: DropFeel = .crisp
+    /// Held-orb scale captured when the prongs start opening;
+    /// the grip→full transition completes inside the opening
+    /// (R02), never during flight.
+    private var openingGripScale: CGFloat = 1
     private var dropSerial: UInt64 = 0
     private var requestID: UInt64?
     private var activeClip: UInt64?
@@ -1549,24 +1622,18 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         world.addChild(blob)
         dropSerial &+= 1
         blob.oneDropID = dropSerial
-        blob.needsFirstContact = true
-        // Marble fall (see commitRelease): undamped until first
-        // contact, then the pile's 0.12 settle damping returns.
-        blob.physicsBody?.linearDamping = 0
-        blob.physicsBody?.usesPreciseCollisionDetection = true
+        blob.beginMarbleFlight()
         activeClip = dropSerial
         emit(.release, id: dropSerial, at: blob.position, tier: blob.tier)
         emit(.fall, id: dropSerial, at: blob.position, tier: blob.tier)
-        if !reduceMotion, let visual = blob.childNode(withName: "visual") {
-            // Release continuity: the held orb displayed at 0.88
-            // grip scale, so the dropped orb starts at 0.88 and
-            // settles to full size — no shrink-pop on release
-            // (the old 0.6 start visibly shrank the orb).
-            visual.setScale(ClawParams.standard.gripScale)
-            let settle = SKAction.scale(to: 1.0, duration: 0.16)
-            settle.timingMode = .easeOut
-            visual.run(settle)
-        }
+        recordMarbleFlight(blob, phase: "release")
+        // R02 (supersedes r24 release-continuity IN THE DROP
+        // PATH, a deliberate ChatGPT-directed change): the visual
+        // spawns RIGID at full scale — the old grip-scale 0.88
+        // start + 0.16s ease-out settle during the fall was part
+        // of the "slowing" read (rim expansion easing out) and
+        // mismatched the full-size collider. Spawn position
+        // continuity (displayed aim mid-flight) is unchanged.
 
         Haptics.light()
 
@@ -1656,6 +1723,8 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         aimTargetX = aimX // freeze the hinge and orb together
         dropPhase = .opening
         phaseTime = 0
+        openingGripScale = dropperNode?
+            .childNode(withName: "//heldOrb")?.xScale ?? 1
         guideLine?.isHidden = true
     }
 
@@ -1668,6 +1737,17 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         case .opening:
             let t = reduceMotion ? 1 : min(1, phaseTime / releaseFeel.opening)
             GlassRenderer.setClawOpening(dropperNode, fraction: CGFloat(t))
+            // R02: finish the grip→full-size handoff in the LAST
+            // 35% of opening, after the pads have largely swung
+            // out — pre-release, so the flight art is rigid at
+            // constant diameter. Reduced motion commits the same
+            // full-size pair (t == 1 → blend == 1).
+            let u = CGFloat(max(0, min(1, (t - 0.65) / 0.35)))
+            let blend = u * u * (3 - 2 * u)
+            if let held = dropperNode?.childNode(withName: "//heldOrb") {
+                held.setScale(openingGripScale
+                    + (1 - openingGripScale) * blend)
+            }
             if t >= 1 {
                 requestOneDropCapture("pre-release")
                 commitRelease()
@@ -1715,22 +1795,15 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let blob = BlobNode(tier: tier, theme: theme)
         blob.position = origin
         blob.oneDropID = id
-        blob.needsFirstContact = true
-        // Marble fall (Henry Dec 16 02:40): no linear damping
-        // until first contact — damping decays acceleration
-        // toward a terminal velocity and the fall reads as
-        // slowing down. Restored in firstContact.
-        blob.physicsBody?.linearDamping = 0
-        blob.physicsBody?.usesPreciseCollisionDetection = true
-        if let visual = blob.childNode(withName: "visual") {
-            visual.setScale(scale)
-            if !reduceMotion {
-                let expand = SKAction.scale(to: 1, duration: 0.075)
-                expand.timingMode = .easeOut
-                visual.run(expand, withKey: "releaseScale")
-            }
-        }
+        blob.beginMarbleFlight()
+        blob.physicsBody?.velocity = .zero
+        // Rigid visual at the same full scale as the last grip
+        // frame (the opening blend already completed the
+        // grip→full transition). Gravity is the only ordinary
+        // in-flight motion — no airborne scale action.
+        blob.childNode(withName: "visual")?.setScale(scale)
         world.addChild(blob)
+        recordMarbleFlight(blob, phase: "release")
         releasedBlob = blob
         activeClip = id
         lastDropAt = clock()
@@ -1820,6 +1893,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             let dvy = Double(rng.next() % 10_000) / 10_000 * 30
             body.applyImpulse(CGVector(dx: body.mass * CGFloat(dvx),
                                        dy: body.mass * CGFloat(dvy)))
+            if blob.needsFirstContact {
+                recordMarbleFlight(blob, phase: "shuffle")
+            }
         }
         SoundManager.shared.play(.resume)
         Haptics.medium()
@@ -2093,27 +2169,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
     private func firstContact(_ blob: BlobNode, at point: CGPoint, matched: Bool) {
         guard blob.needsFirstContact else { return }
-        blob.needsFirstContact = false
-        // End of the clean fall: pile settle damping returns.
-        blob.physicsBody?.linearDamping = 0.12
-        if oneDropFallSamplingArmed, blob.oneDropID == activeClip {
-            oneDropFallSamples.append([
-                "frame": Int(oneDropFrame), "impact": true,
-                "vy": Double(blob.physicsBody?.velocity.dy ?? 0),
-                "y": Double(blob.position.y)])
-            oneDropFallSamplingArmed = false
-        }
+        blob.finishMarbleFlight()
+        recordMarbleFlight(blob, phase: "contactResolved")
         requestOneDropCapture(blob.oneDropDepth == 0
             ? "first-contact" : "second-contact")
         if blob.oneDropDepth == 0 {
             oneDropFirstContactTotal += 1
         }
         emitChainDepth = blob.oneDropDepth
-        blob.physicsBody?.usesPreciseCollisionDetection = false
-        if blob.oneDropDepth == 0, let visual = blob.childNode(withName: "visual") {
-            visual.removeAction(forKey: "releaseScale")
-            visual.setScale(1)
-        }
         emit(.contact, id: blob.oneDropID, at: point, tier: blob.tier)
         if !matched && blob.oneDropDepth == 0 {
             emit(.seat, id: blob.oneDropID, at: point, tier: blob.tier)
@@ -2130,8 +2193,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             mergeIfEligible(hit.a, b, contactPoint: hit.point)
         }
         for hit in hits {
-            guard !gameOver, !isPaused, hit.a.parent === world else { continue }
-            firstContact(hit.a, at: hit.point, matched: false)
+            guard !gameOver, !isPaused else { continue }
+            // R02 survivor rule: both contactants were real at
+            // didBegin; the merge pass may have consumed only one
+            // of them. The survivor still exits its zero-damping
+            // flight exactly once — resolve each independently.
+            if hit.a.parent === world {
+                firstContact(hit.a, at: hit.point, matched: false)
+            }
             if let b = hit.b, b.parent === world {
                 firstContact(b, at: hit.point, matched: false)
             }
@@ -2243,13 +2312,16 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         blob.position = mid
         blob.oneDropID = owner
         blob.oneDropDepth = parentDepth + 1
-        blob.needsFirstContact = owner != nil
-        blob.physicsBody?.usesPreciseCollisionDetection = owner != nil
+        // R02: a drop-owned product is itself in free flight
+        // (zero damping, rigid) until ITS first contact; an
+        // unowned/demo product keeps the pile's standard body.
+        if owner != nil { blob.beginMarbleFlight() }
         // Carry subdued downward momentum into the heavier product.
         // Never launch the product upwards or tween its centre.
         blob.physicsBody?.velocity = CGVector(dx: (av.dx + bv.dx) * 0.25,
                                               dy: min(0, (av.dy + bv.dy) * 0.30))
         world.addChild(blob)
+        if owner != nil { recordMarbleFlight(blob, phase: "birth") }
         // EXCEED 2: every merge pops — a radial velocity impulse to the
         // neighbours, radius 2.6x the newborn's radius, strength scaled
         // with the chain. This is what makes big chains shake the jar and
@@ -2258,14 +2330,18 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         applyMergeShockwave(at: mid, newbornRadius: next.radius)
         gameDelegate?.mergeScene(self, didMerge: .tier(next))
         if !reduceMotion, let visual = blob.childNode(withName: "visual") {
-            // Product is already full physical size. A restrained
-            // compression release adds weight without a disappearing orb.
-            visual.setScale(0.97)
-            let rebound = SKAction.scale(to: 1.05, duration: 0.075)
-            rebound.timingMode = .easeOut
-            let land = SKAction.scale(to: 1, duration: 0.105)
-            land.timingMode = .easeOut
-            visual.run(.sequence([rebound, land]))
+            // R02: drop-owned products stay RIGID — no elastic
+            // scale while they may be falling toward the next
+            // contact. The 0.97→1.05→1 pop remains only for
+            // unowned/demo merges.
+            if owner == nil {
+                visual.setScale(0.97)
+                let rebound = SKAction.scale(to: 1.05, duration: 0.075)
+                rebound.timingMode = .easeOut
+                let land = SKAction.scale(to: 1, duration: 0.105)
+                land.timingMode = .easeOut
+                visual.run(.sequence([rebound, land]))
+            }
             // Brief merge glow behind the newborn: expands and
             // fades in 0.28s, under the orb, never obscuring the
             // pile (additive, alpha <= 0.35).
@@ -2373,7 +2449,13 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let peak = MergeGame.shockwaveBaseImpulse
             + MergeGame.shockwavePerChainImpulse * CGFloat(max(0, scaledChain - 1))
         for blob in world.children.compactMap({ $0 as? BlobNode }) {
-            guard let body = blob.physicsBody else { continue }
+            // R02: a synthetic merge impulse must not brake a
+            // marble still awaiting its first contact (it can
+            // impart upward/horizontal velocity mid-flight).
+            // Contacted pile neighbours keep the original
+            // shockwave behaviour.
+            guard !blob.needsFirstContact,
+                  let body = blob.physicsBody else { continue }
             let dx = blob.position.x - point.x
             let dy = blob.position.y - point.y
             let distance = hypot(dx, dy)
@@ -2447,18 +2529,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     // MARK: - Danger line & game over
 
     override func update(_ currentTime: TimeInterval) {
-        let dt = lastUpdate > 0 ? min(currentTime - lastUpdate, 0.1) : 0
+        rawFrameDT = lastUpdate > 0
+            ? max(0, currentTime - lastUpdate) : 0
+        // Cosmetic/state timers stay clamped; SpriteKit owns physics.
+        let dt = min(rawFrameDT, 0.1)
         lastUpdate = currentTime
         oneDropFrame &+= 1
-        if oneDropFallSamplingArmed,
-           let falling = world.children.compactMap({ $0 as? BlobNode })
-               .first(where: { $0.oneDropID == activeClip
-                   && $0.needsFirstContact }) {
-            oneDropFallSamples.append([
-                "frame": Int(oneDropFrame),
-                "vy": Double(falling.physicsBody?.velocity.dy ?? 0),
-                "y": Double(falling.position.y)])
-        }
         lastFrameDT = max(0, dt)
         guard !gameOver, !isPaused else { return }
 
@@ -2627,6 +2703,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             contactHits.removeAll()
             return
         }
+        traceFlightAfterPhysics()
         flushContacts()
         // A settle is observed, never scheduled; no second audio cue.
         for case let blob as BlobNode in world.children {
@@ -3239,12 +3316,40 @@ extension MergeScene {
             checks["one_drop_probe_still_held"] = stillHeld
             checks["one_drop_probe_released_position"] =
                 released?.position == CGPoint(x: lanes[1], y: probe.dropY)
+            checks["one_drop_probe_released_x"] =
+                abs((released?.position.x ?? -999) - lanes[1]) < 0.001
+            checks["one_drop_probe_released_y"] =
+                abs((released?.position.y ?? -999) - probe.dropY) < 0.001
             checks["one_drop_probe_events_final"] =
                 events == [.tap, .release, .fall]
             checks["one_drop_exact_release_boundary"] = start && stillHeld
                 && released?.position == CGPoint(x: lanes[1], y: probe.dropY)
                 && probe.dropperNode?.childNode(withName: "//heldOrb")?.isHidden == true
                 && events == [.tap, .release, .fall]
+            // R02 probes: the released marble is rigid + undamped.
+            checks["marble_release_rigid_no_air_damping"] = start
+                && released?.needsFirstContact == true
+                && released?.physicsBody?.linearDamping == 0
+                && released?.physicsBody?
+                    .usesPreciseCollisionDetection == true
+                && abs((released?.childNode(withName: "visual")
+                        ?.xScale ?? 0) - 1) < 0.001
+                && released?.childNode(withName: "visual")
+                    ?.action(forKey: "releaseScale") == nil
+            // Pin the state switch directly through the handler
+            // (a handler test, not a gravity proof).
+            if let released {
+                probe.firstContact(released, at: released.position,
+                                   matched: false)
+                checks["marble_contact_restores_pile_damping"] =
+                    !released.needsFirstContact
+                    && abs((released.physicsBody?.linearDamping ?? 0)
+                           - BlobNode.pileDamping) < 0.001
+                    && released.physicsBody?
+                        .usesPreciseCollisionDetection == false
+            } else {
+                checks["marble_contact_restores_pile_damping"] = false
+            }
             probe.reset()
             events = []
             _ = probe.stageOneDropTrial()
@@ -3265,6 +3370,12 @@ extension MergeScene {
             checks["one_drop_reduced_motion_release_only"] = reducedAccepted
                 && probe.blobCount() == fixtureCount + 1
                 && events == [.tap, .release, .fall]
+            let reducedBody = probe.world.children
+                .compactMap { $0 as? BlobNode }.last
+            checks["marble_reduced_motion_same_flight"] = reducedAccepted
+                && reducedBody?.physicsBody?.linearDamping == 0
+                && abs((reducedBody?.childNode(withName: "visual")
+                        ?.xScale ?? 0) - 1) < 0.001
             probe.reset()
             probe.reduceMotion = false
             _ = probe.stageOneDropTrial()
@@ -3564,6 +3675,48 @@ extension MergeScene {
         let fastVelocity = fastNear.physicsBody?.velocity ?? .zero
         checks["shockwave_does_not_brake_fast_orbs"] = fastVelocity.dx > 400
             && abs(fastVelocity.dy) < 1
+        // R02: a marble awaiting first contact is not a pile
+        // neighbour — the synthetic merge impulse must not touch
+        // it; after contact it is eligible again.
+        scene.reset()
+        let falling = BlobNode(tier: .spark, theme: .classic)
+        falling.oneDropID = 901
+        falling.position = CGPoint(x: 190, y: 212)
+        falling.beginMarbleFlight()
+        falling.physicsBody?.velocity = CGVector(dx: 0, dy: -100)
+        scene.world.addChild(falling)
+        scene.applyMergeShockwave(at: CGPoint(x: 190, y: 180),
+                                  newbornRadius: BlobTier.ember.radius)
+        checks["marble_shockwave_does_not_brake_free_flight"] =
+            falling.physicsBody?.velocity == CGVector(dx: 0, dy: -100)
+        falling.finishMarbleFlight()
+        scene.applyMergeShockwave(at: CGPoint(x: 190, y: 180),
+                                  newbornRadius: BlobTier.ember.radius)
+        checks["marble_contacted_neighbour_retains_shockwave"] =
+            (falling.physicsBody?.velocity.dy ?? -100) > -100
+        // R02: a drop-owned merge product starts rigid, undamped
+        // free flight at depth+1.
+        scene.reset()
+        let owned = BlobNode(tier: .spark, theme: .classic)
+        owned.oneDropID = 902
+        owned.beginMarbleFlight()
+        owned.position = CGPoint(x: 190, y: 210)
+        let match = BlobNode(tier: .spark, theme: .classic)
+        match.position = CGPoint(x: 190, y: 184)
+        scene.world.addChild(owned)
+        scene.world.addChild(match)
+        scene.mergeIfEligible(owned, match)
+        let product = scene.world.children
+            .compactMap { $0 as? BlobNode }.last
+        checks["marble_owned_product_starts_rigid_free_flight"] =
+            product?.tier == .ember && product?.oneDropID == 902
+            && product?.oneDropDepth == 1
+            && product?.needsFirstContact == true
+            && product?.physicsBody?.linearDamping == 0
+            && abs((product?.childNode(withName: "visual")
+                    ?.xScale ?? 0) - 1) < 0.001
+            && product?.childNode(withName: "visual")
+                ?.hasActions() == false
         // Chain heat: five quick merges ignite it — one update frame in,
         // gravity runs hotter, the danger line has dropped, the shimmer
         // is lit. Forty-five 0.1s frames cool it out (~4s) and release

@@ -120,6 +120,14 @@ REQUIRED_CHECKS = {
         "tap_drop_mid_slide_spawns_at_displayed",
     },
     # r32: One Drop sequence (brief + ChatGPT pass 1).
+    "marble_": {
+        "marble_release_rigid_no_air_damping",
+        "marble_contact_restores_pile_damping",
+        "marble_reduced_motion_same_flight",
+        "marble_shockwave_does_not_brake_free_flight",
+        "marble_contacted_neighbour_retains_shockwave",
+        "marble_owned_product_starts_rigid_free_flight",
+    },
     "one_drop_": {
         "one_drop_fixture_tiers_correct",
         "one_drop_center_cascade_merges_two",
@@ -597,10 +605,12 @@ def main():
                     for png in sorted(frames_src.glob("*.png")):
                         (OUTPUT / f"one-drop-frame-{png.name}").write_bytes(
                             png.read_bytes())
-                fall_src = container / "Documents" / "fall-velocity.json"
-                if fall_src.exists():
-                    (OUTPUT / "fall-velocity.json").write_bytes(
-                        fall_src.read_bytes())
+                traces_src = container / "Documents" / "traces"
+                if traces_src.is_dir():
+                    dest = OUTPUT / "traces"
+                    dest.mkdir(exist_ok=True)
+                    for tj in sorted(traces_src.glob("*.json")):
+                        (dest / tj.name).write_bytes(tj.read_bytes())
                 log_src = container / "Documents" / "one-drop-event-log.json"
                 deadline = time.monotonic() + 30
                 while not log_src.exists() and time.monotonic() < deadline:
