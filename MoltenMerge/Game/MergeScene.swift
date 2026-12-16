@@ -3365,7 +3365,7 @@ extension MergeScene {
             ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
             // Affine map from sprite-local points to scene points,
             // derived from three probe conversions.
-            let p0 = sprite.convert(.zero, to: self)
+            let p0 = sprite.convert(CGPoint.zero, to: self)
             let px = sprite.convert(CGPoint(x: 1, y: 0), to: self)
             let py = sprite.convert(CGPoint(x: 0, y: 1), to: self)
             let ax = Double(px.x - p0.x), bx = Double(py.x - p0.x)
