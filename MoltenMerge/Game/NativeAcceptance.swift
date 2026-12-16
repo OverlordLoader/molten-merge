@@ -2450,7 +2450,10 @@ enum NativeAcceptance {
                     }
                     if depth0 && (!expectChain || depth1) { break }
                 }
-                try? await Task.sleep(for: .milliseconds(200))
+                if expectChain {
+                    // A beat for the newborn's own flight segment.
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
                 liveScene.marbleFlightTrace = nil
                 traceStore[scenario, default: []]
                     .append(contentsOf: buffer)
