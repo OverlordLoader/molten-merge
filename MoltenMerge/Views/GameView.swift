@@ -2027,15 +2027,6 @@ struct GameView: View {
                     PauseOverlay(viewModel: viewModel,
                                  variant: designVariant)
                 }
-                // First-run intro (story) + guidance overlay
-                // (r28 item 5): kit-styled, DM Sans, skippable;
-                // guidance floats below the HUD and never
-                // blocks the jar.
-                if viewModel.introActive {
-                    IntroOverlay(viewModel: viewModel,
-                                 variant: designVariant,
-                                 screenWidth: geo.size.width)
-                }
                 // Painted CHAIN pill at its manifest position
                 // (top-anchored below the HUD band, left), live
                 // from the combo count, visible at the kit
@@ -2112,6 +2103,19 @@ struct GameView: View {
                                 _ = viewModel.useTool(tool)
                             }
                         })
+                }
+                // First-run intro (story) + guidance overlay
+                // (r28 item 5): kit-styled, DM Sans, skippable.
+                // Inserted AFTER the footer chrome (r31 Codex
+                // P3-2 fix): the story phase is modal, so its
+                // dim must cover the footer too and footer
+                // taps must not fire during the story. The
+                // guidance card restores hit-testing only on
+                // itself, so play continues around it.
+                if viewModel.introActive {
+                    IntroOverlay(viewModel: viewModel,
+                                 variant: designVariant,
+                                 screenWidth: geo.size.width)
                 }
             }
             .onAppear {
@@ -2754,8 +2758,10 @@ private struct IntroOverlay: View {
                 .padding(.horizontal, 12)
                 .padding(.top, KitLayout.hudHeight(
                     screenWidth: screenWidth) + 44)
+                .allowsHitTesting(true)
                 Spacer()
             }
+            .allowsHitTesting(false)
             .transition(.opacity)
         case .notStarted, .done:
             EmptyView()
