@@ -575,6 +575,51 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         scene?.setAimX(point.x)
     }
 
+    // MARK: - Gesture input state machine (r28 re-review B1)
+    //
+    // The scene's tapDrop can only defer a drop for travel
+    // the TAP initiates — but the raw DragGesture fires
+    // onChanged (aim) from the first pixel, so by release
+    // time the claw was already "in flight" from the SAME
+    // gesture and every ordinary tap took the immediate
+    // mid-slide branch. This state machine is the actual
+    // dispatch the gesture uses: translation is tracked,
+    // and until the gesture's MAX translation reaches the
+    // 10pt drag threshold it is a pending tap — the aim is
+    // NOT moved. Crossing the threshold latches drag mode
+    // (aim follows; release drops), and the latch is by
+    // max translation, so an out-and-back drag still ends
+    // as a drag. A pending tap therefore reaches tapDrop
+    // with the claw in exactly its pre-gesture state: idle
+    // (deferred slide-then-drop) or genuinely already
+    // sliding from before the gesture (displayed-column
+    // release, the r24 rule).
+    private var gestureMaxTranslation: CGFloat = 0
+    private var gestureDragLatched = false
+
+    func dragAimChanged(at point: CGPoint,
+                        translation: CGSize, in size: CGSize) {
+        let magnitude = hypot(translation.width, translation.height)
+        gestureMaxTranslation = max(gestureMaxTranslation, magnitude)
+        if gestureMaxTranslation >= 10 {
+            gestureDragLatched = true
+        }
+        guard gestureDragLatched else { return }
+        aim(at: point, in: size)
+    }
+
+    func dragAimEnded(at point: CGPoint,
+                      translation: CGSize, in size: CGSize) {
+        let wasDrag = gestureDragLatched
+        gestureMaxTranslation = 0
+        gestureDragLatched = false
+        if wasDrag {
+            drop(at: point, in: size)
+        } else {
+            tapDrop(at: point, in: size)
+        }
+    }
+
     /// Records a lifetime milestone the first time it happens. Persists
     /// immediately; restart never clears it. First achievement pays Embers
     /// (and the same Forge Rank XP) once, ever.
@@ -1954,7 +1999,10 @@ struct GameView: View {
                                         viewModel.moveQuenchDrag(to: value.location, in: geo.size)
                                     }
                                 } else if !viewModel.isBombTargeting {
-                                    viewModel.aim(at: value.location, in: geo.size)
+                                    viewModel.dragAimChanged(
+                                        at: value.location,
+                                        translation: value.translation,
+                                        in: geo.size)
                                 }
                             }
                             .onEnded { value in
@@ -1965,26 +2013,17 @@ struct GameView: View {
                                         viewModel.endQuenchDrag()
                                     }
                                 } else if !viewModel.isBombTargeting {
-                                    // Tap vs drag (r28 claw
-                                    // priority): a sub-10pt
-                                    // gesture is a TAP — the
-                                    // primary input, routed to
-                                    // tapDrop (slide + drop at
-                                    // the tapped column). A
-                                    // real drag keeps drag-aim +
-                                    // release-drop. One gesture
-                                    // recognizer, so a tap can
-                                    // never double-drop.
-                                    if hypot(value.translation.width,
-                                             value.translation.height) < 10 {
-                                        viewModel.tapDrop(
-                                            at: value.location,
-                                            in: geo.size)
-                                    } else {
-                                        viewModel.drop(
-                                            at: value.location,
-                                            in: geo.size)
-                                    }
+                                    // Tap vs drag is decided by
+                                    // the view model's gesture
+                                    // state machine (max
+                                    // translation latch; a
+                                    // pending tap never moved
+                                    // the aim — see
+                                    // dragAimChanged).
+                                    viewModel.dragAimEnded(
+                                        at: value.location,
+                                        translation: value.translation,
+                                        in: geo.size)
                                 }
                             }
                     )

@@ -848,6 +848,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func layoutJar() {
+        pendingTapDropX = nil
         layoutSize = size
         // r23 phase A shared registration (KitLayout.board):
         // footer at frame scale (317*s), HUD band 56pt at 393pt
@@ -1229,11 +1230,16 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     func dropBlob(atX x: CGFloat) -> Bool {
         // Package K: no drops into a frozen Quench board (the
         // VoiceOver action reached here past the gesture guards).
+        // A direct drop attempt supersedes any queued tap
+        // drop — cleared BEFORE the guards so even a rejected
+        // attempt (cooldown/pause/Quench) cancels it (Codex
+        // r28 re-review B3: a cooldown-rejected drag release
+        // previously left the stale tap live).
+        pendingTapDropX = nil
         guard prepared, !gameOver, !isPaused, !quenchActive else { return false }
         let now = clock()
         guard now - lastDropAt >= MergeGame.dropCooldown else { return false }
         lastDropAt = now
-        pendingTapDropX = nil
 
         // Review §4C: a new drop begins a new cascade — the chain
         // resets here, so rapid independent drops cannot fabricate a
@@ -2080,6 +2086,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     // MARK: - Run control (called from SwiftUI)
 
     func reset() {
+        pendingTapDropX = nil
         isPaused = false
         world.removeAllActions()
         world.position = .zero
@@ -2616,6 +2623,30 @@ extension MergeScene {
             midTapOK && midTapBlobs.count == 6
             && abs((midTapBlobs.last?.position.x ?? 0) - 120) < 0.5
             && scene.aimColumns.target == expectedMidTarget
+        // Pending-tap cancellation (Codex r28 re-review B3):
+        // a queued deferred tap must not survive (a) a
+        // cooldown-REJECTED direct drop, or (b) reset().
+        let b3Base = scene.world.children
+            .compactMap { $0 as? BlobNode }.count
+        scene.setAimX(120, animated: false)
+        testTime += MergeGame.dropCooldown
+        _ = scene.dropBlob(atX: 120)          // accepted; cooldown starts
+        _ = scene.tapDrop(atX: 260)           // idle claw: queues pending
+        let rejectedDrop = scene.dropBlob(atX: 200)  // cooldown: rejected
+        testTime += MergeGame.dropCooldown + 0.1
+        for _ in 0..<40 { scene.updateAimAnimation(dt: 0.05) }
+        checks["tap_pending_cancelled_by_rejected_drop"] =
+            !rejectedDrop
+            && scene.world.children
+                .compactMap { $0 as? BlobNode }.count == b3Base + 1
+        scene.setAimX(120, animated: false)
+        testTime += MergeGame.dropCooldown
+        _ = scene.tapDrop(atX: 300)           // queues pending again
+        scene.reset()
+        for _ in 0..<5 { scene.updateAimAnimation(dt: 0.05) }
+        checks["tap_pending_cancelled_by_reset"] =
+            scene.world.children
+                .compactMap { $0 as? BlobNode }.count == 0
         scene.setAimX(120, animated: false)
         checks["drop_guide_follows_aim"] = scene.guideLine?.position.x == 120
         scene.setAimX(-1000, animated: false)

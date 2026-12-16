@@ -707,6 +707,79 @@ enum NativeAcceptance {
         checks["intro_reduce_motion_instant"] =
             IntroContent.transitionDuration(reduceMotion: true) == 0
             && IntroContent.transitionDuration(reduceMotion: false) > 0
+
+        // Gesture input state machine (Codex r28 re-review
+        // B1): the dispatch the real DragGesture uses. A
+        // sub-threshold gesture must NOT move the aim while
+        // it is still a pending tap; its release routes to
+        // tapDrop with the claw in its pre-gesture state.
+        let viewSize = CGSize(width: 393, height: 759)
+        // (1) Ordinary tap from an idle claw: deferred —
+        // no aim movement during the gesture, no spawn at
+        // release, spawn at the tapped column on arrival.
+        let tapVM = GameViewModel(defaults: defaults)
+        let tapScene = tapVM.scene(for: viewSize)
+        tapVM.startClassicRun()
+        tapVM.setAppActive(true)
+        tapScene.setAimX(120, animated: false)
+        tapVM.dragAimChanged(
+            at: CGPoint(x: 260, y: 300),
+            translation: CGSize(width: 3, height: 0), in: viewSize)
+        let tapAimUnmoved = tapScene.aimColumns.target == 120
+            && tapScene.aimColumns.displayed == 120
+        tapVM.dragAimEnded(
+            at: CGPoint(x: 260, y: 300),
+            translation: CGSize(width: 3, height: 0), in: viewSize)
+        let tapNoSpawnAtRelease = tapScene.blobCount() == 0
+        var tapSteps = 0
+        while tapScene.blobCount() == 0 && tapSteps < 80 {
+            tapScene.updateAimAnimation(dt: 0.05)
+            tapSteps += 1
+        }
+        let tapSpawn = tapScene.world.children
+            .compactMap { $0 as? BlobNode }.last
+        checks["gesture_tap_defers_until_claw_arrives"] =
+            tapAimUnmoved && tapNoSpawnAtRelease
+            && tapScene.blobCount() == 1
+            && abs((tapSpawn?.position.x ?? 0) - 260) < 1
+        // (2) Same sub-threshold gesture, but the claw was
+        // ALREADY sliding before the gesture began: the tap
+        // is a drop requested during pre-existing travel —
+        // immediate release at the DISPLAYED column (r24).
+        let slideVM = GameViewModel(defaults: defaults)
+        let slideScene = slideVM.scene(for: viewSize)
+        slideVM.startClassicRun()
+        slideVM.setAppActive(true)
+        slideScene.setAimX(120, animated: false)
+        slideScene.setAimX(300, animated: true)
+        slideVM.dragAimChanged(
+            at: CGPoint(x: 300, y: 300),
+            translation: CGSize(width: 2, height: 0), in: viewSize)
+        slideVM.dragAimEnded(
+            at: CGPoint(x: 300, y: 300),
+            translation: CGSize(width: 2, height: 0), in: viewSize)
+        let slideSpawn = slideScene.world.children
+            .compactMap { $0 as? BlobNode }.last
+        checks["gesture_tap_during_preexisting_slide_releases_at_displayed"] =
+            slideScene.blobCount() == 1
+            && abs((slideSpawn?.position.x ?? 0) - 120) < 1
+        // (3) Drag latch is by MAX translation: crossing
+        // 10pt aims immediately, and an out-and-back ending
+        // still releases as a drag, never as a tap.
+        let dragVM = GameViewModel(defaults: defaults)
+        let dragScene = dragVM.scene(for: viewSize)
+        dragVM.startClassicRun()
+        dragVM.setAppActive(true)
+        dragScene.setAimX(120, animated: false)
+        dragVM.dragAimChanged(
+            at: CGPoint(x: 200, y: 300),
+            translation: CGSize(width: 15, height: 0), in: viewSize)
+        let dragAimed = dragScene.aimColumns.target == 200
+        dragVM.dragAimEnded(
+            at: CGPoint(x: 200, y: 300),
+            translation: CGSize(width: 4, height: 0), in: viewSize)
+        checks["gesture_drag_latches_by_max_translation"] =
+            dragAimed && dragScene.blobCount() == 1
         return checks
     }
 
