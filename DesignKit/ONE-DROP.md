@@ -615,26 +615,35 @@ cascade, Crisp):**
   cancel during opening leaves no body and no release row;
   reduced motion runs the same commit/physics and chains ×2.
 - Fall telemetry under the actuator (stricter 63-record grading
-  model): **63 segment records, 61 graded passes, 0 physics
-  failures, 2 insufficient** — identical figures to pass-2's
-  recount.
+  model): **63 segment records, 0 physics failures in every
+  run**; graded passes 61–62 and insufficient 1–2 across runs
+  (the borderline Centre-newborn segment flips with simulator
+  pacing, exactly as pass-2's recount described).
 - Production event-log parity now holds trivially in structure
   (one machine), and the sequence/fields/parity keys all pass
   unchanged in meaning.
 
-**CI:** run 49901171531 (head f508487) — acceptance.json
-**371/371, all keys true**, fall grades as above, locked assets
-byte-identical (17 pinned). The job itself was cancelled by the
-workflow's 60-minute timeout during the later screenshot phases
-on a slow runner (build alone took ~5 min; acceptance and most
-screen phases had completed and uploaded) — a replacement run on
-the same head was dispatched for a clean end-to-end green.
-Earlier runs in this lane: 49891910013 (369/371 — the two r28
-gesture keys, fixed by the rename/step adaptations above),
-49894618850 (370/371 — resume-target expectation, fixed),
-49898017750 (370/371 — the 20-drop probe's settle flake,
-hardened with settle retries + exported sub-counts, green in
-49901171531).
+**CI: run 49918568496 (head b183691) — SUCCESS, end-to-end
+green.** acceptance.json **371/371, all keys true**; A/B export:
+OFF delta 0 frames, ON delta 2 frames, merges 2/2; twenty-drop
+sub-counts 20/20/20/20, settled, no unlanded orbs; fall grades
+this run **63 records, 62 graded passes, 0 failures, 1
+insufficient** (the borderline Centre-newborn segment landed on
+the sufficient side this time — the same pacing-sensitive
+segment pass-2 noted; the zero-failure result is constant
+across all runs in this lane). Locked assets byte-identical
+(17 pinned, `verify-locked-jar.py --self-test`).
+Lane history: 49891910013 (369/371 — the two r28 gesture keys,
+fixed by the rename/step adaptations above), 49894618850
+(370/371 — resume-target expectation, fixed), 49898017750
+(370/371 — 20-drop settle flake), 49901171531 (acceptance
+371/371 in the uploaded artifact, but the job was cancelled by
+the workflow's 60-minute timeout during the later screenshot
+phases on a slow runner), 49913564315 (370/371 — the 20-drop
+probe caught one orb still unlanded at its settle cap:
+20 releases, 19 depth-0 contacts; cap raised to ~99s of
+re-baselined windows + `twenty_unlanded` diagnostics, green in
+49918568496).
 
 **Still unverified (unchanged from pass-2's list):** device
 frame pacing and quarter-speed feel on hardware; hardware audio
