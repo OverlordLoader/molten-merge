@@ -3468,6 +3468,20 @@ extension MergeScene {
             .filter { $0.needsFirstContact }.count
     }
 
+    /// Diagnostics for orbs still awaiting first contact:
+    /// "tier@x,y v=speed" entries, so a stuck probe can tell a
+    /// still-airborne orb from one resting unregistered.
+    var oneDropUnlandedSummary: [String] {
+        world.children.compactMap { $0 as? BlobNode }
+            .filter { $0.needsFirstContact }
+            .map { blob in
+                let v = blob.physicsBody?.velocity ?? .zero
+                return "\(blob.tier)@"
+                    + "\(Int(blob.position.x)),\(Int(blob.position.y))"
+                    + " v=\(Int(hypot(v.dx, v.dy)))"
+            }
+    }
+
     /// Unified event log as JSON-ready dictionaries (pass-2
     /// evidence; written to one-drop-event-log.json by the
     /// acceptance harness, mirroring anim-frames-report.json).

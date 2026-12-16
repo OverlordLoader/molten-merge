@@ -83,7 +83,9 @@ contact/lineage/cue machinery is shared — only the request policy
 differs. **This divergence must be flagged to ChatGPT in pass 2:**
 if the busy-reject policy is meant to become the production
 contract, that is a deliberate r28-contract change, not a port
-detail.
+detail. **(Pass-2 flagged it as the top defect; Pass 3 — bottom
+of this doc — made the machine the production default as a
+deliberate, documented contract change.)**
 
 ## Event contract (frame-stamped)
 
@@ -443,7 +445,9 @@ Behaviour differences that remain, named plainly:
   then prong animation — the opening-before-spawn staging is
   still trial-only). ChatGPT's verdict on that gap stands in
   the pass-2 README; the shared-actuator candidate that would
-  close it is deliberately not enabled here.
+  close it is deliberately not enabled here. **(Superseded by
+  Pass 3 below: the actuator was hand-ported, proven, and is
+  now the production default.)**
 
 **Measured — CI run 49853869247 (integrated head):** 360 checks
 total (355 baseline + 5 new). All 355 baseline keys true,
@@ -488,3 +492,155 @@ opening, pre-release; flight art is rigid at scale 1 (trace-verified:
 `visualScale` constant 1.0 in every air sample). This is a deliberate
 ChatGPT-directed change (Revision 02 "Marble Flight"), flagged in the
 pass-2 return.
+
+## Pass 3 — shared production actuator (Dec 16, ChatGPT pass-2's top correction)
+
+**The defect (pass-2 verdict):** in production, `productionDropBlob()`
+inserted the physical body, rebuilt the grip with the next orb, and
+only then animated the prongs — cause and effect reversed. Required:
+orb held → prongs open and clear the old orb → body spawns at zero
+velocity → release under gravity. The trial path already did this.
+
+**What shipped:** production tap/drag drops now route through
+`sharedProductionRequest` onto the SAME opening-before-release
+machine as the trial (`usesSharedProductionActuator`, **default
+ON**; `setSharedProductionActuator` refuses mid-transaction
+switches). The candidate patch from the pass-2 ZIP was hand-ported
+(it no longer applied cleanly over the pass-2 parity work) and its
+core design kept: one request ID reserved at the true touch, tap
+stamped at the touch frame, slide/travel, freeze, opening, release,
+clearing, closing — one release per accepted transaction. The
+legacy r28 bodies remain in the tree ONLY as the actuator-OFF A/B
+path.
+
+**⚠ CONTRACT CHANGE — stated plainly, per ChatGPT's condition.**
+This is NOT the r28 contract. What changed is release TIMING and
+mid-slide behaviour; r28 input behaviour is otherwise preserved:
+
+- r28: a mid-slide tap spawned the body IMMEDIATELY at the
+  displayed column, inside the tap call.
+- Pass-3: a mid-slide tap FREEZES the claw at the displayed
+  column, the prongs open there, and the body releases at the
+  displayed column only after clearance. The tapped column
+  becomes the resume target for the NEXT grip
+  (`productionResumeAimX`, consumed at commitRelease and
+  re-clamped for the next held tier).
+- Idle taps still travel first and release on arrival; drag aim
+  and drag-release still work in the same run; a second request
+  while one travels/opens is rejected (the in-flight request
+  fires exactly once); a drag-release or drag aim in that state
+  cancels/supersedes the pending request (r28 behaviour);
+  rejected/cancelled requests leave nothing queued.
+- Production readiness (`canAcceptDropRequest`) now means the
+  shared machine is idle, so the SwiftUI ready cue and the
+  actuator can never disagree.
+
+**Keys renamed/re-documented (meaning changed — none silently
+kept):**
+
+- `tap_drop_mid_slide_spawns_at_displayed` →
+  `tap_drop_mid_slide_freeze_open_release`, with split
+  diagnostics `tap_drop_mid_slide_no_premature_body`,
+  `tap_drop_mid_slide_releases_at_displayed`,
+  `tap_drop_mid_slide_resume_target` (`tap_drop_mid_slide_ok_flag`
+  kept — its meaning, tap accepted, is unchanged).
+- `drop_spawns_at_displayed_aim_mid_flight` →
+  `drop_mid_flight_freezes_and_releases_at_displayed`.
+- `tap_pending_cancelled_by_rejected_drop` → split into
+  `tap_rejected_during_cooldown_queues_nothing` and
+  `tap_pending_superseded_by_drag_aim` (the old scenario is no
+  longer constructible: a direct input during travel is rejected
+  or cancels, it cannot race the queued drop);
+  `tap_pending_cancelled_by_reset` kept unchanged.
+- `one_drop_production_trace_parity` →
+  `one_drop_production_trace_parity_actuator`: the latch clause
+  inverted — tap frame now EQUALS the request frame and is
+  strictly BEFORE the release frame (legacy asserted latch ==
+  release frame, the spawn-in-call signature).
+- `gesture_tap_during_preexisting_slide_releases_at_displayed` →
+  `gesture_tap_during_preexisting_slide_freezes_and_releases_at_displayed`
+  (no body at gesture end; body at the displayed column after
+  the opening is stepped). `gesture_drag_latches_by_max_translation`
+  kept its name — the latch property is unchanged; its body
+  count is now read after stepping the sequence.
+
+**A/B measurement (actuator OFF vs ON, production Centre
+cascade, Crisp):**
+
+- Deterministic step model (fake clock, 0.01s steps): OFF spawns
+  inside the tap call — **0 steps**; ON spawns after **10 steps
+  = the full 0.095s Crisp opening** (`one_drop_actuator_ab_release_timing`,
+  asserted 8–14).
+- Live event log (oneDropFrame units, ~60fps nominal): OFF
+  tap→release delta **0 frames**; ON delta **2 frames** in runs
+  49891910013 / 49894618850 / 49898017750 and **7 frames** in run
+  49901171531 — the delta is dt-driven, so frame counts compress
+  or stretch with simulator frame pacing under CI load (the same
+  pacing caveat pass-2 recorded); the step model above is the
+  pacing-independent figure. Both legs chain ×2 in every run
+  (exported per run as `actuator_ab` in acceptance.json).
+
+**Proofs (all in the 371-key acceptance):**
+
+- `one_drop_shared_production_center_5`: production Centre
+  cascade 5/5 through the real tap path with the actuator on —
+  per attempt: accepted, NO body synchronously after the tap,
+  busy second tap rejected, exactly 1 tap + 1 release under one
+  drop ID, tap frame < release frame ≤ first contact, cascade
+  ×2, Flame in centre.
+- `one_drop_production_frame_sequence_captured`: distinct
+  rendered pre-release and release frames from the PRODUCTION
+  path (capture bookkeeping reset after the trial captures);
+  pre-release frame < release frame; all six names captured
+  (pre-release, release, first-contact, first-fusion,
+  second-contact, settle).
+- Painted-prong clearance, measured from the kit sprites' actual
+  alpha (`paintedProngGap`, NOT the nominal pad anchors):
+  `one_drop_actuator_prong_clearance_spark` and
+  `one_drop_actuator_prong_clearance_ruby` — at the release pose
+  the painted gap is positive (clear air) for both the smallest
+  (Spark) and largest (Ruby) grippable tiers; at the grip pose
+  the gap is greater than −0.25 × tier radius (the painted prong
+  tips may touch the orb's disc edge in the grip band, they do
+  not swallow it).
+- `one_drop_production_twenty_consecutive_drops`: 20
+  uninterrupted production drops in one classic run, no
+  restaging — instrumented sub-counts on the green run:
+  accepted 20, releases 20, distinct drop IDs 20, depth-0 first
+  contacts 20, settled true.
+- `one_drop_production_mid_slide_freeze_release` (live),
+  `one_drop_production_cancel_during_opening`,
+  `one_drop_production_reduced_motion_cascade`: mid-slide tap
+  releases at the displayed column with exactly one release;
+  cancel during opening leaves no body and no release row;
+  reduced motion runs the same commit/physics and chains ×2.
+- Fall telemetry under the actuator (stricter 63-record grading
+  model): **63 segment records, 61 graded passes, 0 physics
+  failures, 2 insufficient** — identical figures to pass-2's
+  recount.
+- Production event-log parity now holds trivially in structure
+  (one machine), and the sequence/fields/parity keys all pass
+  unchanged in meaning.
+
+**CI:** run 49901171531 (head f508487) — acceptance.json
+**371/371, all keys true**, fall grades as above, locked assets
+byte-identical (17 pinned). The job itself was cancelled by the
+workflow's 60-minute timeout during the later screenshot phases
+on a slow runner (build alone took ~5 min; acceptance and most
+screen phases had completed and uploaded) — a replacement run on
+the same head was dispatched for a clean end-to-end green.
+Earlier runs in this lane: 49891910013 (369/371 — the two r28
+gesture keys, fixed by the rename/step adaptations above),
+49894618850 (370/371 — resume-target expectation, fixed),
+49898017750 (370/371 — the 20-drop probe's settle flake,
+hardened with settle retries + exported sub-counts, green in
+49901171531).
+
+**Still unverified (unchanged from pass-2's list):** device
+frame pacing and quarter-speed feel on hardware; hardware audio
+review of the release/cascade cues; pressed/busy/disabled plate
+captures from the production tool row (behavioural standard —
+the SwiftUI overlay is not in SpriteKit frame grabs); the
+simulator pacing caveat above means the ON frame delta on a
+real device should be ≈ the 0.095s opening (≈6 frames at
+60fps) plus any travel — to be confirmed on glass.

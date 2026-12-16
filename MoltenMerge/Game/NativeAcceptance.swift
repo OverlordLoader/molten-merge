@@ -2698,9 +2698,17 @@ enum NativeAcceptance {
             // the probe (run 49898017750 flaked here after two
             // green runs; the sub-counts are exported below so a
             // real shortfall is distinguishable from a settle
-            // timeout).
+            // timeout). Run 49913564315 then showed the deeper
+            // cause family: 20/20 releases but 19/20 depth-0
+            // contacts and no settle — one orb still unlanded
+            // when the windows ran out (merge pops can re-launch
+            // a landing orb, and coarse CI frame pacing dilates
+            // physics time well past wall time). The cap is now
+            // ~99s of windows, and any orb still unlanded at the
+            // end is exported verbatim (twenty_unlanded) so the
+            // next occurrence is a diagnosis, not a guess.
             var runSettled = false
-            for _ in 0..<3 where !runSettled {
+            for _ in 0..<9 where !runSettled {
                 runSettled = await waitOneDropSettled(
                     firstContactsBefore: runFCStart)
             }
@@ -2716,6 +2724,8 @@ enum NativeAcceptance {
                 Set(runReleases.compactMap { $0.dropID }).count
             actuatorABReport["twenty_contacts0"] = runContacts0.count
             actuatorABReport["twenty_settled"] = runSettled
+            actuatorABReport["twenty_unlanded"] =
+                liveScene.oneDropUnlandedSummary
             checks["one_drop_production_twenty_consecutive_drops"] =
                 runAccepted == 20 && runSettled
                 && runReleases.count == 20
