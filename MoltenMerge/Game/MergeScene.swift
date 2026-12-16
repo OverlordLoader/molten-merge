@@ -633,8 +633,55 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         var y: Double
         var tiers: String
         var chainDepth: Int
+        /// Release entries only: measured pad clearance — the
+        /// smaller horizontal gap (points) between a grip pad's
+        /// inner edge and the released orb's edge, computed from
+        /// the prong node transforms in the release frame.
+        var clearanceMargin: Double? = nil
     }
     private(set) var dropEventLog: [DropEventLogEntry] = []
+
+    // DEBUG frame-sequence capture (fold-in evidence): event hooks
+    // request named frames; they render at the end of the same
+    // update into Documents/one-drop-frames/ with a frame index.
+    /// Fold-in evidence: centre-cascade attempt records, set by
+    /// NativeAcceptance and written into one-drop-event-log.json.
+    var oneDropCenterAttempts: [[String: Any]] = []
+    var oneDropCenterAttemptsPassed = 0
+    var oneDropCaptureArmed = false
+    private(set) var oneDropFrameIndex: [[String: Any]] = []
+    private var pendingCaptureNames: [String] = []
+    private var capturedCaptureNames = Set<String>()
+
+    func requestOneDropCapture(_ name: String) {
+        guard oneDropCaptureArmed, !capturedCaptureNames.contains(name)
+        else { return }
+        capturedCaptureNames.insert(name)
+        pendingCaptureNames.append(name)
+    }
+
+    private func flushOneDropCaptures() {
+        guard !pendingCaptureNames.isEmpty else { return }
+        let names = pendingCaptureNames
+        pendingCaptureNames.removeAll()
+        let dir = FileManager.default.urls(
+            for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("one-drop-frames", isDirectory: true)
+        try? FileManager.default.createDirectory(
+            at: dir, withIntermediateDirectories: true)
+        for name in names {
+            var ok = false
+            if let view, let texture = view.texture(from: self),
+               let cg = texture.cgImage(),
+               let data = UIImage(cgImage: cg).pngData() {
+                let file = dir.appendingPathComponent("\(name).png")
+                ok = (try? data.write(to: file)) != nil
+            }
+            oneDropFrameIndex.append(
+                ["name": name, "frame": Int(oneDropFrame),
+                 "captured": ok])
+        }
+    }
     enum DropFeel: Equatable {
         case crisp, heavy
         var opening: TimeInterval { self == .crisp ? 0.095 : 0.145 }
@@ -678,12 +725,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         oneDropAvailabilityChanged?(ready)
     }
     private func emit(_ e: OneDropEvent, id: UInt64?, at point: CGPoint,
-                      tier: BlobTier? = nil) {
+                      tier: BlobTier? = nil,
+                      clearanceMargin: Double? = nil) {
         oneDropEvent?(e, id, point)
         dropEventLog.append(DropEventLogEntry(
             event: e.rawValue, dropID: id, frame: oneDropFrame,
             x: Double(point.x), y: Double(point.y),
-            tiers: tier?.name ?? "", chainDepth: emitChainDepth))
+            tiers: tier?.name ?? "", chainDepth: emitChainDepth,
+            clearanceMargin: clearanceMargin))
         emitChainDepth = 0
         if dropEventLog.count > 4000 {
             dropEventLog.removeFirst(dropEventLog.count - 4000)
@@ -1207,7 +1256,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// for Ruby, mount and hub rebuilt only when the tier changes, so
     /// a re-aim never rebuilds the mechanism.
     func rebuildDropperOrb() {
+        // r28 contract: rebuilding the grip is a visual swap and
+        // must NOT retarget the aim — cancelOneDrop freezes
+        // aimTargetX at the displayed aim, which broke the
+        // mid-slide release-continuity checks when a production
+        // drop rebuilt the grip mid-slide. Preserve the target.
+        let savedTarget = aimTargetX
         cancelOneDrop(rebuild: false)
+        aimTargetX = savedTarget
         replaceGripContents()
     }
 
@@ -1576,7 +1632,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         case .opening:
             let t = reduceMotion ? 1 : min(1, phaseTime / releaseFeel.opening)
             GlassRenderer.setClawOpening(dropperNode, fraction: CGFloat(t))
-            if t >= 1 { commitRelease() }
+            if t >= 1 {
+                requestOneDropCapture("pre-release")
+                commitRelease()
+            }
         case .clearing:
             // Do not close through the previous orb: wait until its body
             // has physically left the grip (or been consumed by a merge).
@@ -1648,7 +1707,24 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         aimTargetX = min(max(aimX, jarLeft + inset), jarRight - inset)
         dropPhase = .clearing
         phaseTime = 0
-        emit(.release, id: id, at: origin, tier: tier)
+        // Measured pad clearance (fold-in gap 4): pad centres from
+        // the prong pivots' live transforms (pad local = tip
+        // (∓27, -52) inset 4pt toward centre, +3 up), inner edge
+        // minus the released orb's edge at its grip scale.
+        var padMargin: Double? = nil
+        if let dropper = dropperNode,
+           let pl = dropper.childNode(withName: "//prongL"),
+           let pr = dropper.childNode(withName: "//prongR") {
+            let padL = pl.convert(CGPoint(x: -23, y: -49), to: self)
+            let padR = pr.convert(CGPoint(x: 23, y: -49), to: self)
+            let orbR = Double(tier.radius * scale)
+            let gapL = Double(origin.x - padL.x) - 2.5 - orbR
+            let gapR = Double(padR.x - origin.x) - 2.5 - orbR
+            padMargin = min(gapL, gapR)
+        }
+        requestOneDropCapture("release")
+        emit(.release, id: id, at: origin, tier: tier,
+             clearanceMargin: padMargin)
         emit(.fall, id: id, at: origin, tier: tier)
         gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
     }
@@ -1977,6 +2053,8 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private func firstContact(_ blob: BlobNode, at point: CGPoint, matched: Bool) {
         guard blob.needsFirstContact else { return }
         blob.needsFirstContact = false
+        requestOneDropCapture(blob.oneDropDepth == 0
+            ? "first-contact" : "second-contact")
         if blob.oneDropDepth == 0 {
             oneDropFirstContactTotal += 1
         }
@@ -2055,6 +2133,8 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
         lastMergeAt = now
         oneDropLastCascadeMerges += 1
+        requestOneDropCapture(capturedCaptureNames.contains("first-fusion")
+            ? "chain-fusion" : "first-fusion")
         gameDelegate?.mergeScene(self, didChangeCombo: comboCount)
         updateChainBadge()
 
@@ -2441,6 +2521,15 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
 
         // The aim guide stops at the first predicted contact (review
         // §4B) — recomputed every frame as the pile moves.
+        if oneDropCaptureArmed, dropPhase == nil,
+           capturedCaptureNames.contains("release"),
+           !capturedCaptureNames.contains("settle"),
+           !oneDropHasActiveFall,
+           world.children.compactMap({ $0 as? BlobNode })
+               .allSatisfy({ !$0.needsFirstContact }) {
+            requestOneDropCapture("settle")
+        }
+        flushOneDropCaptures()
         updateGuideLength()
         guard !gameOver else { return }
 
@@ -2907,6 +2996,9 @@ extension MergeScene {
                 "x": entry.x, "y": entry.y,
                 "tiers": entry.tiers, "chainDepth": entry.chainDepth]
             if let id = entry.dropID { dict["dropID"] = Int(id) }
+            if let m = entry.clearanceMargin {
+                dict["clearanceMargin"] = m
+            }
             return dict
         }
     }
@@ -3069,6 +3161,14 @@ extension MergeScene {
             probe.updateAimAnimation(dt: 0.002)
             let released = probe.world.children
                 .compactMap { $0 as? BlobNode }.last
+            // Granular diagnostics (r32 fix loop): if the composite
+            // fails, these say which leg.
+            checks["one_drop_probe_start_accepted"] = start
+            checks["one_drop_probe_still_held"] = stillHeld
+            checks["one_drop_probe_released_position"] =
+                released?.position == CGPoint(x: lanes[1], y: probe.dropY)
+            checks["one_drop_probe_events_final"] =
+                events == [.tap, .release, .fall]
             checks["one_drop_exact_release_boundary"] = start && stillHeld
                 && released?.position == CGPoint(x: lanes[1], y: probe.dropY)
                 && probe.dropperNode?.childNode(withName: "//heldOrb")?.isHidden == true
@@ -3094,6 +3194,7 @@ extension MergeScene {
                 && probe.blobCount() == fixtureCount + 1
                 && events == [.tap, .release, .fall]
             probe.reset()
+            probe.reduceMotion = false
             _ = probe.stageOneDropTrial()
             let beforeCancel = probe.blobCount()
             _ = probe.tapDrop(atX: lanes[0])
