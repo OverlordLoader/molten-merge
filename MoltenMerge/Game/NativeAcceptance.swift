@@ -836,6 +836,7 @@ enum NativeAcceptance {
         ran = true
         var checks: [String: Bool] = [:]
         var densityGateReport: [String: Any]?
+        var fallGradeReport: [String: Any] = [:]
         let relaunch = ProcessInfo.processInfo.arguments.contains("--acceptance-relaunch")
         let liveScene = live.scene(for: CGSize(width: 393, height: 759))
         checks.merge(designKitChecks()) { _, new in new }
@@ -2388,6 +2389,7 @@ enum NativeAcceptance {
             // still resolve at pile damping. The check requires
             // >=1 graded segment and every graded segment true.
             var gradeReport: [String: Any] = [:]
+            defer { fallGradeReport = gradeReport }
             func gradeSegments(
                 _ samples: [MergeScene.MarbleFlightSample],
                 scenario: String
@@ -3245,6 +3247,7 @@ enum NativeAcceptance {
             "checks": checks, "count": checks.count, "phase": relaunch ? "relaunch" : "integration",
             "scope": "native integration and simulator physics; excludes live ads, real purchases and device acceptance"]
         if let densityGateReport { report["density_gate"] = densityGateReport }
+        if !fallGradeReport.isEmpty { report["fall_grades"] = fallGradeReport }
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let name = relaunch ? "acceptance-relaunch.json" : "acceptance.json"
         do {
