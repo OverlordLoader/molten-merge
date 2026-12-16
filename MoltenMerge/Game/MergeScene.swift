@@ -587,6 +587,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private var currentTier: BlobTier = .spark
     private var nextTier: BlobTier = .ember
     private var lastDropAt: TimeInterval = -10
+    /// Cancels a queued deferred tap drop, if any (input
+    /// supersession and lifecycle boundaries).
+    func cancelPendingTapDrop() {
+        pendingTapDropX = nil
+    }
+
     /// Column of a travel-initiating tap whose drop is
     /// deferred until the claw ARRIVES (Codex r28 B1): a tap
     /// that starts a slide must release at the tapped column
@@ -2650,7 +2656,27 @@ extension MergeScene {
         _ = scene.tapDrop(atX: 300)           // queues pending again
         scene.reset()
         for _ in 0..<5 { scene.updateAimAnimation(dt: 0.05) }
+        // B5 strengthening (round 3): merely idling after
+        // reset cannot distinguish a cleared pending from a
+        // dormant one (reset recentres the aim away from
+        // the queued column). Deliberately revisit the
+        // queued column — a surviving pending would fire
+        // on arrival and spawn.
+        scene.setAimX(300, animated: true)
+        for _ in 0..<40 { scene.updateAimAnimation(dt: 0.05) }
         checks["tap_pending_cancelled_by_reset"] =
+            scene.world.children
+                .compactMap { $0 as? BlobNode }.count == 0
+        // Resize boundary: queue, resize (layoutJar clears),
+        // resize back, revisit the queued column — no spawn.
+        scene.setAimX(120, animated: false)
+        testTime += MergeGame.dropCooldown
+        _ = scene.tapDrop(atX: 300)
+        scene.resizePreservingRun(to: CGSize(width: 375, height: 700))
+        scene.resizePreservingRun(to: CGSize(width: 375, height: 667))
+        scene.setAimX(300, animated: true)
+        for _ in 0..<40 { scene.updateAimAnimation(dt: 0.05) }
+        checks["tap_pending_cancelled_by_resize"] =
             scene.world.children
                 .compactMap { $0 as? BlobNode }.count == 0
         scene.setAimX(120, animated: false)

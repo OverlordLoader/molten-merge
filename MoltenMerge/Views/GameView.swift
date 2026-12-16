@@ -466,6 +466,10 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     func setAppActive(_ active: Bool) {
         appActive = active
+        // An interrupted gesture never delivers onEnded;
+        // inactivity is a cancellation boundary for the
+        // gesture state machine (Codex r28 round-3 B4).
+        if !active { resetGestureState() }
         updateSuspension()
         if !active { saveRun() }
     }
@@ -596,13 +600,37 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     // release, the r24 rule).
     private var gestureMaxTranslation: CGFloat = 0
     private var gestureDragLatched = false
+    /// How the last completed gesture was classified
+    /// (acceptance observability, Codex round-3 B6: the
+    /// release branch must be provable, not inferred from
+    /// side effects that two branches share).
+    private(set) var lastGestureReleaseWasDrag: Bool?
+
+    /// Cancellation boundary for the gesture machine
+    /// (Codex round-3 B4): a gesture interrupted without
+    /// onEnded — app inactivity, restart, the view going
+    /// away — must not leak its latch into the next tap.
+    func resetGestureState() {
+        gestureMaxTranslation = 0
+        gestureDragLatched = false
+    }
+
+    /// The view calls this when it disappears mid-gesture.
+    func cancelGesture() {
+        resetGestureState()
+    }
 
     func dragAimChanged(at point: CGPoint,
                         translation: CGSize, in size: CGSize) {
         let magnitude = hypot(translation.width, translation.height)
         gestureMaxTranslation = max(gestureMaxTranslation, magnitude)
-        if gestureMaxTranslation >= 10 {
+        if gestureMaxTranslation >= 10 && !gestureDragLatched {
             gestureDragLatched = true
+            // Supersession (policy decided in the round-3
+            // fix loop): committing to a drag supersedes a
+            // tap queued earlier — the held drag must not
+            // fire the stale tap while passing its column.
+            scene?.cancelPendingTapDrop()
         }
         guard gestureDragLatched else { return }
         aim(at: point, in: size)
@@ -610,9 +638,16 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     func dragAimEnded(at point: CGPoint,
                       translation: CGSize, in size: CGSize) {
+        // A threshold crossing delivered only in the final
+        // value still counts (round-3 B6 coverage note).
+        let magnitude = hypot(translation.width, translation.height)
+        gestureMaxTranslation = max(gestureMaxTranslation, magnitude)
+        if gestureMaxTranslation >= 10 {
+            gestureDragLatched = true
+        }
         let wasDrag = gestureDragLatched
-        gestureMaxTranslation = 0
-        gestureDragLatched = false
+        lastGestureReleaseWasDrag = wasDrag
+        resetGestureState()
         if wasDrag {
             drop(at: point, in: size)
         } else {
@@ -1660,6 +1695,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     }
 
     func restart() {
+        resetGestureState()
         score = 0
         isNewBest = false
         isGameOver = false
@@ -2156,6 +2192,11 @@ struct GameView: View {
                                  variant: designVariant,
                                  screenWidth: geo.size.width)
                 }
+            }
+            .onDisappear {
+                // A gesture interrupted by the view going
+                // away never delivers onEnded (Codex B4).
+                viewModel.cancelGesture()
             }
             .onAppear {
                 let scene = viewModel.scene(for: geo.size, safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom)

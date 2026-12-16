@@ -739,6 +739,7 @@ enum NativeAcceptance {
         let tapSpawn = tapScene.blobPositions().last
         checks["gesture_tap_defers_until_claw_arrives"] =
             tapAimUnmoved && tapNoSpawnAtRelease
+            && tapVM.lastGestureReleaseWasDrag == false
             && tapScene.blobCount() == 1
             && abs((tapSpawn?.x ?? 0) - 260) < 1
         // (2) Same sub-threshold gesture, but the claw was
@@ -778,6 +779,85 @@ enum NativeAcceptance {
             translation: CGSize(width: 4, height: 0), in: viewSize)
         checks["gesture_drag_latches_by_max_translation"] =
             dragAimed && dragScene.blobCount() == 1
+            && dragVM.lastGestureReleaseWasDrag == true
+        // (4) B4: a drag latches, the gesture is CANCELLED
+        // (app goes inactive — no dragAimEnded), the app
+        // resumes, and a fresh short tap at another column
+        // must behave as a first-class tap: no touch-down
+        // aim, no release spawn, one arrival drop.
+        let cancelVM = GameViewModel(defaults: defaults)
+        let cancelScene = cancelVM.scene(for: viewSize)
+        cancelVM.startClassicRun()
+        cancelVM.setAppActive(true)
+        cancelScene.setAimX(120, animated: false)
+        cancelVM.dragAimChanged(
+            at: CGPoint(x: 200, y: 300),
+            translation: CGSize(width: 15, height: 0), in: viewSize)
+        cancelVM.setAppActive(false)   // interruption; no onEnded
+        cancelVM.setAppActive(true)
+        cancelScene.setAimX(120, animated: false)
+        cancelVM.dragAimChanged(
+            at: CGPoint(x: 260, y: 300),
+            translation: CGSize(width: 3, height: 0), in: viewSize)
+        let cancelAimUnmoved = cancelScene.aimColumns.target == 120
+        cancelVM.dragAimEnded(
+            at: CGPoint(x: 260, y: 300),
+            translation: CGSize(width: 3, height: 0), in: viewSize)
+        let cancelNoSpawn = cancelScene.blobCount() == 0
+        var cancelSteps = 0
+        while cancelScene.blobCount() == 0 && cancelSteps < 80 {
+            cancelScene.updateAimAnimation(dt: 0.05)
+            cancelSteps += 1
+        }
+        let cancelSpawn = cancelScene.blobPositions().last
+        checks["gesture_cancelled_drag_does_not_leak_latch"] =
+            cancelAimUnmoved && cancelNoSpawn
+            && cancelVM.lastGestureReleaseWasDrag == false
+            && cancelScene.blobCount() == 1
+            && abs((cancelSpawn?.x ?? 0) - 260) < 1
+        // (5) Supersession: a tap is queued, then a NEW
+        // gesture crosses the drag threshold and drags
+        // through the queued column — the stale tap must
+        // not fire mid-drag; the drag's own release drops
+        // exactly one orb.
+        let supVM = GameViewModel(defaults: defaults)
+        let supScene = supVM.scene(for: viewSize)
+        supVM.startClassicRun()
+        supVM.setAppActive(true)
+        supScene.setAimX(120, animated: false)
+        supVM.tapDrop(at: CGPoint(x: 260, y: 300), in: viewSize)
+        supVM.dragAimChanged(
+            at: CGPoint(x: 260, y: 300),
+            translation: CGSize(width: 15, height: 0), in: viewSize)
+        var supSteps = 0
+        while supScene.aimColumns.displayed < 259 && supSteps < 80 {
+            supScene.updateAimAnimation(dt: 0.05)
+            supSteps += 1
+        }
+        let supNoStaleSpawn = supScene.blobCount() == 0
+        supVM.dragAimEnded(
+            at: CGPoint(x: 260, y: 300),
+            translation: CGSize(width: 15, height: 0), in: viewSize)
+        checks["gesture_drag_supersedes_queued_tap"] =
+            supNoStaleSpawn && supScene.blobCount() == 1
+            && supVM.lastGestureReleaseWasDrag == true
+        // (6) Threshold crossing delivered ONLY in the
+        // final value: changes stay sub-threshold, the end
+        // value crosses — classification must be drag.
+        let finVM = GameViewModel(defaults: defaults)
+        let finScene = finVM.scene(for: viewSize)
+        finVM.startClassicRun()
+        finVM.setAppActive(true)
+        finScene.setAimX(120, animated: false)
+        finVM.dragAimChanged(
+            at: CGPoint(x: 200, y: 300),
+            translation: CGSize(width: 3, height: 0), in: viewSize)
+        finVM.dragAimEnded(
+            at: CGPoint(x: 200, y: 300),
+            translation: CGSize(width: 15, height: 0), in: viewSize)
+        checks["gesture_final_value_crossing_is_drag"] =
+            finVM.lastGestureReleaseWasDrag == true
+            && finScene.blobCount() == 1
         return checks
     }
 
