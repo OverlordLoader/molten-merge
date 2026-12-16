@@ -3850,6 +3850,7 @@ extension MergeScene {
         // top of this suite), so the tap's clamped target is
         // jarRight - (held radius + 8), not the literal 300.
         testTime += MergeGame.dropCooldown
+        let heldBeforeMidTap = scene.currentTier
         let midTapOK = scene.tapDrop(atX: 300)
         let midTapBlobs = scene.world.children
             .compactMap { $0 as? BlobNode }
@@ -3877,15 +3878,29 @@ extension MergeScene {
             midBlobs.count == 6
             && abs((midBlobs.last?.position.x ?? 0) - 120) < 0.5
         // Resume semantics: after the release the claw heads
-        // back toward the tapped column (300), bounded by the
-        // NEXT held tier's aim clamp — never left frozen at the
-        // displayed column, never past the clamp.
-        let nextClampBound = scene.jarRight
-            - MergeScene.aimClamp(radius: scene.currentTier.radius)
+        // back toward the tapped column — specifically the
+        // tap's own target as clamped for the tier held AT the
+        // tap, re-clamped for the NEXT held tier (the exact
+        // commitRelease rule). Never left frozen at the
+        // displayed column, never past either clamp. (First
+        // version asserted == 300 or == the next-tier bound
+        // only; when the at-tap tier's clamp already bound the
+        // target below 300 and the next tier's clamp was
+        // looser, the true resume value is the at-tap clamp —
+        // run 49894618850 caught the gap.)
+        let tapClamp = MergeScene.aimClamp(
+            radius: heldBeforeMidTap.radius)
+        let tapTarget = min(max(300, scene.jarLeft + tapClamp),
+                            scene.jarRight - tapClamp)
+        let nextClamp = MergeScene.aimClamp(
+            radius: scene.currentTier.radius)
+        let expectedResume = min(
+            max(tapTarget, scene.jarLeft + nextClamp),
+            scene.jarRight - nextClamp)
         let resumeTarget = scene.aimColumns.target
         checks["tap_drop_mid_slide_resume_target"] =
-            resumeTarget > 120 && resumeTarget <= 300
-            && (resumeTarget == 300 || resumeTarget == nextClampBound)
+            resumeTarget > 120
+            && abs(resumeTarget - expectedResume) < 0.5
         checks["tap_drop_mid_slide_freeze_open_release"] =
             midTapOK && midTapBlobs.count == 5
             && midBlobs.count == 6
