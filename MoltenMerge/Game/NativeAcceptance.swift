@@ -2439,11 +2439,31 @@ enum NativeAcceptance {
                         || abs(smp.visualScale - 1) > 0.001 {
                         segPass = false; reason = "damping-or-scale"
                     }
-                    let firstDisp = air[0].y - air[1].y
-                    let lastDisp = air[air.count - 2].y
-                        - air[air.count - 1].y
-                    if lastDisp < firstDisp - 0.01 {
-                        segPass = false; reason = "displacement-shrink"
+                    // Displacement growth, jitter-robust: mean
+                    // downward speed over the second half of the
+                    // flight must exceed the first half. (Raw
+                    // per-interval displacement is frame-timing
+                    // sensitive on a loaded simulator: speeds
+                    // were monotone in every segment while three
+                    // raw-interval comparisons tripped on short
+                    // final frames — run 49819347428 fall_grades.)
+                    let t0 = air.first!.simTime
+                    let t1 = air.last!.simTime
+                    let mid = (t0 + t1) / 2
+                    let firstHalf = air.filter { $0.simTime <= mid }
+                    let secondHalf = air.filter { $0.simTime >= mid }
+                    if firstHalf.count >= 2, secondHalf.count >= 2,
+                       let f0 = firstHalf.first, let f1 = firstHalf.last,
+                       let s0 = secondHalf.first, let s1 = secondHalf.last,
+                       f1.simTime > f0.simTime, s1.simTime > s0.simTime {
+                        let meanFirst = (f0.y - f1.y)
+                            / (f1.simTime - f0.simTime)
+                        let meanSecond = (s0.y - s1.y)
+                            / (s1.simTime - s0.simTime)
+                        if meanSecond < meanFirst - 0.5 {
+                            segPass = false
+                            reason = "displacement-shrink"
+                        }
                     }
                     if !segPass { allPass = false }
                     segReports.append([
