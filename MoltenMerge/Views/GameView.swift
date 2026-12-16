@@ -466,6 +466,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     func setAppActive(_ active: Bool) {
         appActive = active
+        if !active { oneDropAudioBank.stopAll() }
         updateSuspension()
         if !active { saveRun() }
     }
@@ -481,6 +482,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             if case .story = introPhase { return true }
             return false
         }()
+        if showSettings || showForge || !appActive || isPlayerPaused {
+            oneDropAudioBank.stopAll()
+        }
         scene?.setSuspended(showSettings || showForge || !appActive || isBombTargeting || isPlayerPaused || storyShowing)
     }
 
@@ -513,6 +517,16 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             return scene
         }
         let scene = MergeScene(size: size)
+        if oneDropAudioBank.allSamplesLoaded {
+            let bank = oneDropAudioBank
+            scene.oneDropAudio = { [weak bank] event, tier in
+                bank?.play(event, tier: tier)
+            }
+        }
+        scene.oneDropAvailabilityChanged = { [weak self] ready in
+            self?.oneDropReady = ready
+        }
+        oneDropReady = scene.oneDropReady
         scene.scaleMode = .resizeFill
         scene.theme = activeLevel.id == "classic"
             ? StoreManager.shared.selectedTheme
@@ -550,6 +564,17 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         return scene
     }
 
+    /// One Drop ready state, bound from scene.oneDropReady via
+    /// scene.oneDropAvailabilityChanged (ZIP host wiring).
+    @Published var oneDropReady = true
+    /// One Drop cue bank, retained for the host's life (ZIP
+    /// OneDropPresentation). Its enabled closure reads the real
+    /// SoundManager setting; the scene uses the bank for
+    /// latch/fall/seat/fuse/chain when all samples loaded, and
+    /// SoundManager keeps the special Prism/Supernova/heat cues.
+    let oneDropAudioBank = OneDropAudioBank(
+        isEnabled: { SoundManager.shared.enabled })
+
     #if DEBUG
     /// One Drop test-scene controls (DEBUG --show-one-drop only):
     /// feel toggle + restage, driven from the in-scene plate
@@ -567,7 +592,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     }
     func oneDropResolved(in size: CGSize) -> Bool {
         let scene = scene(for: size)
-        guard scene.oneDropMode, !scene.oneDropHasActiveFall else {
+        guard scene.oneDropTrialActive, !scene.oneDropHasActiveFall else {
             return false
         }
         return scene.densityGateMetrics().maxSpeed < 45
@@ -2857,18 +2882,20 @@ struct OneDropDebugOverlay: View {
                 feelButton(title: "A\u{00B7}Crisp", isHeavy: false)
                 feelButton(title: "B\u{00B7}Heavy", isHeavy: true)
                 if resolved {
+                    // The trial's primary action button carries
+                    // the ZIP OneDropForgePlateStyle with the real
+                    // Kit 01 plate image; disabled binds to
+                    // scene.oneDropReady via the view model.
                     Button("Replay") {
                         viewModel.restageOneDrop(in: size)
                         resolved = false
                     }
-                    .font(.custom(DesignTokens.kitFontName, size: 13))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(Color.black.opacity(0.62))
-                    .foregroundColor(Color(hex: 0xFFC85E))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color(hex: 0xB08A3E), lineWidth: 1))
+                    .buttonStyle(OneDropForgePlateStyle(
+                        plate: KitLayout.image(
+                            theme: .classic,
+                            id: KitLayout.toolPlateID(
+                                tool: .swap, state: .ready))))
+                    .disabled(!viewModel.oneDropReady)
                 }
             }
             .padding(.bottom, KitLayout.footerHeight(

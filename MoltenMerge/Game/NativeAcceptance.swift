@@ -2005,7 +2005,6 @@ enum NativeAcceptance {
             // physics, real contacts. The centre chain must happen
             // because the newborn Ember physically falls onto the
             // Ember below; nothing here scripts a merge.
-            SoundManager.shared.resetTestHooks()
             let savedDropFeel = liveScene.dropFeel
             liveScene.dropFeel = .crisp
             live.startClassicRun()
@@ -2039,22 +2038,23 @@ enum NativeAcceptance {
                     == [[.spark], [.ember, .spark], [.ember]]
                 && liveScene.snapshot(continueUsed: false,
                                       isNewBest: false).current == .spark
-            // Feel toggle: Heavy values (pass-1 ratios) + persistence.
+            // Feel toggle: ZIP DropFeel values (opening / regrip /
+            // clearance). The ZIP enum carries no UserDefaults
+            // persistence — the host/trial owns the choice.
             liveScene.dropFeel = .heavy
             let heavyValuesOK =
-                liveScene.currentDropFeel.prongOpen == 0.145
-                && abs(liveScene.currentDropFeel.gravityScale - 0.5534) < 0.001
-                && liveScene.currentDropFeel.settleDuration == 0.205
-                && UserDefaults.standard.string(
-                    forKey: DropFeel.defaultsKey) == "heavy"
+                liveScene.currentDropFeel.opening == 0.145
+                && liveScene.currentDropFeel.regrip == 0.205
+                && liveScene.currentDropFeel.clearance == 0.125
             liveScene.dropFeel = .crisp
-            checks["one_drop_feel_toggle_persists"] = heavyValuesOK
+            checks["one_drop_feel_toggle_values"] = heavyValuesOK
                 && liveScene.currentDropFeel == .crisp
-                && UserDefaults.standard.string(
-                    forKey: DropFeel.defaultsKey) == "crisp"
+                && liveScene.currentDropFeel.opening == 0.095
             // Centre drop: Spark+Spark -> Ember, newborn Ember
             // falls onto the Ember below -> Flame (chain x2).
-            let seatBeforeCascades = SoundManager.shared.seatPlayCount
+            // Cue assertions read the frame-stamped event log
+            // segment for these drops, never global counters.
+            let logBeforeCascades = liveScene.dropEventLog.count
             liveScene.stageOneDropFixture()
             var fcBefore = liveScene.oneDropFirstContactTotal
             _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(1))
@@ -2064,13 +2064,18 @@ enum NativeAcceptance {
                 settledCenter
                 && liveScene.oneDropLastCascadeMerges == 2
                 && liveScene.oneDropColumnTiers()[1].contains(.flame)
-            checks["one_drop_chain_sound_step_recorded"] =
-                SoundManager.shared.lastMergeChainStep == 2
-                && abs(SoundManager.shared.lastMergePitchMultiplier
-                       - 1.12) < 0.001
-            checks["one_drop_squash_flag_consumed"] = settledCenter
-                && liveScene.oneDropSettlePendingCount == 0
-                && liveScene.oneDropSquashFiredCount >= 1
+            let cascadeLog = Array(liveScene.dropEventLog
+                .dropFirst(logBeforeCascades))
+            checks["one_drop_chain_cue_recorded"] =
+                cascadeLog.contains {
+                    $0.event == "chain" && $0.chainDepth == 2
+                }
+                && cascadeLog.contains {
+                    $0.event == "fuse" && $0.chainDepth == 1
+                }
+            checks["one_drop_first_contact_consumed"] = settledCenter
+                && liveScene.oneDropNeedsFirstContactCount == 0
+                && liveScene.oneDropFirstContactTotal > fcBefore
             // Left drop: exactly one merge, no Flame anywhere.
             liveScene.stageOneDropFixture()
             fcBefore = liveScene.oneDropFirstContactTotal
@@ -2082,21 +2087,28 @@ enum NativeAcceptance {
                 && liveScene.oneDropLastCascadeMerges == 1
                 && !liveScene.oneDropColumnTiers().flatMap { $0 }
                     .contains(.flame)
-            // Seat must NOT have fired on either merging drop.
-            checks["one_drop_seat_not_doubled_on_merges"] =
-                SoundManager.shared.seatPlayCount == seatBeforeCascades
+            // Seat must NOT have fired on either merging drop:
+            // the centre+left log segment holds fuse/chain only.
+            let mergeLog = Array(liveScene.dropEventLog
+                .dropFirst(logBeforeCascades))
+            checks["one_drop_no_seat_on_merge_drops"] =
+                !mergeLog.contains { $0.event == "seat" }
             // Right drop: no merge; the seat thud fires exactly once.
             liveScene.stageOneDropFixture()
             fcBefore = liveScene.oneDropFirstContactTotal
-            let seatBeforeRight = SoundManager.shared.seatPlayCount
+            let logBeforeRight = liveScene.dropEventLog.count
             _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(2))
             let settledRight = await waitOneDropSettled(
                 firstContactsBefore: fcBefore)
             checks["one_drop_right_no_merge"] = settledRight
                 && liveScene.oneDropLastCascadeMerges == 0
+            let rightLog = Array(liveScene.dropEventLog
+                .dropFirst(logBeforeRight))
             checks["one_drop_seat_fires_on_nonmerge_drop"] =
-                SoundManager.shared.seatPlayCount == seatBeforeRight + 1
-                && SoundManager.shared.lastPlayedEffectName == "seat"
+                rightLog.filter { $0.event == "seat" }.count == 1
+                && !rightLog.contains {
+                    $0.event == "fuse" || $0.event == "chain"
+                }
             // Heavy profile: same centre chain under Heavy values.
             liveScene.dropFeel = .heavy
             liveScene.stageOneDropFixture()
@@ -2128,8 +2140,10 @@ enum NativeAcceptance {
                 }
             }
             let segment = Array(liveScene.dropEventLog.dropFirst(logBefore))
-            let dropEntries = segment.filter { $0.event == "drop" }
-            let fcEntries = segment.filter { $0.event == "firstContact" }
+            let dropEntries = segment.filter { $0.event == "tap" }
+            let fcEntries = segment.filter {
+                $0.event == "contact" && $0.chainDepth == 0
+            }
             let fcIDs = Set(fcEntries.map { $0.dropID })
             checks["one_drop_twenty_consecutive_drops"] = allSettled
                 && dropEntries.count == 20

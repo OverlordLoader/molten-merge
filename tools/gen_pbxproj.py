@@ -64,6 +64,10 @@ SWIFT_SOURCES = [
     "Game/DesignKit.swift",
     "Views/DesignKitViews.swift",
     "Game/LevelDefinition.swift",
+    # One Drop (r32): ZIP presentation (audio bank + forge plate
+    # style + trial model). Appended; the committed pbxproj
+    # carries hand-appended IDs 061-06C for these + the WAVs.
+    "Game/OneDropPresentation.swift",
 ]
 RESOURCE_FILES = [
     ("Assets.xcassets", "wrapper.assetcatalog"),
@@ -73,6 +77,13 @@ RESOURCE_FILES = [
     # Folder reference: new level JSON files ship with no
     # project edit (LevelCatalog scans the folder at launch).
     ("Levels", "folder"),
+    # One Drop cue bank samples: copied to the bundle ROOT
+    # (OneDropAudioBank loads them with no subdirectory).
+    ("Sounds/od-latch.wav", "file"),
+    ("Sounds/od-fall.wav", "file"),
+    ("Sounds/od-seat.wav", "file"),
+    ("Sounds/od-fuse.wav", "file"),
+    ("Sounds/od-chain.wav", "file"),
 ]
 FRAMEWORKS = ["SpriteKit.framework", "AVFoundation.framework", "StoreKit.framework", "GameKit.framework"]
 
