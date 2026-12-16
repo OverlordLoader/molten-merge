@@ -2520,17 +2520,22 @@ enum NativeAcceptance {
             for _ in 0..<200 where !liveScene.oneDropReady {
                 try? await Task.sleep(for: .milliseconds(16))
             }
-            let blobsBeforePair = liveScene.blobCount()
             let logBeforePair = liveScene.dropEventLog.count
-            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(0))
-            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(0))
-            try? await Task.sleep(for: .milliseconds(120))
+            let fcPair = liveScene.oneDropFirstContactTotal
+            let firstTarget = liveScene.oneDropColumnX(0)
+            let firstAccepted = liveScene.tapDrop(atX: firstTarget)
+            let secondRejected = !liveScene.tapDrop(
+                atX: liveScene.oneDropColumnX(2))
+            let pairSettled = await waitOneDropSettled(firstContactsBefore: fcPair)
             let pairSeg = Array(liveScene.dropEventLog
                 .dropFirst(logBeforePair))
-            let pairOK = liveScene.blobCount() == blobsBeforePair + 1
-                && pairSeg.filter { $0.event == "tap" }.count == 1
-            _ = await waitOneDropSettled(
-                firstContactsBefore: liveScene.oneDropFirstContactTotal)
+            let pairTaps = pairSeg.filter { $0.event == "tap" }
+            let pairReleases = pairSeg.filter { $0.event == "release" }
+            let pairOK = firstAccepted && secondRejected && pairSettled
+                && pairTaps.count == 1 && pairReleases.count == 1
+                && pairTaps.first?.dropID != nil
+                && pairTaps.first?.dropID == pairReleases.first?.dropID
+                && abs((pairReleases.first?.x ?? -999) - Double(firstTarget)) < 0.5
             checks["one_drop_ready_coherence"] = coherenceOK
                 && sawBusy && sawReady && pairOK
 
@@ -2627,7 +2632,8 @@ enum NativeAcceptance {
             // Both legs run the production Centre cascade.
             func actuatorLeg(actuatorOn: Bool) async
                 -> (toggled: Bool, settled: Bool, delta: Int,
-                    merges: Int) {
+                    merges: Int, requestToReleaseMS: Double?,
+                    openingToReleaseMS: Double?) {
                 liveScene.stageOneDropProductionFixture()
                 let toggled = liveScene.setSharedProductionActuator(
                     actuatorOn)
@@ -2642,8 +2648,17 @@ enum NativeAcceptance {
                 let relFrame = rows.first { $0.event == "release" }?.frame
                 let delta = (tapFrame != nil && relFrame != nil)
                     ? Int(relFrame!) - Int(tapFrame!) : -1
+                let release = rows.first { $0.event == "release" }
+                let request = rows.first { $0.event == "request" }
+                let opening = rows.first { $0.event == "opening" }
+                let totalMS = release.flatMap { rel in
+                    request.map { (rel.wallTime - $0.wallTime) * 1000 }
+                }
+                let openingMS = release.flatMap { rel in
+                    opening.map { (rel.wallTime - $0.wallTime) * 1000 }
+                }
                 return (toggled, settled, delta,
-                        liveScene.oneDropLastCascadeMerges)
+                        liveScene.oneDropLastCascadeMerges, totalMS, openingMS)
             }
             let offLeg = await actuatorLeg(actuatorOn: false)
             let onLeg = await actuatorLeg(actuatorOn: true)
@@ -2652,6 +2667,9 @@ enum NativeAcceptance {
                 "on_tap_to_release_frames": onLeg.delta,
                 "off_merges": offLeg.merges,
                 "on_merges": onLeg.merges,
+                "off_request_to_release_ms": offLeg.requestToReleaseMS.map { $0 as Any } ?? NSNull(),
+                "on_request_to_release_ms": onLeg.requestToReleaseMS.map { $0 as Any } ?? NSNull(),
+                "on_opening_to_release_ms": onLeg.openingToReleaseMS.map { $0 as Any } ?? NSNull(),
                 "contract": "OFF = legacy r28 spawn-in-call "
                     + "(tap frame == release frame); ON = shared "
                     + "actuator (release after travel + opening)"]
@@ -2844,12 +2862,23 @@ enum NativeAcceptance {
                     var segPass = resolved != nil
                         && abs((resolved?.damping ?? 0) - 0.12) < 0.001
                         && starting.count == 1 && contact.count == 1
+                    let contactBoundaryPassed = segPass
+                    // R02 invariants still apply even when a segment
+                    // is too short to grade the acceleration trend.
+                    let flightInvariantsPassed = freeFlight.allSatisfy {
+                        $0.damping == 0 && abs($0.visualScale - 1) <= 0.001
+                    }
                     var reason = segPass ? "ok" : "missing-flight-boundary"
+                    if !flightInvariantsPassed {
+                        segPass = false
+                        reason = "damping-or-scale"
+                    }
                     if air.count < 4 {
                         segReports.append([
                             "segment": key, "airSamples": air.count,
                             "graded": false, "passed": NSNull(),
-                            "contactBoundaryPassed": segPass,
+                            "contactBoundaryPassed": contactBoundaryPassed,
+                            "flightInvariantsPassed": flightInvariantsPassed,
                             "reason": segPass
                                 ? "insufficient-samples" : reason])
                         if !segPass { allPass = false }
@@ -2863,11 +2892,6 @@ enum NativeAcceptance {
                     }
                     if (speeds.last ?? 0) - (speeds.first ?? 0) <= 1 {
                         segPass = false; reason = "no-net-gain"
-                    }
-                    for smp in freeFlight
-                    where smp.damping != 0
-                        || abs(smp.visualScale - 1) > 0.001 {
-                        segPass = false; reason = "damping-or-scale"
                     }
                     // Displacement growth, jitter-robust: mean
                     // downward speed over the second half of the

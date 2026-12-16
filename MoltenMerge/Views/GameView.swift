@@ -621,7 +621,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     func aim(at point: CGPoint, in size: CGSize) {
         guard !isGameOver, !showSettings, !showForge, appActive, !isPlayerPaused else { return }
         aimX = point.x
-        scene?.setAimX(point.x)
+        scene?.setAimX(point.x, supersedeOpening: true)
     }
 
     // MARK: - Gesture input state machine (r28 re-review B1)

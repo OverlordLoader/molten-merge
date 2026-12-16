@@ -1432,8 +1432,17 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// ease toward the target in update(); `animated: false`
     /// snaps (layout, reset, acceptance geometry). The drop
     /// itself spawns at the release column and retargets here.
-    func setAimX(_ x: CGFloat, animated: Bool = true) {
-        guard prepared, !gameOver, dropPhase == nil else { return }
+    func setAimX(_ x: CGFloat, animated: Bool = true,
+                 supersedeOpening: Bool = false) {
+        guard prepared, !gameOver else { return }
+        if dropPhase != nil {
+            // Only an actual drag gesture can supersede a PRE-release
+            // opening. Layout/automation calls keep their prior guard.
+            // Never cancel or reposition an already released marble.
+            guard supersedeOpening, usesSharedProductionActuator,
+                  !oneDropTrialActive, dropPhase == .opening else { return }
+            cancelOneDrop()
+        }
         // A new drag/aim supersedes a queued tap; no latent drop.
         if pendingTapDropX != nil { cancelOneDrop() }
         // r20: clamp by orb radius + 8 (8pt corner dead zone
@@ -1605,16 +1614,15 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// skipping cosmetic waits.
     @discardableResult
     private func sharedProductionRequest(atX x: CGFloat, fromDrag: Bool) -> Bool {
-        let pending = pendingTapDropX != nil && requestID != nil
-        // productionInputReady excludes a travelling pending
-        // request, so a second request while one travels is
-        // rejected here (the original request continues and
-        // fires once — r28 behaviour); a drag-release in that
-        // state cancels the pending request instead. The
-        // refinement branch below is therefore reachable only
-        // if the readiness definition ever relaxes.
-        guard dropPhase == nil, productionInputReady else {
-            if pending && fromDrag { cancelOneDrop() }
+        // Readiness is the SAME guard the UI probes. A second tap
+        // cannot refine/retarget a travelling reservation. A direct
+        // drag-release while pre-release busy cancels the old request
+        // without spawning either marble; a real drag gesture normally
+        // supersedes it earlier via setAimX(supersedeOpening: true).
+        guard oneDropReady else {
+            let preRelease = requestID != nil
+                && (pendingTapDropX != nil || dropPhase == .opening)
+            if fromDrag && preRelease { cancelOneDrop() }
             logDropEvent("rejected", id: nil,
                          at: CGPoint(x: x, y: dropY), tier: currentTier)
             return false
@@ -1622,17 +1630,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let inset = Self.aimClamp(radius: currentTier.radius)
         let target = min(max(x, jarLeft + inset), jarRight - inset)
         let moving = abs(aimTargetX - aimX) > 0.5
-        if pending {
-            logDropEvent("retarget", id: requestID,
-                         at: CGPoint(x: target, y: dropY), tier: currentTier)
-            pendingTapDropX = nil
-        } else {
-            guard oneDropReady else { return false }
-            requestID = newProductionInputID(at: x)
-            releaseFeel = dropFeel
-            emit(.tap, id: requestID, at: gripPoint, tier: currentTier)
-            Haptics.light()
-        }
+        requestID = newProductionInputID(at: x)
+        releaseFeel = dropFeel
+        emit(.tap, id: requestID, at: gripPoint, tier: currentTier)
+        Haptics.light()
         if reduceMotion {
             aimX = target
             aimTargetX = target
@@ -1896,6 +1897,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         openingGripScale = dropperNode?
             .childNode(withName: "//heldOrb")?.xScale ?? 1
         guideLine?.isHidden = true
+        // Diagnostic only: measure opening-to-release elapsed wall
+        // time separately from input/travel and rendered frame count.
+        logDropEvent("opening", id: requestID, at: gripPoint,
+                     tier: currentTier)
     }
 
     /// Called once per update; no delayed closure can release after cancel.
@@ -3337,9 +3342,10 @@ extension MergeScene {
     /// transforms into scene space; the side's inner edge is the
     /// extreme opaque x toward the orb centre. Returns the
     /// smaller signed gap (points) between an inner edge and the
-    /// orb's silhouette at `orbScale`: positive = clear air,
-    /// negative = the painted prong overlaps the orb's disc in
-    /// that band. Measured at whatever pose the prongs currently
+    /// orb's bounding strip at `orbScale`: positive = clear air.
+    /// A negative result is a conservative overlap candidate; it
+    /// is not proof of actual circular-disc penetration at that y.
+    /// Measured at whatever pose the prongs currently
     /// hold (grip pose before a drop, full opening at release).
     /// Nil when a painted prong or its texture is unavailable.
     func paintedProngGap(tier: BlobTier, orbScale: CGFloat) -> Double? {
@@ -3976,6 +3982,103 @@ extension MergeScene {
         checks["tap_pending_cancelled_by_reset"] =
             scene.world.children
                 .compactMap { $0 as? BlobNode }.count == 0
+        // Pass-3 follow-up: drive the actual production request
+        // guard with a contradictory second tap during travel.
+        // Also drive the explicit drag-aim supersession during opening
+        // (not just cancelOneDrop immediately after a centre tap).
+        do {
+            let probe = MergeScene(size: CGSize(width: 393, height: 759))
+            probe.clock = { 100 }
+            probe.prepareIfNeeded()
+            probe.stageOneDropProductionFixture()
+            let before = probe.blobCount()
+            let start = probe.dropEventLog.count
+            let left = probe.oneDropColumnX(0)
+            let right = probe.oneDropColumnX(2)
+            let first = probe.tapDrop(atX: left)
+            let busy = !probe.canAcceptDropRequest()
+            let second = probe.tapDrop(atX: right)
+            let targetPreserved = abs(probe.aimColumns.target - left) < 0.5
+            for _ in 0..<100 where probe.blobCount() == before {
+                probe.updateAimAnimation(dt: 0.01)
+            }
+            let rows = Array(probe.dropEventLog.dropFirst(start))
+            let releases = rows.filter { $0.event == "release" }
+            checks["one_drop_busy_travel_reject_preserves_original"] =
+                first && busy && !second && targetPreserved
+                && probe.blobCount() == before + 1
+                && rows.filter { $0.event == "tap" }.count == 1
+                && rows.filter { $0.event == "rejected" }.count == 1
+                && releases.count == 1
+                && abs((releases.first?.x ?? -999) - Double(left)) < 0.5
+
+            probe.stageOneDropProductionFixture()
+            let beforeDrag = probe.blobCount()
+            let dragStart = probe.dropEventLog.count
+            let oldAccepted = probe.tapDrop(atX: probe.oneDropColumnX(1))
+            probe.updateAimAnimation(dt: 0.04)
+            let oldStillHeld = probe.blobCount() == beforeDrag
+            probe.setAimX(left, animated: false, supersedeOpening: true)
+            let idleAfterDrag = probe.canAcceptDropRequest()
+            let dragAccepted = probe.dropBlob(atX: left)
+            for _ in 0..<100 where probe.blobCount() == beforeDrag {
+                probe.updateAimAnimation(dt: 0.01)
+            }
+            let dragRows = Array(probe.dropEventLog.dropFirst(dragStart))
+            let taps = dragRows.filter { $0.event == "tap" }
+            let canceled = dragRows.filter { $0.event == "cancel" }
+            let dragReleases = dragRows.filter { $0.event == "release" }
+            checks["one_drop_drag_supersedes_opening"] =
+                oldAccepted && oldStillHeld && idleAfterDrag && dragAccepted
+                && probe.blobCount() == beforeDrag + 1
+                && taps.count == 2 && canceled.count == 1
+                && dragReleases.count == 1
+                && canceled.first?.dropID == taps.first?.dropID
+                && dragReleases.first?.dropID == taps.last?.dropID
+                && taps.first?.dropID != taps.last?.dropID
+                && abs((dragReleases.first?.x ?? -999) - Double(left)) < 0.5
+        }
+        // Pass-3 follow-up: a drag AFTER physical release must
+        // never cancel, reposition, or duplicate the falling orb.
+        // The release has already happened; the transaction is no
+        // longer pre-release, so neither the drag-aim supersession
+        // nor a drag-release may touch it.
+        do {
+            let probe = MergeScene(size: CGSize(width: 393, height: 759))
+            probe.clock = { 100 }
+            probe.prepareIfNeeded()
+            probe.stageOneDropProductionFixture()
+            let before = probe.blobCount()
+            let start = probe.dropEventLog.count
+            let centre = probe.oneDropColumnX(1)
+            let left = probe.oneDropColumnX(0)
+            let knownIDs = Set(probe.world.children
+                .compactMap { $0 as? BlobNode }
+                .map { ObjectIdentifier($0) })
+            let accepted = probe.tapDrop(atX: centre)
+            for _ in 0..<100 where probe.blobCount() == before {
+                probe.updateAimAnimation(dt: 0.01)
+            }
+            let released = probe.world.children
+                .compactMap { $0 as? BlobNode }
+                .first { !knownIDs.contains(ObjectIdentifier($0)) }
+            let releasedPos = released?.position
+            // Drag aim + drag-release while the orb is falling.
+            probe.setAimX(left, animated: true, supersedeOpening: true)
+            let dragReleaseAccepted = probe.dropBlob(atX: left)
+            for _ in 0..<40 { probe.updateAimAnimation(dt: 0.01) }
+            let rows = Array(probe.dropEventLog.dropFirst(start))
+            checks["one_drop_drag_after_release_never_cancels"] =
+                accepted && released != nil && !dragReleaseAccepted
+                && probe.blobCount() == before + 1
+                && rows.filter { $0.event == "release" }.count == 1
+                && rows.filter { $0.event == "cancel" }.count == 0
+                && releasedPos != nil
+                && abs((released?.position.x ?? -999)
+                       - (releasedPos?.x ?? 999)) < 0.001
+                && abs((released?.position.y ?? -999)
+                       - (releasedPos?.y ?? 999)) < 0.001
+        }
         // Pass-3 actuator proofs (deterministic, own scene):
         // painted-prong clearance at the grip pose and at the
         // release pose for the smallest (Spark) and largest
@@ -4057,6 +4160,102 @@ extension MergeScene {
             checks["one_drop_actuator_ab_release_timing"] =
                 offEnabled && onEnabled && offSteps == 0
                 && onSteps >= 8 && onSteps <= 14
+        }
+        // Pass-3 follow-up (G2): SWEPT painted-prong clearance.
+        // The endpoint proofs above sample only the grip pose and
+        // the full-open pose; a positive endpoint gap does not
+        // prove the prongs clear the orb THROUGH the swing. Here
+        // paintedProngGap is sampled at every deterministic step
+        // of the opening sweep (prongs rotating out while the
+        // held orb grows to full size in the last 35%) and of
+        // the regrip/closing sweep (prongs closing onto the next
+        // orb), for every grippable tier (the drop table: Spark,
+        // Ember, Flame, Ruby) and every painted claw variant the
+        // build ships (DesignThemeKind classic / gold / frost,
+        // reached via BlobTheme classic / moltenGold / frostbite).
+        // Acceptance-side only: this alpha scan never runs in the
+        // live animation loop. Criterion mirrors the endpoint
+        // proofs: every sweep sample stays above the grip-pose
+        // tolerance (-0.25 x tier radius — the prongs may touch
+        // in the grip band, never plough through the disc), and
+        // the release-pose sample is strictly positive.
+        do {
+            let sweepKinds: [(String, BlobTheme)] = [
+                ("classic", .classic), ("gold", .moltenGold),
+                ("frost", .frostbite)]
+            let sweepTiers: [BlobTier] = [.spark, .ember, .flame, .ruby]
+            for (kindName, blobTheme) in sweepKinds {
+                for tier in sweepTiers {
+                    let probe = MergeScene(
+                        size: CGSize(width: 393, height: 759))
+                    probe.clock = { 100 }
+                    probe.prepareIfNeeded()
+                    probe.applyTheme(blobTheme)
+                    probe.setHeldTiers(current: tier, next: .spark)
+                    let centre = probe.oneDropColumnX(1)
+                    probe.setAimX(centre, animated: false)
+                    let tolerance = -0.25 * Double(tier.radius)
+                    // Opening sweep: sample at the current pose,
+                    // then step; stop when the body spawns.
+                    let before = probe.blobCount()
+                    let accepted = probe.tapDrop(atX: centre)
+                    var openingGaps: [Double] = []
+                    var steps = 0
+                    while probe.blobCount() == before && steps < 200 {
+                        let scale = probe.dropperNode?
+                            .childNode(withName: "//heldOrb")?.xScale
+                            ?? 0.88
+                        if let gap = probe.paintedProngGap(
+                            tier: tier, orbScale: scale) {
+                            openingGaps.append(gap)
+                        }
+                        probe.updateAimAnimation(dt: 0.01)
+                        steps += 1
+                    }
+                    // The loop's last in-swing sample is at
+                    // fraction ~0.9; sample the commit pose itself
+                    // (prongs still hold full opening, as in the
+                    // endpoint proofs) for the release gap.
+                    let releaseGap = probe.paintedProngGap(
+                        tier: tier, orbScale: 1) ?? -999
+                    // Regrip sweep: stage the released orb out of
+                    // the grip zone (its fall is physics' job,
+                    // proven elsewhere) so clearing can seat the
+                    // next orb, then sample the closing swing
+                    // against that orb until the machine is ready.
+                    if let fallen = probe.world.children
+                        .compactMap({ $0 as? BlobNode })
+                        .max(by: { $0.position.y < $1.position.y }),
+                       probe.blobCount() == before + 1 {
+                        fallen.position.y = probe.floorY
+                            + fallen.tier.radius
+                    }
+                    var closingGaps: [Double] = []
+                    var closeSteps = 0
+                    while !probe.oneDropReady && closeSteps < 600 {
+                        probe.updateAimAnimation(dt: 0.01)
+                        closeSteps += 1
+                        if let held = probe.dropperNode?
+                            .childNode(withName: "//heldOrb") {
+                            if let gap = probe.paintedProngGap(
+                                tier: probe.currentTier,
+                                orbScale: held.xScale) {
+                                closingGaps.append(gap)
+                            }
+                        }
+                    }
+                    let nextTolerance = -0.25
+                        * Double(BlobTier.spark.radius)
+                    checks["one_drop_prong_sweep_\(kindName)_\(tier.name.lowercased())"] =
+                        accepted
+                        && openingGaps.count >= 8
+                        && (openingGaps.min() ?? -999) > tolerance
+                        && releaseGap > 0
+                        && closingGaps.count >= 3
+                        && (closingGaps.min() ?? -999) > nextTolerance
+                        && probe.oneDropReady
+                }
+            }
         }
         scene.setAimX(120, animated: false)
         checks["drop_guide_follows_aim"] = scene.guideLine?.position.x == 120
