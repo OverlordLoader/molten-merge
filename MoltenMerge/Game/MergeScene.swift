@@ -2486,6 +2486,11 @@ extension MergeScene {
         checks["tap_drop_lands_at_tapped_column"] =
             tapOK && tapBlobs.count == 4
             && abs((tapBlobs.last?.position.x ?? 0) - 260) < 0.5
+        // Edge tap, CONVERGED at the edge first: the tap
+        // path's own clamp is what is asserted (a far tap
+        // fired mid-slide spawns at the displayed column —
+        // that is the NEXT check, not this one).
+        scene.setAimX(-1000, animated: false)
         let heldBeforeEdge = scene.currentTier
         testTime += MergeGame.dropCooldown
         let edgeOK = scene.tapDrop(atX: -1000)
@@ -2503,6 +2508,15 @@ extension MergeScene {
         let midTapOK = scene.tapDrop(atX: 300)
         let midTapBlobs = scene.world.children
             .compactMap { $0 as? BlobNode }
+        // Split diagnostics (r28 fix loop): if the composite
+        // fails, these say which leg — return, count, spawn
+        // position, or retarget.
+        checks["tap_drop_mid_slide_ok_flag"] = midTapOK
+        checks["tap_drop_mid_slide_count"] = midTapBlobs.count == 6
+        checks["tap_drop_mid_slide_position"] =
+            abs((midTapBlobs.last?.position.x ?? 0) - 120) < 0.5
+        checks["tap_drop_mid_slide_target"] =
+            scene.aimColumns.target == 300
         checks["tap_drop_mid_slide_spawns_at_displayed"] =
             midTapOK && midTapBlobs.count == 6
             && abs((midTapBlobs.last?.position.x ?? 0) - 120) < 0.5
