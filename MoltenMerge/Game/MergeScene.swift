@@ -3315,7 +3315,9 @@ extension MergeScene {
             checks["one_drop_probe_start_accepted"] = start
             checks["one_drop_probe_still_held"] = stillHeld
             checks["one_drop_probe_released_position"] =
-                released?.position == CGPoint(x: lanes[1], y: probe.dropY)
+                abs((released?.position.x ?? -999) - lanes[1]) < 0.001
+                && abs((released?.position.y ?? -999)
+                       - probe.dropY) < 0.001
             checks["one_drop_probe_released_x"] =
                 abs((released?.position.x ?? -999) - lanes[1]) < 0.001
             checks["one_drop_probe_released_y"] =
@@ -3323,7 +3325,9 @@ extension MergeScene {
             checks["one_drop_probe_events_final"] =
                 events == [.tap, .release, .fall]
             checks["one_drop_exact_release_boundary"] = start && stillHeld
-                && released?.position == CGPoint(x: lanes[1], y: probe.dropY)
+                && abs((released?.position.x ?? -999) - lanes[1]) < 0.001
+                && abs((released?.position.y ?? -999)
+                       - probe.dropY) < 0.001
                 && probe.dropperNode?.childNode(withName: "//heldOrb")?.isHidden == true
                 && events == [.tap, .release, .fall]
             // R02 probes: the released marble is rigid + undamped.

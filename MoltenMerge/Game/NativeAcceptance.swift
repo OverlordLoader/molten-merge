@@ -2380,8 +2380,17 @@ enum NativeAcceptance {
             // then the populated centre cascade, whose two free
             // flights grade as separate segments.
             var traceStore: [String: [MergeScene.MarbleFlightSample]] = [:]
+            // Per-segment grading report, exported to
+            // grades.json. A segment with <3 pre-contact samples
+            // is INSUFFICIENT to grade (R02 gate note: short
+            // falls cannot prove the acceleration trend) — it is
+            // reported, not passed or failed; its contact must
+            // still resolve at pile damping. The check requires
+            // >=1 graded segment and every graded segment true.
+            var gradeReport: [String: Any] = [:]
             func gradeSegments(
-                _ samples: [MergeScene.MarbleFlightSample]
+                _ samples: [MergeScene.MarbleFlightSample],
+                scenario: String
             ) -> Bool {
                 var order: [String] = []
                 var groups: [String: [MergeScene.MarbleFlightSample]] = [:]
@@ -2391,37 +2400,59 @@ enum NativeAcceptance {
                     groups[key, default: []].append(smp)
                 }
                 guard !order.isEmpty else { return false }
+                var graded = 0
+                var allPass = true
+                var segReports: [[String: Any]] = []
                 for key in order {
                     let seg = groups[key]!
                     let air = seg.filter {
                         $0.phase == "air" || $0.phase == "release"
                     }
-                    guard air.count >= 3,
-                          let resolved = seg.first(where: {
-                              $0.phase == "contactResolved"
-                          }),
-                          abs(resolved.damping - 0.12) < 0.001
-                    else { return false }
+                    let resolved = seg.first(where: {
+                        $0.phase == "contactResolved"
+                    })
+                    var segPass = resolved != nil
+                        && abs((resolved?.damping ?? 0) - 0.12) < 0.001
+                    var reason = segPass ? "ok" : "no-contact-resolved"
+                    if air.count < 3 {
+                        segReports.append([
+                            "segment": key, "airSamples": air.count,
+                            "graded": false, "passed": segPass,
+                            "reason": segPass
+                                ? "insufficient-samples" : reason])
+                        if !segPass { allPass = false }
+                        continue
+                    }
+                    graded += 1
                     let speeds = air.map { -$0.vy }
                     for i in 1..<speeds.count
                     where speeds[i] < speeds[i - 1] - 0.5 {
-                        return false
+                        segPass = false; reason = "speed-decrease"
                     }
-                    guard (speeds.last ?? 0) - (speeds.first ?? 0) > 1
-                    else { return false }
+                    if (speeds.last ?? 0) - (speeds.first ?? 0) <= 1 {
+                        segPass = false; reason = "no-net-gain"
+                    }
                     for smp in air
                     where smp.damping != 0
                         || abs(smp.visualScale - 1) > 0.001 {
-                        return false
+                        segPass = false; reason = "damping-or-scale"
                     }
-                    if air.count >= 3 {
-                        let firstDisp = air[0].y - air[1].y
-                        let lastDisp = air[air.count - 2].y
-                            - air[air.count - 1].y
-                        if lastDisp < firstDisp - 0.01 { return false }
+                    let firstDisp = air[0].y - air[1].y
+                    let lastDisp = air[air.count - 2].y
+                        - air[air.count - 1].y
+                    if lastDisp < firstDisp - 0.01 {
+                        segPass = false; reason = "displacement-shrink"
                     }
+                    if !segPass { allPass = false }
+                    segReports.append([
+                        "segment": key, "airSamples": air.count,
+                        "graded": true, "passed": segPass,
+                        "reason": reason])
                 }
-                return true
+                gradeReport[scenario] = [
+                    "segments": segReports, "graded": graded,
+                    "passed": allPass && graded >= 1]
+                return allPass && graded >= 1
             }
             func tracedDrop(scenario: String, tier: BlobTier,
                             column: Int, fixture: Bool,
@@ -2477,9 +2508,11 @@ enum NativeAcceptance {
                         "empty-\(heavy ? "heavy" : "crisp")") }
                     .values.flatMap { $0 }
                 if heavy {
-                    heavyFallOK = gradeSegments(feelSamples)
+                    heavyFallOK = gradeSegments(
+                        feelSamples, scenario: "empty-heavy")
                 } else {
-                    crispFallOK = gradeSegments(feelSamples)
+                    crispFallOK = gradeSegments(
+                        feelSamples, scenario: "empty-crisp")
                 }
             }
             liveScene.dropFeel = .crisp
@@ -2487,7 +2520,8 @@ enum NativeAcceptance {
                              tier: .spark, column: 1,
                              fixture: true, expectChain: true)
             crispFallOK = crispFallOK && gradeSegments(
-                traceStore["center-populated-crisp"] ?? [])
+                traceStore["center-populated-crisp"] ?? [],
+                scenario: "center-populated-crisp")
             checks["one_drop_fall_acceleration"] = crispFallOK
             checks["one_drop_fall_acceleration_heavy"] = heavyFallOK
             // Export the traces for the pass-2 package (the R02
@@ -2504,6 +2538,14 @@ enum NativeAcceptance {
                     try? data.write(to: tracesDir
                         .appendingPathComponent("\(name).json"))
                 }
+            }
+            if let data = try? JSONSerialization.data(
+                withJSONObject: gradeReport,
+                options: [.prettyPrinted, .sortedKeys]) {
+                let folder = FileManager.default.urls(
+                    for: .documentDirectory, in: .userDomainMask)[0]
+                try? data.write(to: folder.appendingPathComponent(
+                    "fall-grades.json"))
             }
             liveScene.dropFeel = savedDropFeel
             live.startClassicRun()

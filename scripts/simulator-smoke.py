@@ -606,6 +606,10 @@ def main():
                     for png in sorted(frames_src.glob("*.png")):
                         (OUTPUT / f"one-drop-frame-{png.name}").write_bytes(
                             png.read_bytes())
+                grades_src = container / "Documents" / "fall-grades.json"
+                if grades_src.exists():
+                    (OUTPUT / "fall-grades.json").write_bytes(
+                        grades_src.read_bytes())
                 traces_src = container / "Documents" / "traces"
                 if traces_src.is_dir():
                     dest = OUTPUT / "traces"
