@@ -2447,19 +2447,19 @@ enum NativeAcceptance {
                     // were monotone in every segment while three
                     // raw-interval comparisons tripped on short
                     // final frames — run 49819347428 fall_grades.)
-                    let t0 = air.first!.simTime
-                    let t1 = air.last!.simTime
+                    let t0 = air.first!.sceneTime
+                    let t1 = air.last!.sceneTime
                     let mid = (t0 + t1) / 2
-                    let firstHalf = air.filter { $0.simTime <= mid }
-                    let secondHalf = air.filter { $0.simTime >= mid }
+                    let firstHalf = air.filter { $0.sceneTime <= mid }
+                    let secondHalf = air.filter { $0.sceneTime >= mid }
                     if firstHalf.count >= 2, secondHalf.count >= 2,
                        let f0 = firstHalf.first, let f1 = firstHalf.last,
                        let s0 = secondHalf.first, let s1 = secondHalf.last,
-                       f1.simTime > f0.simTime, s1.simTime > s0.simTime {
+                       f1.sceneTime > f0.sceneTime, s1.sceneTime > s0.sceneTime {
                         let meanFirst = (f0.y - f1.y)
-                            / (f1.simTime - f0.simTime)
+                            / (f1.sceneTime - f0.sceneTime)
                         let meanSecond = (s0.y - s1.y)
-                            / (s1.simTime - s0.simTime)
+                            / (s1.sceneTime - s0.sceneTime)
                         if meanSecond < meanFirst - 0.5 {
                             segPass = false
                             reason = "displacement-shrink"
