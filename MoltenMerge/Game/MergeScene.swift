@@ -3181,6 +3181,14 @@ extension MergeScene {
             && scene.childNode(withName: "//dangerCountdown") == nil
         for i in 20...22 { scene.update(1 + Double(i) * 0.1) }
         checks["danger_ends_run"] = scene.gameOver && scene.isPaused
+        // Post-expiry accessor contract (Codex r30 re-review
+        // P3-B): after the grace expires, the accessor must
+        // read NOT-in-grace (the gameOver guard) and the
+        // fraction must sit clamped at exactly 1 — a revert
+        // of either repair fails here, at the expiry point.
+        checks["danger_grace_accessor_false_after_expiry"] =
+            !scene.isInDangerGrace
+            && scene.dangerGraceFraction == 1
         scene.resumeByClearingTopRows()
         checks["continue_clears_and_resumes"] = !scene.gameOver && !scene.isPaused && scene.world.children.compactMap { $0 as? BlobNode }.isEmpty && scene.comboCount == 0
         scene.reset()
