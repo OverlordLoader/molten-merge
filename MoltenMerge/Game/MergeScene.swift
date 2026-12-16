@@ -1176,6 +1176,12 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         world.children.compactMap { $0 as? BlobNode }.count
     }
 
+    /// World blob positions, insertion order (acceptance;
+    /// `world` itself stays private).
+    func blobPositions() -> [CGPoint] {
+        world.children.compactMap { ($0 as? BlobNode)?.position }
+    }
+
     /// Ends a Rescue run as a WIN (pile cleared), freezing the jar like a
     /// game over but with the success sound instead of the game-over sound.
     /// The score still settles the same way (Embers + XP + quests) — the

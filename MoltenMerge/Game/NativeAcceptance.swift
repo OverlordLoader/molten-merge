@@ -736,12 +736,11 @@ enum NativeAcceptance {
             tapScene.updateAimAnimation(dt: 0.05)
             tapSteps += 1
         }
-        let tapSpawn = tapScene.world.children
-            .compactMap { $0 as? BlobNode }.last
+        let tapSpawn = tapScene.blobPositions().last
         checks["gesture_tap_defers_until_claw_arrives"] =
             tapAimUnmoved && tapNoSpawnAtRelease
             && tapScene.blobCount() == 1
-            && abs((tapSpawn?.position.x ?? 0) - 260) < 1
+            && abs((tapSpawn?.x ?? 0) - 260) < 1
         // (2) Same sub-threshold gesture, but the claw was
         // ALREADY sliding before the gesture began: the tap
         // is a drop requested during pre-existing travel —
@@ -758,11 +757,10 @@ enum NativeAcceptance {
         slideVM.dragAimEnded(
             at: CGPoint(x: 300, y: 300),
             translation: CGSize(width: 2, height: 0), in: viewSize)
-        let slideSpawn = slideScene.world.children
-            .compactMap { $0 as? BlobNode }.last
+        let slideSpawn = slideScene.blobPositions().last
         checks["gesture_tap_during_preexisting_slide_releases_at_displayed"] =
             slideScene.blobCount() == 1
-            && abs((slideSpawn?.position.x ?? 0) - 120) < 1
+            && abs((slideSpawn?.x ?? 0) - 120) < 1
         // (3) Drag latch is by MAX translation: crossing
         // 10pt aims immediately, and an out-and-back ending
         // still releases as a drag, never as a tap.
