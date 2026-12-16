@@ -308,12 +308,11 @@ Full native acceptance GREEN: **355/355 checks passed**, including every
   tap f55 → release f59 → contact f88 → fuse (Ember, chain 1) f88 →
   newborn contact f89 → chain fuse (Flame, chain 2) f89 → settle f97.
 - **Cascade (production scene, real tap path):** Centre ×2 chain 5/5
-  (`one_drop_production_center_cascade_5`), Left/Right proven. NOTE:
-  production drops do not emit entries into the frame-stamped event log
-  (emission is scoped to the trial request machine); production cascade
-  evidence is the acceptance assertions on scene state + the
-  `one-drop-prod*` captures. Flagged for ChatGPT pass 2: extend `emit`
-  to the production path if log parity is wanted.
+  (`one_drop_production_center_cascade_5`), Left/Right proven. NOTE
+  (as of this run): production cascade evidence is the acceptance
+  assertions on scene state + the `one-drop-prod*` captures; the
+  production log segment was not yet asserted against the trial
+  log. That gap is closed by the log-parity follow-up below.
 - **Pad clearance (measured):** `clearanceMargin` on the release log
   entries = **37.03 pt** for the held Spark (prong-tip inner edge to orb
   edge at the release frame, computed from prong pivot transforms).
@@ -332,6 +331,62 @@ Full native acceptance GREEN: **355/355 checks passed**, including every
   cycle; rapid second tap at the ready-cue frame accepted exactly once.
 - **20 consecutive drops** (mixed columns/feels) passed with exactly one
   first-contact event per drop and deduped cues.
+
+## Production event-log parity (pass-2 follow-up, Dec 16)
+
+Production drops now write the same frame-stamped event log as the
+trial request machine. Contact / seat / fuse / chain / settle were
+already shared code (firstContact, mergeBlobs, didSimulatePhysics)
+and fired identically for production lineage orbs; the two
+field-level breaks were in `productionDropBlob` itself, and both
+are fixed without touching production gesture/tap behaviour, the
+r28 keys, or the trial machine:
+
+- The production `tap` (drop-request) entry carried `id: nil`;
+  it now carries the serial the spawn takes (`dropSerial &+ 1` at
+  emit time — the serial increments exactly once in the function,
+  at the spawn), so tap / release / fall / contact / fuse / chain /
+  settle for one production drop all read under one drop ID.
+- The production `release` entry carried no `clearanceMargin`;
+  it now stamps the measured pad clearance via
+  `gripPadClearanceMargin`, the helper extracted from
+  `commitRelease` so both paths run the identical computation
+  (pad centres from prong pivot transforms, inner edge minus the
+  released orb's edge). Production's orb edge is taken at scale 1
+  (R02 rigid full-scale spawn), matching the trial's effective
+  release scale.
+
+Acceptance (NativeAcceptance, beside the production headline
+checks): `one_drop_production_event_log_sequence` (a production
+Centre drop's shared-vocabulary segment is exactly tap → release
+→ fall → contact → fuse → contact → chain → settle, fuse at chain
+depth 1, chain at depth 2, frames nondecreasing),
+`one_drop_production_event_log_fields` (tap/release/fall/contact/
+fuse/chain/settle share the one drop ID; contact depths [0, 1];
+release carries a clearance margin; tap/release tier names agree),
+and `one_drop_production_event_log_parity_with_trial` (the trial
+and production Centre segments have identical event-name and
+chain-depth sequences over the shared vocabulary, and the trial
+release carries its margin too).
+
+Behaviour differences that remain, named plainly:
+
+- **Request-entry frame stamp:** the trial stamps `tap` at
+  request time and the release later, on claw arrival; production
+  stamps its single `tap` entry at the commit frame inside
+  `productionDropBlob` (a deferred production tap fires there on
+  arrival). The entry set and fields match; the stamp timing of
+  that one entry differs because production has no request phase.
+- **Phase-machine entries are trial-only:** `slide`, `ready`,
+  and `cancel` describe the trial's opening/clearing/closing
+  phases and its busy-reject requests. Production has no such
+  phases (r28: prongs open as the orb drops), so it emits none of
+  them; parity is asserted over the shared vocabulary only.
+- **Clearance VALUE differs by pose:** the trial measures at
+  full prong opening (37.03 pt for the held Spark in run
+  49830165839); production measures at the same formula in the
+  grip pose its release starts from, so its margin is smaller.
+  Same field, same computation, different pose — by design.
 
 ## R02 vs R01 / r24 note
 

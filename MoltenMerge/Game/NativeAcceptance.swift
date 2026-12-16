@@ -2323,6 +2323,102 @@ enum NativeAcceptance {
                 && liveScene.oneDropLastCascadeMerges == 0
                 && segPR.filter { $0.event == "seat" }.count == 1
 
+            // Log parity (pass-2 follow-up): a production Centre
+            // drop must write the same frame-stamped event log
+            // as the trial machine — same event names, same
+            // fields, same chain depths — so production cascade
+            // evidence no longer proxies through the trial log.
+            // Trial segment first (identical fixture, trial
+            // machine), sliced before the production staging so
+            // the two segments never overlap.
+            liveScene.stageOneDropFixture()
+            let logBeforeTrialSeg = liveScene.dropEventLog.count
+            var fcSeg = liveScene.oneDropFirstContactTotal
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(1))
+            let okTrialSeg = await waitOneDropSettled(
+                firstContactsBefore: fcSeg)
+            // The lineage settle entry lands after the cascade
+            // resolves; poll briefly for it before slicing.
+            for _ in 0..<50 {
+                if Array(liveScene.dropEventLog
+                    .dropFirst(logBeforeTrialSeg))
+                    .contains(where: { $0.event == "settle" }) {
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            let trialSegment = Array(liveScene.dropEventLog
+                .dropFirst(logBeforeTrialSeg))
+            liveScene.stageOneDropProductionFixture()
+            let logBeforeProdSeg = liveScene.dropEventLog.count
+            fcSeg = liveScene.oneDropFirstContactTotal
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(1))
+            let okProdSeg = await waitOneDropSettled(
+                firstContactsBefore: fcSeg)
+            for _ in 0..<50 {
+                if Array(liveScene.dropEventLog
+                    .dropFirst(logBeforeProdSeg))
+                    .contains(where: { $0.event == "settle" }) {
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            let prodSegment = Array(liveScene.dropEventLog
+                .dropFirst(logBeforeProdSeg))
+            // Shared vocabulary: the trial's phase-machine
+            // entries (slide / ready / cancel) have no
+            // production analogue and are excluded; everything
+            // else must match exactly.
+            let sharedVocab: Set<String> = ["tap", "release",
+                "fall", "contact", "fuse", "chain", "settle"]
+            let trialSeq = trialSegment.filter {
+                sharedVocab.contains($0.event)
+            }
+            let prodSeq = prodSegment.filter {
+                sharedVocab.contains($0.event)
+            }
+            checks["one_drop_production_event_log_sequence"] =
+                okProdSeg
+                && prodSeq.map { $0.event } ==
+                    ["tap", "release", "fall", "contact", "fuse",
+                     "contact", "chain", "settle"]
+                && prodSeq.first { $0.event == "fuse" }?.chainDepth
+                    == 1
+                && prodSeq.first { $0.event == "chain" }?.chainDepth
+                    == 2
+                && zip(prodSeq, prodSeq.dropFirst()).allSatisfy {
+                    $0.frame <= $1.frame
+                }
+            let prodTap = prodSeq.first { $0.event == "tap" }
+            let prodRelease = prodSeq.first { $0.event == "release" }
+            let prodDropID = prodTap?.dropID
+            checks["one_drop_production_event_log_fields"] =
+                prodDropID != nil
+                && prodRelease?.dropID == prodDropID
+                && prodSeq.first { $0.event == "fall" }?.dropID
+                    == prodDropID
+                && prodSeq.filter { $0.event == "contact" }
+                    .allSatisfy { $0.dropID == prodDropID }
+                && prodSeq.filter { $0.event == "contact" }
+                    .map { $0.chainDepth } == [0, 1]
+                && prodSeq.first { $0.event == "fuse" }?.dropID
+                    == prodDropID
+                && prodSeq.first { $0.event == "chain" }?.dropID
+                    == prodDropID
+                && prodSeq.first { $0.event == "settle" }?.dropID
+                    == prodDropID
+                && prodRelease?.clearanceMargin != nil
+                && prodTap?.tiers.isEmpty == false
+                && prodTap?.tiers == prodRelease?.tiers
+            checks["one_drop_production_event_log_parity_with_trial"] =
+                okTrialSeg && okProdSeg
+                && trialSeq.map { $0.event }
+                    == prodSeq.map { $0.event }
+                && trialSeq.map { $0.chainDepth }
+                    == prodSeq.map { $0.chainDepth }
+                && trialSeq.first { $0.event == "release" }?
+                    .clearanceMargin != nil
+
             // Ready coherence (Codex proposal Dec 16 01:46):
             // across a full production drop cycle, sample
             // (oneDropReady, canAcceptDropRequest) — the probe

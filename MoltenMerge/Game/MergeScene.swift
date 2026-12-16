@@ -1584,7 +1584,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // clip so first-contact/chain cues follow the ZIP event
         // contract without changing r28 motion.
         oneDropLastCascadeMerges = 0
-        emit(.tap, id: nil, at: CGPoint(x: aimX, y: dropY),
+        // Log parity with the trial machine (pass-2 follow-up):
+        // the request entry carries the serial the spawn below
+        // takes — dropSerial increments exactly once in this
+        // function, at the spawn — so a production log segment
+        // reads tap -> release -> fall -> contact -> fuse/chain
+        // -> settle under one drop ID, the trial's field shape.
+        // (Was id: nil — the production log's one field break.)
+        emit(.tap, id: dropSerial &+ 1, at: CGPoint(x: aimX, y: dropY),
              tier: currentTier)
 
         // Review §4C: a new drop begins a new cascade — the chain
@@ -1624,7 +1631,18 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         blob.oneDropID = dropSerial
         blob.beginMarbleFlight()
         activeClip = dropSerial
-        emit(.release, id: dropSerial, at: blob.position, tier: blob.tier)
+        // Release entry carries the same measured pad-clearance
+        // field as the trial's commitRelease (shared helper,
+        // log parity). The released orb is full-scale (R02
+        // rigid spawn), so its edge is tier.radius at scale 1.
+        // The prong POSE differs by design — production
+        // releases from the grip pose and the prongs swing
+        // open as the orb falls (r28), where the trial
+        // measures at full opening — so the value differs;
+        // the field and its computation are the same.
+        emit(.release, id: dropSerial, at: blob.position, tier: blob.tier,
+             clearanceMargin: gripPadClearanceMargin(
+                tier: blob.tier, scale: 1, origin: blob.position))
         emit(.fall, id: dropSerial, at: blob.position, tier: blob.tier)
         recordMarbleFlight(blob, phase: "release")
         // R02 (supersedes r24 release-continuity IN THE DROP
@@ -1781,6 +1799,28 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         }
     }
 
+    /// Measured pad clearance for a release log entry: pad
+    /// centres from the prong pivots' live transforms (pad
+    /// local = tip (∓27, -52) inset 4pt toward centre, +3 up),
+    /// inner edge minus the released orb's edge at its release
+    /// scale. Shared by the trial release (commitRelease) and
+    /// the production release (productionDropBlob) so both
+    /// paths stamp the identical field (log parity, pass-2
+    /// follow-up). Nil when the prong nodes are absent.
+    private func gripPadClearanceMargin(tier: BlobTier, scale: CGFloat,
+                                        origin: CGPoint) -> Double? {
+        guard let dropper = dropperNode,
+              let pl = dropper.childNode(withName: "//prongL"),
+              let pr = dropper.childNode(withName: "//prongR")
+        else { return nil }
+        let padL = pl.convert(CGPoint(x: -23, y: -49), to: self)
+        let padR = pr.convert(CGPoint(x: 23, y: -49), to: self)
+        let orbR = Double(tier.radius * scale)
+        let gapL = Double(origin.x - padL.x) - 2.5 - orbR
+        let gapR = Double(padR.x - origin.x) - 2.5 - orbR
+        return min(gapL, gapR)
+    }
+
     private func commitRelease() {
         guard let id = requestID, let held = dropperNode?.childNode(withName: "//heldOrb") else {
             cancelOneDrop()
@@ -1821,21 +1861,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         aimTargetX = min(max(aimX, jarLeft + inset), jarRight - inset)
         dropPhase = .clearing
         phaseTime = 0
-        // Measured pad clearance (fold-in gap 4): pad centres from
-        // the prong pivots' live transforms (pad local = tip
-        // (∓27, -52) inset 4pt toward centre, +3 up), inner edge
-        // minus the released orb's edge at its grip scale.
-        var padMargin: Double? = nil
-        if let dropper = dropperNode,
-           let pl = dropper.childNode(withName: "//prongL"),
-           let pr = dropper.childNode(withName: "//prongR") {
-            let padL = pl.convert(CGPoint(x: -23, y: -49), to: self)
-            let padR = pr.convert(CGPoint(x: 23, y: -49), to: self)
-            let orbR = Double(tier.radius * scale)
-            let gapL = Double(origin.x - padL.x) - 2.5 - orbR
-            let gapR = Double(padR.x - origin.x) - 2.5 - orbR
-            padMargin = min(gapL, gapR)
-        }
+        // Measured pad clearance (fold-in gap 4), computed by
+        // the helper the production release shares (log parity).
+        let padMargin = gripPadClearanceMargin(
+            tier: tier, scale: scale, origin: origin)
         requestOneDropCapture("release")
         emit(.release, id: id, at: origin, tier: tier,
              clearanceMargin: padMargin)
