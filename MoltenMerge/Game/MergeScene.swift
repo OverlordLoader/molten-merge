@@ -3232,6 +3232,17 @@ extension MergeScene {
         scene.update(6.8)
         let steadyAlphaB = scene.dangerLine?.alpha ?? 0
         scene.reduceMotion = savedReduceMotion
+        // Split diagnostics (r30 fix loop): the composite
+        // failed in CI 49723216765 with no indication which
+        // leg — range, variation, RM steadiness, or the
+        // grace-alive guard.
+        checks["danger_pulse_alpha_range"] =
+            pulseAlphas.allSatisfy { $0 >= 0.55 && $0 <= 1.0 }
+        checks["danger_pulse_alpha_varies"] =
+            (pulseAlphas.max() ?? 0) - (pulseAlphas.min() ?? 0) > 0.1
+        checks["danger_pulse_reduce_motion_steady"] =
+            steadyAlphaA == 0.85 && steadyAlphaB == 0.85
+        checks["danger_pulse_grace_alive"] = scene.isInDangerGrace
         checks["danger_grace_warning_pulse_active"] =
             scene.isInDangerGrace
             && pulseAlphas.allSatisfy { $0 >= 0.55 && $0 <= 1.0 }
