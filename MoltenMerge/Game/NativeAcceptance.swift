@@ -2000,6 +2000,146 @@ enum NativeAcceptance {
             }
             checks["live_shockwave_shoves_neighbour_right"] = maxNeighbourVx > 3
 
+            // One Drop (r32, brief + ChatGPT pass 1): the exemplar
+            // trial on the LIVE scene — real tap-to-drop, real
+            // physics, real contacts. The centre chain must happen
+            // because the newborn Ember physically falls onto the
+            // Ember below; nothing here scripts a merge.
+            SoundManager.shared.resetTestHooks()
+            let savedDropFeel = liveScene.dropFeel
+            liveScene.dropFeel = .crisp
+            live.startClassicRun()
+            live.setAppActive(true)
+            func waitOneDropSettled(firstContactsBefore: Int) async -> Bool {
+                var stable = 0
+                var lastMerges = -1
+                for _ in 0..<110 {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    let snap = liveScene.snapshot(
+                        continueUsed: false, isNewBest: false)
+                    let maxV = snap.blobs
+                        .map { hypot($0.vx, $0.vy) }.max() ?? 0
+                    let merges = liveScene.oneDropLastCascadeMerges
+                    if liveScene.oneDropFirstContactTotal
+                            > firstContactsBefore
+                        && !liveScene.oneDropHasActiveFall
+                        && maxV < 45 && merges == lastMerges {
+                        stable += 1
+                        if stable >= 4 { return true }
+                    } else {
+                        stable = 0
+                    }
+                    lastMerges = merges
+                }
+                return false
+            }
+            liveScene.stageOneDropFixture()
+            checks["one_drop_fixture_tiers_correct"] =
+                liveScene.oneDropColumnTiers()
+                    == [[.spark], [.ember, .spark], [.ember]]
+                && liveScene.snapshot(continueUsed: false,
+                                      isNewBest: false).current == .spark
+            // Feel toggle: Heavy values (pass-1 ratios) + persistence.
+            liveScene.dropFeel = .heavy
+            let heavyValuesOK =
+                liveScene.currentDropFeel.prongOpen == 0.145
+                && abs(liveScene.currentDropFeel.gravityScale - 0.5534) < 0.001
+                && liveScene.currentDropFeel.settleDuration == 0.205
+                && UserDefaults.standard.string(
+                    forKey: DropFeel.defaultsKey) == "heavy"
+            liveScene.dropFeel = .crisp
+            checks["one_drop_feel_toggle_persists"] = heavyValuesOK
+                && liveScene.currentDropFeel == .crisp
+                && UserDefaults.standard.string(
+                    forKey: DropFeel.defaultsKey) == "crisp"
+            // Centre drop: Spark+Spark -> Ember, newborn Ember
+            // falls onto the Ember below -> Flame (chain x2).
+            let seatBeforeCascades = SoundManager.shared.seatPlayCount
+            liveScene.stageOneDropFixture()
+            var fcBefore = liveScene.oneDropFirstContactTotal
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(1))
+            let settledCenter = await waitOneDropSettled(
+                firstContactsBefore: fcBefore)
+            checks["one_drop_center_cascade_merges_two"] =
+                settledCenter
+                && liveScene.oneDropLastCascadeMerges == 2
+                && liveScene.oneDropColumnTiers()[1].contains(.flame)
+            checks["one_drop_chain_sound_step_recorded"] =
+                SoundManager.shared.lastMergeChainStep == 2
+                && abs(SoundManager.shared.lastMergePitchMultiplier
+                       - 1.12) < 0.001
+            checks["one_drop_squash_flag_consumed"] = settledCenter
+                && liveScene.oneDropSettlePendingCount == 0
+                && liveScene.oneDropSquashFiredCount >= 1
+            // Left drop: exactly one merge, no Flame anywhere.
+            liveScene.stageOneDropFixture()
+            fcBefore = liveScene.oneDropFirstContactTotal
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(0))
+            let settledLeft = await waitOneDropSettled(
+                firstContactsBefore: fcBefore)
+            checks["one_drop_left_single_merge_no_flame"] =
+                settledLeft
+                && liveScene.oneDropLastCascadeMerges == 1
+                && !liveScene.oneDropColumnTiers().flatMap { $0 }
+                    .contains(.flame)
+            // Seat must NOT have fired on either merging drop.
+            checks["one_drop_seat_not_doubled_on_merges"] =
+                SoundManager.shared.seatPlayCount == seatBeforeCascades
+            // Right drop: no merge; the seat thud fires exactly once.
+            liveScene.stageOneDropFixture()
+            fcBefore = liveScene.oneDropFirstContactTotal
+            let seatBeforeRight = SoundManager.shared.seatPlayCount
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(2))
+            let settledRight = await waitOneDropSettled(
+                firstContactsBefore: fcBefore)
+            checks["one_drop_right_no_merge"] = settledRight
+                && liveScene.oneDropLastCascadeMerges == 0
+            checks["one_drop_seat_fires_on_nonmerge_drop"] =
+                SoundManager.shared.seatPlayCount == seatBeforeRight + 1
+                && SoundManager.shared.lastPlayedEffectName == "seat"
+            // Heavy profile: same centre chain under Heavy values.
+            liveScene.dropFeel = .heavy
+            liveScene.stageOneDropFixture()
+            fcBefore = liveScene.oneDropFirstContactTotal
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(1))
+            let settledHeavy = await waitOneDropSettled(
+                firstContactsBefore: fcBefore)
+            checks["one_drop_heavy_profile"] = heavyValuesOK
+                && settledHeavy
+                && liveScene.oneDropLastCascadeMerges == 2
+                && liveScene.oneDropColumnTiers()[1].contains(.flame)
+            liveScene.dropFeel = .crisp
+            // 20 consecutive drops (pass-1 test): restage the
+            // fixture between drops, alternate columns, same feel.
+            // Every drop must produce exactly one first-contact
+            // event, cues deduped per drop transaction, and no
+            // falling orb may be left stuck.
+            let logBefore = liveScene.dropEventLog.count
+            let columns = [0, 1, 2, 1]
+            var allSettled = true
+            for i in 0..<20 {
+                liveScene.stageOneDropFixture()
+                let fc = liveScene.oneDropFirstContactTotal
+                _ = liveScene.tapDrop(
+                    atX: liveScene.oneDropColumnX(columns[i % 4]))
+                if !(await waitOneDropSettled(firstContactsBefore: fc)) {
+                    allSettled = false
+                    break
+                }
+            }
+            let segment = Array(liveScene.dropEventLog.dropFirst(logBefore))
+            let dropEntries = segment.filter { $0.event == "drop" }
+            let fcEntries = segment.filter { $0.event == "firstContact" }
+            let fcIDs = Set(fcEntries.map { $0.dropID })
+            checks["one_drop_twenty_consecutive_drops"] = allSettled
+                && dropEntries.count == 20
+                && fcEntries.count == 20
+                && fcIDs.count == 20
+                && !liveScene.oneDropHasActiveFall
+            liveScene.dropFeel = savedDropFeel
+            live.startClassicRun()
+            live.setAppActive(true)
+
             // Look fix: the single-slot notification + view-layer shake,
             // driven on a FRESH view model so the live run's state
             // doesn't pollute the priority sequence. Ordinary merges
@@ -2759,6 +2899,7 @@ enum NativeAcceptance {
             || DesignKit.demoRequested
             || DesignKit.levelStagingID != nil
             || DesignKit.animRequested
+            || DesignKit.oneDropRequested
             || DesignKit.chainLeftRequested {
             StoreManager.shared.selectTheme(.classic)
             liveScene.applyTheme(.classic)
@@ -2799,6 +2940,45 @@ enum NativeAcceptance {
                     step += 1
                     try? await Task.sleep(
                         for: .milliseconds(1600))
+                }
+            }
+        }
+        if DesignKit.oneDropRequested {
+            // One Drop captures: stage the exemplar trial; the
+            // driven variants perform their column's drop ~0.9s
+            // after staging (fixture settled), then write the
+            // DEBUG event log for the pass-2 evidence bundle
+            // (mirrors the anim-frames-report pattern).
+            live.showSettings = false
+            live.showForge = false
+            if DesignKit.oneDropHeavyRequested {
+                liveScene.dropFeel = .heavy
+            }
+            liveScene.stageOneDropFixture()
+            live.setAppActive(true)
+            let sceneRef = liveScene
+            Task { @MainActor in
+                if let column = DesignKit.oneDropDropColumn {
+                    try? await Task.sleep(for: .milliseconds(900))
+                    _ = sceneRef.tapDrop(
+                        atX: sceneRef.oneDropColumnX(column))
+                    for _ in 0..<80 {
+                        try? await Task.sleep(for: .milliseconds(150))
+                        if !sceneRef.oneDropHasActiveFall
+                            && sceneRef.densityGateMetrics().maxSpeed < 45 {
+                            break
+                        }
+                    }
+                } else {
+                    try? await Task.sleep(for: .milliseconds(1000))
+                }
+                let folder = FileManager.default.urls(
+                    for: .documentDirectory, in: .userDomainMask)[0]
+                if let data = try? JSONSerialization.data(
+                    withJSONObject: sceneRef.oneDropEventLogJSON,
+                    options: [.prettyPrinted, .sortedKeys]) {
+                    try? data.write(to: folder.appendingPathComponent(
+                        "one-drop-event-log.json"))
                 }
             }
         }
