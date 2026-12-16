@@ -2401,11 +2401,15 @@ enum NativeAcceptance {
             let prodSeq = prodSegment.filter {
                 sharedVocab.contains($0.event)
             }
+            // The full cue sequence includes the depth-2
+            // product's own first contact after the chain fuse
+            // (CI run 49853869247: both paths produce it; the
+            // parity check below passed on exactly this shape).
             checks["one_drop_production_event_log_sequence"] =
                 okProdSeg
                 && prodSeq.map { $0.event } ==
                     ["tap", "release", "fall", "contact", "fuse",
-                     "contact", "chain", "settle"]
+                     "contact", "chain", "contact", "settle"]
                 && prodSeq.first { $0.event == "fuse" }?.chainDepth
                     == 1
                 && prodSeq.first { $0.event == "chain" }?.chainDepth
@@ -2424,7 +2428,7 @@ enum NativeAcceptance {
                 && prodSeq.filter { $0.event == "contact" }
                     .allSatisfy { $0.dropID == prodDropID }
                 && prodSeq.filter { $0.event == "contact" }
-                    .map { $0.chainDepth } == [0, 1]
+                    .map { $0.chainDepth } == [0, 1, 2]
                 && prodSeq.first { $0.event == "fuse" }?.dropID
                     == prodDropID
                 && prodSeq.first { $0.event == "chain" }?.dropID

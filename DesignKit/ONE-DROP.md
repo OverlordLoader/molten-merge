@@ -398,6 +398,14 @@ The event model is now correlated by drop ID on both paths:
   so it is a distinct frame from `release`;
   `one_drop_pre_release_capture_distinct` asserts the ordering
   and is folded into `one_drop_frame_sequence_captured`.
+  Follow-up fix (CI run 49853869247): dt is clamped to 0.1,
+  longer than the 0.095 opening, so one coarse update could
+  jump t past the window and the capture was never requested;
+  when captures are armed and that happens, the opening now
+  requests `pre-release` at t >= 1 (the held orb is still
+  unspawned — a genuine pre-release frame) and holds the
+  commit one update so the two captures flush in different
+  frames. Disarmed (all gameplay), timing is untouched.
 
 Acceptance: the patch adds `one_drop_production_trace_parity`
 (production Left drop: exactly one release; its request row
@@ -406,12 +414,15 @@ frame; first contact at/after release; every correlated row is
 mode "production"). This lane adds, beside the production
 headline checks: `one_drop_production_event_log_sequence` (a
 production Centre drop's cue-event segment is exactly tap →
-release → fall → contact → fuse → contact → chain → settle,
-fuse at chain depth 1, chain at depth 2, frames nondecreasing),
+release → fall → contact → fuse → contact → chain → contact →
+settle — the last contact is the depth-2 product's own first
+contact, present on both paths per run 49853869247 — fuse at
+chain depth 1, chain at depth 2, frames nondecreasing),
 `one_drop_production_event_log_fields` (tap/release/fall/
 contact/fuse/chain/settle share the one drop ID; contact depths
-[0, 1]; release carries the nominal clearance; tap/release tier
-names agree), and `one_drop_production_event_log_parity_with_trial`
+[0, 1, 2]; release carries the nominal clearance; tap/release
+tier names agree), and
+`one_drop_production_event_log_parity_with_trial`
 (trial and production Centre segments have identical event-name
 and chain-depth sequences over the cue vocabulary, diagnostic
 and phase rows excluded; the trial release carries its margin
@@ -433,6 +444,29 @@ Behaviour differences that remain, named plainly:
   still trial-only). ChatGPT's verdict on that gap stands in
   the pass-2 README; the shared-actuator candidate that would
   close it is deliberately not enabled here.
+
+**Measured — CI run 49853869247 (integrated head):** 360 checks
+total (355 baseline + 5 new). All 355 baseline keys true,
+including `one_drop_fall_acceleration` and `_heavy` under the
+stricter gate, and the patch's `one_drop_production_trace_parity`
+true. Four new-evidence checks failed and were fixed in the
+follow-up commit: `one_drop_pre_release_capture_distinct` +
+`one_drop_frame_sequence_captured` (coarse-frame window jump —
+see Captures above) and this lane's
+`one_drop_production_event_log_sequence` /
+`one_drop_production_event_log_fields` (the true cue sequence
+has a ninth entry — the depth-2 product's first contact —
+which `parity_with_trial` confirmed on both paths; the checks
+now assert the real sequence and contact depths [0, 1, 2]).
+Fall grades this run: **63 segment records, 62 graded passes,
+0 physics failures, 1 insufficient** (segment 106:1, 0 air
+samples, contact boundary passed). Against ChatGPT's recount
+of the previous run's traces (61 eligible passes, 2
+insufficient), the difference is the borderline Centre-newborn
+segment landing on exactly 4 air samples this run and meeting
+the gate (106:2) — simulator frame pacing moves that count by
+a frame; the record total (63) and the zero-failure result
+agree.
 
 ## R02 vs R01 / r24 note
 

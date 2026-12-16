@@ -1816,7 +1816,26 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             // same update and rendered both after spawn. Only request
             // pre-release while the old held body still exists.
             if t >= 0.65 && t < 1 { requestOneDropCapture("pre-release") }
-            if t >= 1 { commitRelease() }
+            if t >= 1 {
+                // Coarse-frame guarantee (CI run 49853869247):
+                // dt is clamped to 0.1, longer than the 0.095
+                // opening, so one coarse update can jump t past
+                // the [0.65, 1) window and the pre-release
+                // capture is never requested. When captures are
+                // armed and that happened, request it now — the
+                // held orb is still unspawned, so the capture is
+                // a genuine pre-release frame — and hold the
+                // commit one update so the two captures flush
+                // (and stamp) in different frames. Capture
+                // arming is evidence-only; gameplay timing is
+                // untouched when disarmed.
+                if oneDropCaptureArmed,
+                   !capturedCaptureNames.contains("pre-release") {
+                    requestOneDropCapture("pre-release")
+                    return
+                }
+                commitRelease()
+            }
         case .clearing:
             // Do not close through the previous orb: wait until its body
             // has physically left the grip (or been consumed by a merge).
