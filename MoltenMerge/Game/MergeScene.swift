@@ -3327,15 +3327,14 @@ extension MergeScene {
                 && probe.dropperNode?.childNode(withName: "//heldOrb")?.isHidden == true
                 && events == [.tap, .release, .fall]
             // R02 probes: the released marble is rigid + undamped.
+            let releasedBody = released?.physicsBody
+            let releasedVisual = released?.childNode(withName: "visual")
             checks["marble_release_rigid_no_air_damping"] = start
                 && released?.needsFirstContact == true
-                && released?.physicsBody?.linearDamping == 0
-                && released?.physicsBody?
-                    .usesPreciseCollisionDetection == true
-                && abs((released?.childNode(withName: "visual")
-                        ?.xScale ?? 0) - 1) < 0.001
-                && released?.childNode(withName: "visual")
-                    ?.action(forKey: "releaseScale") == nil
+                && releasedBody?.linearDamping == 0
+                && releasedBody?.usesPreciseCollisionDetection == true
+                && abs((releasedVisual?.xScale ?? 0) - 1) < 0.001
+                && releasedVisual?.action(forKey: "releaseScale") == nil
             // Pin the state switch directly through the handler
             // (a handler test, not a gravity proof).
             if let released {
@@ -3343,10 +3342,10 @@ extension MergeScene {
                                    matched: false)
                 checks["marble_contact_restores_pile_damping"] =
                     !released.needsFirstContact
-                    && abs((released.physicsBody?.linearDamping ?? 0)
+                    && abs((releasedBody?.linearDamping ?? 0)
                            - BlobNode.pileDamping) < 0.001
-                    && released.physicsBody?
-                        .usesPreciseCollisionDetection == false
+                    && (releasedBody?.usesPreciseCollisionDetection
+                        ?? true) == false
             } else {
                 checks["marble_contact_restores_pile_damping"] = false
             }
@@ -3372,10 +3371,10 @@ extension MergeScene {
                 && events == [.tap, .release, .fall]
             let reducedBody = probe.world.children
                 .compactMap { $0 as? BlobNode }.last
+            let reducedVisual = reducedBody?.childNode(withName: "visual")
             checks["marble_reduced_motion_same_flight"] = reducedAccepted
                 && reducedBody?.physicsBody?.linearDamping == 0
-                && abs((reducedBody?.childNode(withName: "visual")
-                        ?.xScale ?? 0) - 1) < 0.001
+                && abs((reducedVisual?.xScale ?? 0) - 1) < 0.001
             probe.reset()
             probe.reduceMotion = false
             _ = probe.stageOneDropTrial()
@@ -3708,15 +3707,15 @@ extension MergeScene {
         scene.mergeIfEligible(owned, match)
         let product = scene.world.children
             .compactMap { $0 as? BlobNode }.last
+        let productBody = product?.physicsBody
+        let productVisual = product?.childNode(withName: "visual")
         checks["marble_owned_product_starts_rigid_free_flight"] =
             product?.tier == .ember && product?.oneDropID == 902
             && product?.oneDropDepth == 1
             && product?.needsFirstContact == true
-            && product?.physicsBody?.linearDamping == 0
-            && abs((product?.childNode(withName: "visual")
-                    ?.xScale ?? 0) - 1) < 0.001
-            && product?.childNode(withName: "visual")
-                ?.hasActions() == false
+            && productBody?.linearDamping == 0
+            && abs((productVisual?.xScale ?? 0) - 1) < 0.001
+            && productVisual?.hasActions() == false
         // Chain heat: five quick merges ignite it — one update frame in,
         // gravity runs hotter, the danger line has dropped, the shimmer
         // is lit. Forty-five 0.1s frames cool it out (~4s) and release
