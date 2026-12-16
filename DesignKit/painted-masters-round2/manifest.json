@@ -1,0 +1,395 @@
+{
+  "reference_frame_px": [
+    852,
+    1846
+  ],
+  "scale_frame_px_per_pt": 2.168,
+  "palette_reference": {
+    "jade_strip_centre": "#0F7E0F",
+    "classic_fire": "#FF8308",
+    "classic_stone_median": "#561F0D",
+    "backdrop_top": "#0D0502"
+  },
+  "orb_geometry": {
+    "master_canvas": [
+      1024,
+      1024
+    ],
+    "disc_diameter_px": 942,
+    "disc_diameter_percent": 91.9921875,
+    "alpha_bbox_inclusive": [
+      41,
+      41,
+      982,
+      982
+    ],
+    "opaque_body_pixels": 695420,
+    "partial_alpha_edge_pixels": 2888,
+    "edge_profile": "Analytic 471px radius at (511.5,511.5) with one-pixel radial antialias; verified equal to both shipped reference alpha profiles. No extracted reference pixels.",
+    "jade_strip_centre_actual": "#0F7E0F"
+  },
+  "piece_C_registration": {
+    "frame_anchor": [
+      0,
+      284
+    ],
+    "slot_size": [
+      226,
+      581
+    ],
+    "arch_target_frame_bounds": [
+      0,
+      303,
+      190,
+      541
+    ],
+    "firebox_target_frame_bounds": [
+      0,
+      363,
+      120,
+      151
+    ],
+    "composite_order": [
+      "firebox",
+      "arch",
+      "jar (game layer, not included)"
+    ],
+    "constraint_priority": "Corrected behind-jar rule: paint full registered arch and firebox silhouettes, with transparency outside them. No rectangular jar keepout, no opaque recess fill and no spill layer."
+  },
+  "export_method": "Bounded round-2 revisions of independently authored round-1 paintings using the supplied locked images only as visual finish references. Orb masters are normalized to measured 942 px disc geometry with independently generated soft edge alpha and fully opaque body; all game-sized orb exports are proportional resizes of their respective corrected masters with centered padding in rectangular slots. Furnace layers are fully registered; gold/frost are pure color grades of the same classic layer paintings, and each complete drop-in is alpha composited from the separable layers. Locked reference art and round-1 archive remain unchanged. No live game integration performed.",
+  "files": [
+    {
+      "filename": "orb-jade-classic-master-1024.png",
+      "width": 1024,
+      "height": 1024,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": null,
+      "frame_bounds": null,
+      "frame_centre": null,
+      "piece": "A",
+      "state": "classic",
+      "placement": "Source master; no fixed frame position.",
+      "sha256": "b40e0e6e0a4a73679700e54bcbf6f2ac7d6a1a8e0faea3525aea7b0e3137f61c"
+    },
+    {
+      "filename": "orb-jade-classic-113.png",
+      "width": 113,
+      "height": 113,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": null,
+      "frame_bounds": null,
+      "frame_centre": null,
+      "piece": "A",
+      "state": "classic",
+      "placement": "Dynamic physics position; radius 26 pt (52 pt diameter).",
+      "sha256": "ee80286aae6ba94b510f0c865e3282915868d1772bbb0d3a517e32fc3df68409"
+    },
+    {
+      "filename": "orb-jade-classic-held-99.png",
+      "width": 99,
+      "height": 99,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": [
+        376,
+        290
+      ],
+      "frame_bounds": [
+        376,
+        290,
+        99,
+        99
+      ],
+      "frame_centre": [
+        425.5,
+        339.5
+      ],
+      "piece": "A",
+      "state": "classic",
+      "sha256": "b0aace60a2a0ec8a25b80355119f97f054d9f5238d0df8d5eafaf53d670ed93a"
+    },
+    {
+      "filename": "orb-jade-classic-strip-63x61.png",
+      "width": 63,
+      "height": 61,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": [
+        326,
+        1681
+      ],
+      "frame_bounds": [
+        326,
+        1681,
+        63,
+        61
+      ],
+      "frame_centre": [
+        357.2,
+        1711.4
+      ],
+      "piece": "A",
+      "state": "classic",
+      "sha256": "d6c168402d34a198620537e4d0f276b51727be2c3927aa9e7491f36db8f19ded"
+    },
+    {
+      "filename": "orb-jade-classic-next-43x41.png",
+      "width": 43,
+      "height": 41,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": [
+        611,
+        118
+      ],
+      "frame_bounds": [
+        611,
+        118,
+        43,
+        41
+      ],
+      "frame_centre": [
+        632.5,
+        138.5
+      ],
+      "piece": "A",
+      "state": "classic",
+      "sha256": "7129c5c2b9a307368b50925260a257ecf3fef7e3fdcfeb3df8d7d93019e18f24"
+    },
+    {
+      "filename": "orb-prism-faceted-classic-master-1024.png",
+      "width": 1024,
+      "height": 1024,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": null,
+      "frame_bounds": null,
+      "frame_centre": null,
+      "piece": "B",
+      "state": "classic",
+      "placement": "Source master; no fixed frame position.",
+      "sha256": "386571e7c7dacdf986313b79c5c65e4bfd9d88cd82faf09d37f8bf6e4ba04a6b"
+    },
+    {
+      "filename": "orb-prism-faceted-classic-321.png",
+      "width": 321,
+      "height": 321,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": null,
+      "frame_bounds": null,
+      "frame_centre": null,
+      "piece": "B",
+      "state": "classic",
+      "placement": "Dynamic merge-result position; radius 74 pt (148 pt diameter). Never held or NEXT.",
+      "sha256": "9596784b8096dc9d71bd4461035acd2fccf82a68a64546bf03cb6a142a81988b"
+    },
+    {
+      "filename": "orb-prism-faceted-classic-strip-88x87.png",
+      "width": 88,
+      "height": 87,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": [
+        680,
+        1665
+      ],
+      "frame_bounds": [
+        680,
+        1665,
+        88,
+        87
+      ],
+      "frame_centre": [
+        723.5,
+        1708.1
+      ],
+      "piece": "B",
+      "state": "classic",
+      "sha256": "e68377b2d0a95d22667d2b3b423861a72f7658656ade4a42bc693ec1f932f2c6"
+    },
+    {
+      "filename": "backdrop-furnace-arch-classic.png",
+      "width": 226,
+      "height": 581,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": [
+        0,
+        284
+      ],
+      "frame_bounds": [
+        0,
+        284,
+        226,
+        581
+      ],
+      "frame_centre": null,
+      "piece": "C",
+      "state": "classic",
+      "placement": "Full arch frame [0,303,190,541]; behind jar, no rectangular keepout.",
+      "sha256": "0141cf4487d40112bd30ae6519216c92d41c5db396e425c58bb166433a370181"
+    },
+    {
+      "filename": "backdrop-furnace-firebox-classic.png",
+      "width": 226,
+      "height": 581,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": [
+        0,
+        284
+      ],
+      "frame_bounds": [
+        0,
+        284,
+        226,
+        581
+      ],
+      "frame_centre": null,
+      "piece": "C",
+      "state": "classic",
+      "placement": "Full firebox frame [0,363,120,151]; behind jar, no rectangular keepout.",
+      "sha256": "5f6deaafc6abb98b9d36251d2614780666fe57c2be2da7c28a6824faa0fed5df"
+    },
+    {
+      "filename": "backdrop-furnace-left-classic.png",
+      "width": 226,
+      "height": 581,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": [
+        0,
+        284
+      ],
+      "frame_bounds": [
+        0,
+        284,
+        226,
+        581
+      ],
+      "frame_centre": null,
+      "piece": "C",
+      "state": "classic",
+      "placement": "Complete drop-in; firebox behind arch; jar renders above both.",
+      "sha256": "634e9de445230cfe09a57d0a347f20d915d0beb4d29b3510d26ff9e891573244"
+    },
+    {
+      "filename": "backdrop-furnace-arch-gold-tint.png",
+      "width": 226,
+      "height": 581,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": [
+        0,
+        284
+      ],
+      "frame_bounds": [
+        0,
+        284,
+        226,
+        581
+      ],
+      "frame_centre": null,
+      "piece": "C",
+      "state": "gold-tint",
+      "placement": "Full arch frame [0,303,190,541]; behind jar, no rectangular keepout.",
+      "sha256": "8866d4b9d334b5cdc85aa1781f8435e48042fc708f3ea054e68a0821a7f144e5"
+    },
+    {
+      "filename": "backdrop-furnace-firebox-gold-tint.png",
+      "width": 226,
+      "height": 581,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": [
+        0,
+        284
+      ],
+      "frame_bounds": [
+        0,
+        284,
+        226,
+        581
+      ],
+      "frame_centre": null,
+      "piece": "C",
+      "state": "gold-tint",
+      "placement": "Full firebox frame [0,363,120,151]; behind jar, no rectangular keepout.",
+      "sha256": "e6eb6e3b7386ba57b03ee737d065e853f26899b96b64a338726f072e67a01fdf"
+    },
+    {
+      "filename": "backdrop-furnace-left-gold-tint.png",
+      "width": 226,
+      "height": 581,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": [
+        0,
+        284
+      ],
+      "frame_bounds": [
+        0,
+        284,
+        226,
+        581
+      ],
+      "frame_centre": null,
+      "piece": "C",
+      "state": "gold-tint",
+      "placement": "Complete drop-in; firebox behind arch; jar renders above both.",
+      "sha256": "46fa87e57117064e4b180578e5e51b98fc1a607be7d49ff0466805157a9ac3de"
+    },
+    {
+      "filename": "backdrop-furnace-arch-frost-tint.png",
+      "width": 226,
+      "height": 581,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": [
+        0,
+        284
+      ],
+      "frame_bounds": [
+        0,
+        284,
+        226,
+        581
+      ],
+      "frame_centre": null,
+      "piece": "C",
+      "state": "frost-tint",
+      "placement": "Full arch frame [0,303,190,541]; behind jar, no rectangular keepout.",
+      "sha256": "767722a9e9d28297cad86cc6a1e2cace00d0f3544ce011e284f4e1daf3675b3d"
+    },
+    {
+      "filename": "backdrop-furnace-firebox-frost-tint.png",
+      "width": 226,
+      "height": 581,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": [
+        0,
+        284
+      ],
+      "frame_bounds": [
+        0,
+        284,
+        226,
+        581
+      ],
+      "frame_centre": null,
+      "piece": "C",
+      "state": "frost-tint",
+      "placement": "Full firebox frame [0,363,120,151]; behind jar, no rectangular keepout.",
+      "sha256": "589e36b008bf541df34adcc4f174135ee4fab5dc6f5adaecd0b47c9fa54580ce"
+    },
+    {
+      "filename": "backdrop-furnace-left-frost-tint.png",
+      "width": 226,
+      "height": 581,
+      "format": "PNG RGBA straight alpha sRGB",
+      "frame_anchor": [
+        0,
+        284
+      ],
+      "frame_bounds": [
+        0,
+        284,
+        226,
+        581
+      ],
+      "frame_centre": null,
+      "piece": "C",
+      "state": "frost-tint",
+      "placement": "Complete drop-in; firebox behind arch; jar renders above both.",
+      "sha256": "441843136780f75abb211929bad0f79f17b4b2cfff65f94809950af05168d08f"
+    }
+  ]
+}

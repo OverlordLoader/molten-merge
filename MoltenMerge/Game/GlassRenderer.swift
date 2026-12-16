@@ -194,10 +194,25 @@ enum GlassRenderer {
         switch tier {
         case .spark: return "\(prefix)-tier1-spark"
         case .ember: return "\(prefix)-tier2-ember"
-        case .flame: return "\(prefix)-tier3-flame"
+        case .flame:
+            // Painted masters round 2 (Henry approved integration
+            // Dec 16, 2026): classic tier 3 is the new jade orb, so
+            // the classic ladder renders v17's green slot. The
+            // shipped cobalt master stays in the catalog untouched
+            // (orb-tier3-flame); Gold/Frost tier 3 are the locked
+            // masters and keep their names.
+            return theme == .classic ? "orb-tier3-jade"
+                : "\(prefix)-tier3-flame"
         case .ruby: return "\(prefix)-tier4-ruby"
         case .star: return "\(prefix)-tier5-violet"
-        case .prism: return "\(prefix)-tier6-prism"
+        case .prism:
+            // Painted masters round 2: classic Prism is the faceted
+            // crystal, not the shipped pearlescent swirl. The
+            // pearlescent master stays in the catalog untouched
+            // (orb-tier6-prism, the alternate/skin source);
+            // Gold/Frost prisms are locked and unchanged.
+            return theme == .classic ? "orb-tier6-prism-faceted"
+                : "\(prefix)-tier6-prism"
         }
     }
 

@@ -384,6 +384,40 @@ enum NativeAcceptance {
                 .contains("forge_banner")
             && LevelVariant.gold.palette != LevelVariant.classic.palette
             && LevelVariant.frost.palette != LevelVariant.classic.palette
+        // Painted masters round 2 (Henry approved integration
+        // Dec 16, 2026): classic tier 3 = jade, classic tier 6 =
+        // faceted prism, §6 furnace slot filled in all 3 states.
+        // Shipped cobalt + pearlescent masters stay in the
+        // catalog untouched; Gold/Frost mappings unchanged.
+        checks["painted_masters_jade_is_classic_tier3"] =
+            GlassRenderer.orbArtAssetName(for: .flame) == "orb-tier3-jade"
+            && GlassRenderer.orbArtTexture(for: .flame) != nil
+            && GlassRenderer.orbArtAssetName(for: .flame,
+                                              theme: .moltenGold)
+                == "orb-gold-tier3-flame"
+            && GlassRenderer.orbArtAssetName(for: .flame,
+                                              theme: .frostbite)
+                == "orb-frost-tier3-flame"
+            && UIImage(named: "orb-tier3-flame") != nil
+        checks["painted_masters_faceted_is_classic_prism"] =
+            GlassRenderer.orbArtAssetName(for: .prism)
+                == "orb-tier6-prism-faceted"
+            && GlassRenderer.orbArtTexture(for: .prism) != nil
+            && GlassRenderer.orbArtAssetName(for: .prism,
+                                              theme: .moltenGold)
+                == "orb-gold-tier6-prism"
+            && GlassRenderer.orbArtAssetName(for: .prism,
+                                              theme: .frostbite)
+                == "orb-frost-tier6-prism"
+            && UIImage(named: "orb-tier6-prism") != nil
+        checks["painted_masters_furnace_slot_art_loads"] =
+            DesignThemeKind.allCases.allSatisfy { kind in
+                ["left", "arch", "firebox"].allSatisfy {
+                    FurnaceSlot.image($0, kind: kind) != nil
+                }
+            }
+            && FurnaceSlot.width == 226 && FurnaceSlot.height == 581
+            && FurnaceSlot.frameX == 0 && FurnaceSlot.frameY == 284
         checks["design_kit_event_variant_same_components"] =
             LevelVariant.emerald.hud == LevelVariant.classic.hud
             && LevelVariant.emerald.tools == LevelVariant.classic.tools

@@ -684,6 +684,42 @@ struct DesignTextureSlot {
     ]
 }
 
+/// Painted-masters round 2 (Henry approved integration Dec 16,
+/// 2026): the §6 `backdrop-furnace-left` slot, filled. 226×581
+/// frame px at anchor [0,284] (arch [0,303,190,541], firebox
+/// [0,363,120,151]); separable firebox-under-arch layers — the
+/// `backdrop-furnace-left-<state>` imageset is the identical
+/// composite of the two, kept for parity. States follow the
+/// backdrop theme kind. The layers render OVER the kit
+/// `forge_furnace` part at the contract anchor: the kit wall
+/// stays the backdrop behind the silhouette (97% of the kit
+/// part's own flame pixels fall under the slot painting), and
+/// no kit part or layout geometry changes.
+enum FurnaceSlot {
+    static let frameX: CGFloat = 0
+    static let frameY: CGFloat = 284
+    static let width: CGFloat = 226
+    static let height: CGFloat = 581
+
+    static func stateName(_ kind: DesignThemeKind) -> String {
+        switch kind {
+        case .classic: return "classic"
+        case .gold: return "gold-tint"
+        case .frost: return "frost-tint"
+        }
+    }
+
+    static func imageName(_ layer: String, kind: DesignThemeKind)
+        -> String {
+        "backdrop-furnace-\(layer)-\(stateName(kind))"
+    }
+
+    static func image(_ layer: String, kind: DesignThemeKind)
+        -> UIImage? {
+        UIImage(named: imageName(layer, kind: kind))
+    }
+}
+
 // MARK: - Component parameters
 
 /// SpriteKit claw parameters. Painted mechanism: post / mount /

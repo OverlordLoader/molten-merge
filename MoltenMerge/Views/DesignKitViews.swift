@@ -591,6 +591,29 @@ struct DesignBackdropView: View {
         if params.showFurnace {
             KitPartView(theme: variant.kind, id: "forge_furnace",
                         scale: s, origin: topOrigin)
+            // §6 slot backdrop-furnace-left (painted masters
+            // round 2): firebox under arch at the contract
+            // anchor [0,284], layered over the kit furnace
+            // part — the v17-proportions furnace painting
+            // supersedes the kit part's own furnace mouth;
+            // its wall remains the backdrop behind the
+            // silhouette. Same frame-scale convention as
+            // KitPartView (top-left frame px, centred position).
+            ForEach(["firebox", "arch"], id: \.self) { layer in
+                if let image = FurnaceSlot.image(layer,
+                                                 kind: variant.kind) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .frame(width: FurnaceSlot.width * s,
+                               height: FurnaceSlot.height * s)
+                        .position(
+                            x: topOrigin.x + (FurnaceSlot.frameX
+                                + FurnaceSlot.width / 2) * s,
+                            y: topOrigin.y + (FurnaceSlot.frameY
+                                + FurnaceSlot.height / 2) * s)
+                        .allowsHitTesting(false)
+                }
+            }
         }
         KitPartView(theme: variant.kind, id: "forge_wall",
                     scale: s, origin: topOrigin)

@@ -363,7 +363,7 @@ contract, so no layout code changes.
 | `chain-pill-plate` | 260×63 | [21,219] | on (off = hidden) | blank; link/label/count live |
 | `tool-plate` | 229×127 | shuffle [69,1492], swap [313,1492] (225 w), bomb [556,1492] | ready, locked, used, pressed | ONE blank octagon reused ×3; icon/label overlays at §1.3 bounds |
 | `tier-rail` | 724×105 | [64,1660] | blank | incl. 5 chevrons; + tier-6 glow [669,1657,110,104] + enamel [302,1660,478,102] |
-| `backdrop-furnace-left` | 226×581 | [0,284] (arch [0,303,190,541], firebox [0,363,120,151]) | classic, gold-tint, frost-tint | transparent centre |
+| `backdrop-furnace-left` | 226×581 | [0,284] (arch [0,303,190,541], firebox [0,363,120,151]) | classic, gold-tint, frost-tint | transparent centre — **FILLED Dec 16, 2026** (painted masters round 2, Henry-approved integration; see §9 addendum) |
 | `backdrop-banner-right` | 168×310 | [684,150], hammers [738,252,91,98] | classic, event-tint | cloth tint + emblem as separate layers for event variants |
 | `backdrop-bench` | 852×483 | [0,1363] | classic | incl. caustic [0,1385,852,152] |
 | `backdrop-centre` | 852×1846 | [0,0] | classic, emberGlow, prismHall | full frame, **centre transparent over jar keepout [14,471,824,986]** |
@@ -425,9 +425,11 @@ Zero new pixels.
 
 **Superseded in part by §9 (kit-01 integration):** items 1–5 and 7 describe
 the pre-kit procedural build. The painted kit now supplies claw/HUD/tools/
-tier rail/backdrop parts and the CHAIN pill; remaining gaps are the orb
-art/tier-order mismatch (item 6, still open), grip registration (phase B),
-native level authoring (not implemented), and the §9 named deviations.
+tier rail/backdrop parts and the CHAIN pill; remaining gaps are grip
+registration (phase B), native level authoring (not implemented), and
+the §9 named deviations. **Item 6 is CLOSED as of Dec 16, 2026**
+(painted masters round 2, Henry-approved integration — see item 6 and
+the §9 addendum).
 Item 8's 1.22/0.963 jar numbers are superseded by the r23 board solve.
 Item 10: live text is now bundled DM Sans Bold, still not painted glyphs.
 
@@ -444,8 +446,20 @@ Item 10: live text is now bundled DM Sans Bold, still not painted glyphs.
    32 pt previews + SF chevrons; tier-6 glow (199) + enamel (201) undelivered.
 5. **Backdrop painting** (furnace/banner/bench/stone/embers): live backdrop
    is opaque `background-forge` + tint/wash, centre not cut to jar keepout.
-6. **Tier ladder colors:** v17 strip slot 3 green (jade) vs shipped Classic
-   Flame cobalt — strip can't match both v17 and shipped orbs simultaneously.
+6. **Tier ladder colors — CLOSED Dec 16, 2026 (painted masters round 2,
+   Henry-approved integration):** the commissioned jade orb is now the
+   classic tier-3 art (`orb-tier3-jade`) and the faceted crystal is the
+   classic Prism (`orb-tier6-prism-faceted`), so the classic ladder
+   renders v17's green slot and faceted prism in strip, NEXT, held and
+   in-play art. The shipped cobalt Flame master and pearlescent Prism
+   master stay in the catalog byte-identical and untouched (the
+   pearlescent file is the alternate/skin source). Accepted residuals
+   (Henry approved integration with these named): jade runs slightly
+   deeper/more saturated than v17's slot-3 with a slightly more
+   pronounced swirl; the prism mosaic is slightly finer/denser and
+   more saturated than v17's softer pastel prism; the round-2 furnace
+   arch band is thicker and its stones more uniform than v17's
+   (furnace slot filled the same round — §6, §9 addendum).
 7. **CHAIN pill** 260×63 px fixed left in v17 vs live 104×26 pt pill that
    follows the aim column (flips left/right).
 8. **Jar adaptations in code:** wall band vertical stretch at taller physics
@@ -554,8 +568,9 @@ Implemented contract (r23 phase A, supersedes the Dec 15
   tools ready x3, live chain x4, Quench earned. In-memory
   only, level selection not persisted, purchases remain
   disabled; release builds ignore the argument.
-- Orb art/tier-order vs v17 (green slot, faceted prism) is
-  unresolved and not claimed as matching v17.
+- Orb art/tier-order vs v17 (green slot, faceted prism):
+  unresolved at kit-01 integration; **closed Dec 16, 2026** by
+  painted masters round 2 (see the addendum at the end of §9).
 
 ### r24 addendum (Codex r24 fixes, Dec 15)
 
@@ -574,3 +589,46 @@ Implemented contract (r23 phase A, supersedes the Dec 15
 - **Danger grace/hot-chain (item 4):** behaviour already shipped (2.0s grace, warning pulse not countdown, chain heat lowers the effective line ~20pt at x5+); r28 adds explicit named acceptance transitions (`danger_line_and_label_visible_z41`, `danger_grace_starts_on_crossing`, `danger_grace_warning_pulse_active`, `danger_clears_when_pile_drops_below_line`, `danger_hot_chain_lowers_line_and_starts_grace`), public grace accessors (`dangerGraceFraction`, `isInDangerGrace`, `stageDangerGracePile`), and the looping `--show-danger-grace` capture. No new design was invented.
 - **Intro + guidance (item 5):** `IntroPhase`/`IntroContent`/`IntroOverlay` in GameView.swift — 3 story panels (forge/claw/chain), skippable, then 4 contextual guidance steps shown during first play (guidance does not suspend the scene; story does), DM Sans + kit palette, Reduce Motion = instant transitions, completion persisted at `moltenmerge.intro.completed` and never re-shown. Staging: `--show-intro[-2|-3]`, `--show-guidance-<n>`.
 - **Tap-to-drop (claw priority, Henry Dec 15 16:12 PT):** claw kept exactly as-is (locked art/geometry/tokens unchanged; Henry delegated the FUNCTION choice). Primary input is now tap-to-drop: `MergeScene.tapDrop(atX:)` = setAimX (existing ~45ms easing, no snap) + the shared dropBlob path — mid-slide taps spawn at the DISPLAYED column (r24 rule extended to the tap path), edge taps clamp radius+8. Drag-aim + release-drop unchanged; both work in the same run, no toggle. GameView routes sub-10pt gestures to `GameViewModel.tapDrop`, real drags to aim/drop — one recognizer, no double-drop. Acceptance: `tap_drop_lands_at_tapped_column`, `tap_drop_edge_column_clamps_radius_plus_8`, `tap_drop_mid_slide_spawns_at_displayed`. Capture: `--show-tap-drop` cycles columns; `tap-drop-contact-sheet.png` selects frames by measured frame delta.
+
+### Painted-masters round 2 addendum (Dec 16, 2026)
+
+Henry approved integrating all three round-2 painted masters
+(Dec 16, 2026). Delivery provenance: `DesignKit/painted-masters-round2/`
+(17 PNGs + manifest.json + NOTES.md, original filenames; independent
+verification: REVIEW-painted-masters-round2-2026-12-16 — disc 92.0%
+of canvas, fully opaque bodies, jade strip centre exactly #0F7E0F,
+furnace `left` == firebox-under-arch composite in all 3 states).
+
+- **Jade tier 3:** `orb-tier3-jade` imageset (round-2 master);
+  `GlassRenderer.orbArtAssetName` maps classic `.flame` to it.
+  In-play/held/strip/NEXT all render from the master at the locked
+  disc fraction (942/1024), the same contract as every shipped orb;
+  the round-2 size exports (113 / held-99 / strip-63×61 /
+  NEXT-43×41) are in the provenance folder. The shipped cobalt
+  master `orb-tier3-flame` stays in the catalog byte-identical,
+  unreferenced by classic; Gold/Frost tier 3 unchanged.
+- **Faceted prism:** `orb-tier6-prism-faceted` imageset; classic
+  `.prism` maps to it. The shipped pearlescent `orb-tier6-prism`
+  stays in the catalog byte-identical as the alternate/skin
+  source; Gold/Frost prisms unchanged.
+- **Furnace slot:** §6 `backdrop-furnace-left` filled — 9 imagesets
+  (`backdrop-furnace-{left,arch,firebox}-{classic,gold-tint,
+  frost-tint}`). `DesignBackdropView` renders the separable
+  firebox and arch layers (`FurnaceSlot` in DesignKit.swift) at
+  the contract anchor [0,284], layered over the kit
+  `forge_furnace` part: the slot painting supersedes the kit
+  part's own furnace mouth (97% of its flame pixels fall under
+  the slot painting; the residue is a thin flame sliver at the
+  firebox's bottom edge, same palette) and the kit wall stays
+  the backdrop behind the silhouette. No kit part was edited
+  and no layout geometry changed.
+- **Acceptance:** `painted_masters_jade_is_classic_tier3`,
+  `painted_masters_faceted_is_classic_prism`,
+  `painted_masters_furnace_slot_art_loads`; locked-asset
+  verification (17 pinned) still passes — no pinned file changed.
+- **Residuals Henry accepted by approving integration:** jade
+  slightly deeper/more saturated than v17 slot-3, swirl slightly
+  more pronounced; prism mosaic slightly finer/denser and more
+  saturated than v17's softer pastel prism; furnace arch band
+  thicker and stones more uniform than v17's irregular arch,
+  flame more contained than v17's broad glow.
