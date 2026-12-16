@@ -3224,7 +3224,7 @@ extension MergeScene {
         var pulseAlphas: [Double] = []
         for i in 1...12 {
             scene.update(6.0 + Double(i) * 0.05)
-            pulseAlphas.append(scene.dangerLine?.alpha ?? 0)
+            pulseAlphas.append(Double(scene.dangerLine?.alpha ?? 0))
         }
         scene.reduceMotion = true
         scene.update(6.7)
