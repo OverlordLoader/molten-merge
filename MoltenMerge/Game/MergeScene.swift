@@ -2667,18 +2667,30 @@ extension MergeScene {
         checks["tap_pending_cancelled_by_reset"] =
             scene.world.children
                 .compactMap { $0 as? BlobNode }.count == 0
-        // Resize boundary: queue, resize (layoutJar clears),
-        // resize back, revisit the queued column — no spawn.
-        scene.setAimX(120, animated: false)
-        testTime += MergeGame.dropCooldown
-        _ = scene.tapDrop(atX: 300)
-        scene.resizePreservingRun(to: CGSize(width: 375, height: 700))
-        scene.resizePreservingRun(to: CGSize(width: 375, height: 667))
-        scene.setAimX(300, animated: true)
-        for _ in 0..<40 { scene.updateAimAnimation(dt: 0.05) }
+        // Resize boundary, on its own scene (the resize
+        // restore rebuilds run state; doing it on the shared
+        // scene disturbed the guide/clamp checks that
+        // follow — CI 49754219048): queue, resize (layoutJar
+        // clears), resize back, revisit the queued column —
+        // no spawn.
+        let resizeScene = MergeScene(
+            size: CGSize(width: 393, height: 759))
+        resizeScene.clock = { testTime }
+        resizeScene.prepareIfNeeded()
+        resizeScene.size = CGSize(width: 375, height: 667)
+        resizeScene.resizePreservingRun(to: resizeScene.size)
+        resizeScene.setAimX(120, animated: false)
+        _ = resizeScene.tapDrop(atX: 300)
+        resizeScene.resizePreservingRun(
+            to: CGSize(width: 375, height: 700))
+        resizeScene.resizePreservingRun(
+            to: CGSize(width: 375, height: 667))
+        resizeScene.setAimX(300, animated: true)
+        for _ in 0..<40 {
+            resizeScene.updateAimAnimation(dt: 0.05)
+        }
         checks["tap_pending_cancelled_by_resize"] =
-            scene.world.children
-                .compactMap { $0 as? BlobNode }.count == 0
+            resizeScene.blobCount() == 0
         scene.setAimX(120, animated: false)
         checks["drop_guide_follows_aim"] = scene.guideLine?.position.x == 120
         scene.setAimX(-1000, animated: false)
