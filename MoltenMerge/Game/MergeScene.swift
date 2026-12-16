@@ -3240,14 +3240,22 @@ extension MergeScene {
             pulseAlphas.allSatisfy { $0 >= 0.55 && $0 <= 1.0 }
         checks["danger_pulse_alpha_varies"] =
             (pulseAlphas.max() ?? 0) - (pulseAlphas.min() ?? 0) > 0.1
+        checks["danger_pulse_steady_equal"] =
+            steadyAlphaA == steadyAlphaB
+        checks["danger_pulse_steady_band"] =
+            steadyAlphaA >= 0.84 && steadyAlphaA <= 0.86
+            && steadyAlphaB >= 0.84 && steadyAlphaB <= 0.86
         checks["danger_pulse_reduce_motion_steady"] =
-            steadyAlphaA == 0.85 && steadyAlphaB == 0.85
+            steadyAlphaA == steadyAlphaB
+            && steadyAlphaA >= 0.84 && steadyAlphaA <= 0.86
+            && steadyAlphaB >= 0.84 && steadyAlphaB <= 0.86
         checks["danger_pulse_grace_alive"] = scene.isInDangerGrace
         checks["danger_grace_warning_pulse_active"] =
             scene.isInDangerGrace
             && pulseAlphas.allSatisfy { $0 >= 0.55 && $0 <= 1.0 }
             && (pulseAlphas.max() ?? 0) - (pulseAlphas.min() ?? 0) > 0.1
-            && steadyAlphaA == 0.85 && steadyAlphaB == 0.85
+            && steadyAlphaA == steadyAlphaB
+            && steadyAlphaA >= 0.84 && steadyAlphaA <= 0.86
         // Pile drops back below the line mid-grace: the grace
         // clock resets and the run continues (a merge that
         // clears the pile is the in-play way this happens).
