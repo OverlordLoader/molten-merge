@@ -468,6 +468,17 @@ the gate (106:2) — simulator frame pacing moves that count by
 a frame; the record total (63) and the zero-failure result
 agree.
 
+**Final — CI run 49868129842 (head 33581b2): GREEN, 360/360.**
+All 355 baseline keys true; all five new checks true (the
+patch's trace-parity + pre-release-distinct, this lane's
+sequence / fields / parity-with-trial, and
+`one_drop_frame_sequence_captured` restored). Fall grades this
+run: **63 segment records, 61 graded passes, 0 graded
+failures, 2 insufficient** (both Centre-newborn segments this
+time; boundaries passed) — exactly ChatGPT's recount figures.
+Locked assets verified byte-identical
+(`verify-locked-jar.py --self-test`: 17 pinned assets).
+
 ## R02 vs R01 / r24 note
 
 R02 supersedes the r24 release-continuity behaviour in the drop path:
