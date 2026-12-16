@@ -2524,14 +2524,14 @@ enum NativeAcceptance {
             let fcPair = liveScene.oneDropFirstContactTotal
             let firstTarget = liveScene.oneDropColumnX(0)
             let firstAccepted = liveScene.tapDrop(atX: firstTarget)
-            let secondRejected = !liveScene.tapDrop(
+            let pairSecondRejected = !liveScene.tapDrop(
                 atX: liveScene.oneDropColumnX(2))
             let pairSettled = await waitOneDropSettled(firstContactsBefore: fcPair)
             let pairSeg = Array(liveScene.dropEventLog
                 .dropFirst(logBeforePair))
             let pairTaps = pairSeg.filter { $0.event == "tap" }
             let pairReleases = pairSeg.filter { $0.event == "release" }
-            let pairOK = firstAccepted && secondRejected && pairSettled
+            let pairOK = firstAccepted && pairSecondRejected && pairSettled
                 && pairTaps.count == 1 && pairReleases.count == 1
                 && pairTaps.first?.dropID != nil
                 && pairTaps.first?.dropID == pairReleases.first?.dropID
