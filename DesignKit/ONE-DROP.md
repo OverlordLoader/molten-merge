@@ -202,6 +202,54 @@ heavy cancel before release (no spawn), reduced-motion release
 only, cancel does not spawn. The full log is written to
 `one-drop-event-log.json` in the smoke artifacts.
 
+## Fall feel: the marble fix (Henry Dec 16 02:40)
+
+Henry, playing the web playtest: "when they fall, they slow
+down, they don't actually fall smoothly like it would be a
+marble." The same defect was in native: `BlobNode` set
+`physicsBody.linearDamping = 0.12`, and SpriteKit damping decays
+velocity every step, so acceleration flattened as the fall went
+on instead of growing monotonically.
+
+**Before → after:** with damping 0.12 the falling orb's
+acceleration decayed ~11% per second (e^(−0.12t)) and over the
+~1 s full-height fall it reached only ≈94% of the undamped
+impact speed — visibly, it stopped accelerating. Now the falling
+orb flies with `linearDamping = 0` from release until its first
+contact, where 0.12 is restored so pile settle behaviour
+(friction 0.45, restitution 0.1, sleep) is unchanged. Applied at
+both spawn sites (`commitRelease`, `productionDropBlob`); the
+restore rides the existing first-contact hook. Newborn orbs from
+merges are born at contact and keep 0.12 from birth; fixture
+orbs unchanged. Gravity, restitution and friction values were
+NOT changed.
+
+**Fall-speed audit (everything else that could eat the fall):**
+
+- Position tweens on the falling orb: NONE. The only SKAction at
+  release scales the visual child (grip-scale settle); the body
+  is physics-driven from the spawn frame.
+- Velocity clamps: NONE on the falling orb. The per-frame blob
+  loops in `update()`/`didSimulatePhysics` only READ velocity
+  (danger proximity, settle detection). Velocity writes exist
+  only in the density-fixture deal (zeroing staged orbs), the
+  Quench drag (a held orb, not a falling one), and merge-time
+  code (shockwave impulses and the newborn's damped parent
+  momentum — all post-contact by construction).
+- Gravity: `physicsWorld.gravity` is `MergeGame.baseGravity`
+  (−12, ≈1200 pt/s²), scaled upward only while chain heat burns
+  (a post-merge state; a fresh drop falls at base gravity).
+- Angular damping: present on bodies but irrelevant to the
+  vertical fall read; untouched.
+
+**Evidence:** `one_drop_fall_acceleration` (+ `_heavy`) in
+NativeAcceptance — the scene samples the falling orb's
+(frame, vy, y) every frame from release to first contact in an
+empty production lane; the check asserts |vy| monotonically
+non-decreasing (≤1% per-step epsilon) and impact speed ≥ 90% of
+√(2·g·distance). The full series for both feels is written to
+`fall-velocity.json` in the pass-2 package.
+
 ## Honest unverified list
 
 - The ZIP code was never compiled or run natively by ChatGPT; this

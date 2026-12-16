@@ -149,6 +149,8 @@ REQUIRED_CHECKS = {
         "one_drop_production_left_single_merge",
         "one_drop_production_right_seat_only",
         "one_drop_ready_coherence",
+        "one_drop_fall_acceleration",
+        "one_drop_fall_acceleration_heavy",
     },
     "intro_": {
         "intro_story_bounded_and_flow_completes",
@@ -595,6 +597,10 @@ def main():
                     for png in sorted(frames_src.glob("*.png")):
                         (OUTPUT / f"one-drop-frame-{png.name}").write_bytes(
                             png.read_bytes())
+                fall_src = container / "Documents" / "fall-velocity.json"
+                if fall_src.exists():
+                    (OUTPUT / "fall-velocity.json").write_bytes(
+                        fall_src.read_bytes())
                 log_src = container / "Documents" / "one-drop-event-log.json"
                 deadline = time.monotonic() + 30
                 while not log_src.exists() and time.monotonic() < deadline:

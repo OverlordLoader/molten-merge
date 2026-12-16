@@ -644,6 +644,17 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     // DEBUG frame-sequence capture (fold-in evidence): event hooks
     // request named frames; they render at the end of the same
     // update into Documents/one-drop-frames/ with a frame index.
+    /// Fall-velocity evidence (Henry Dec 16 02:40 fix): while
+    /// armed, update() records the falling orb's (frame, vy, y)
+    /// every frame until its first contact appends the impact
+    /// sample and disarms.
+    var oneDropFallSamplingArmed = false
+    private(set) var oneDropFallSamples: [[String: Any]] = []
+    func beginOneDropFallSampling() {
+        oneDropFallSamples = []
+        oneDropFallSamplingArmed = true
+    }
+
     /// Fold-in evidence: centre-cascade attempt records, set by
     /// NativeAcceptance and written into one-drop-event-log.json.
     var oneDropCenterAttempts: [[String: Any]] = []
@@ -1461,7 +1472,6 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     }
 
     /// Drops the current blob at a scene-space x (clamped to the jar).
-    @discardableResult
     /// The production input guard chain, extracted so the input
     /// path and the coherence probe run the IDENTICAL predicate
     /// (Codex proposal Dec 16 01:46): a production drop is
@@ -1484,6 +1494,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         oneDropTrialActive ? oneDropReady : productionInputReady
     }
 
+    @discardableResult
     private func productionDropBlob(atX x: CGFloat) -> Bool {
         // Package K: no drops into a frozen Quench board (the
         // VoiceOver action reached here past the gesture guards).
@@ -1539,6 +1550,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         dropSerial &+= 1
         blob.oneDropID = dropSerial
         blob.needsFirstContact = true
+        // Marble fall (see commitRelease): undamped until first
+        // contact, then the pile's 0.12 settle damping returns.
+        blob.physicsBody?.linearDamping = 0
         blob.physicsBody?.usesPreciseCollisionDetection = true
         activeClip = dropSerial
         emit(.release, id: dropSerial, at: blob.position, tier: blob.tier)
@@ -1702,6 +1716,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         blob.position = origin
         blob.oneDropID = id
         blob.needsFirstContact = true
+        // Marble fall (Henry Dec 16 02:40): no linear damping
+        // until first contact — damping decays acceleration
+        // toward a terminal velocity and the fall reads as
+        // slowing down. Restored in firstContact.
+        blob.physicsBody?.linearDamping = 0
         blob.physicsBody?.usesPreciseCollisionDetection = true
         if let visual = blob.childNode(withName: "visual") {
             visual.setScale(scale)
@@ -2075,6 +2094,15 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     private func firstContact(_ blob: BlobNode, at point: CGPoint, matched: Bool) {
         guard blob.needsFirstContact else { return }
         blob.needsFirstContact = false
+        // End of the clean fall: pile settle damping returns.
+        blob.physicsBody?.linearDamping = 0.12
+        if oneDropFallSamplingArmed, blob.oneDropID == activeClip {
+            oneDropFallSamples.append([
+                "frame": Int(oneDropFrame), "impact": true,
+                "vy": Double(blob.physicsBody?.velocity.dy ?? 0),
+                "y": Double(blob.position.y)])
+            oneDropFallSamplingArmed = false
+        }
         requestOneDropCapture(blob.oneDropDepth == 0
             ? "first-contact" : "second-contact")
         if blob.oneDropDepth == 0 {
@@ -2422,6 +2450,15 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let dt = lastUpdate > 0 ? min(currentTime - lastUpdate, 0.1) : 0
         lastUpdate = currentTime
         oneDropFrame &+= 1
+        if oneDropFallSamplingArmed,
+           let falling = world.children.compactMap({ $0 as? BlobNode })
+               .first(where: { $0.oneDropID == activeClip
+                   && $0.needsFirstContact }) {
+            oneDropFallSamples.append([
+                "frame": Int(oneDropFrame),
+                "vy": Double(falling.physicsBody?.velocity.dy ?? 0),
+                "y": Double(falling.position.y)])
+        }
         lastFrameDT = max(0, dt)
         guard !gameOver, !isPaused else { return }
 

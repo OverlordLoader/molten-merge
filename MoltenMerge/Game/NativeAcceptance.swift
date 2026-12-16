@@ -2367,6 +2367,69 @@ enum NativeAcceptance {
                 firstContactsBefore: liveScene.oneDropFirstContactTotal)
             checks["one_drop_ready_coherence"] = coherenceOK
                 && sawBusy && sawReady && pairOK
+
+            // Fall acceleration (Henry Dec 16 02:40 — the falling
+            // orb must accelerate like a marble, no damping until
+            // first contact): production scene, empty jar, Spark
+            // dropped at centre; the scene samples (frame, vy, y)
+            // every frame until first contact. Assert |vy|
+            // monotonically non-decreasing (1% per-step epsilon)
+            // and impact speed >= 90% of sqrt(2 * g * distance)
+            // with the scene's effective gravity in pt/s^2
+            // (|gravity.dy| x 100, the SpriteKit point scale).
+            var fallReport: [String: Any] = [:]
+            for heavy in [false, true] {
+                liveScene.dropFeel = heavy ? .heavy : .crisp
+                liveScene.reset()
+                liveScene.setHeldTiers(current: .spark, next: .spark)
+                liveScene.setAimX(liveScene.oneDropColumnX(1),
+                                  animated: false)
+                liveScene.beginOneDropFallSampling()
+                _ = liveScene.tapDrop(
+                    atX: liveScene.oneDropColumnX(1))
+                for _ in 0..<200
+                where liveScene.oneDropFallSamplingArmed {
+                    try? await Task.sleep(for: .milliseconds(16))
+                }
+                let samples = liveScene.oneDropFallSamples
+                let vys = samples.map {
+                    abs($0["vy"] as? Double ?? 0)
+                }
+                var monotone = samples.count >= 8
+                if monotone {
+                    for i in 1..<vys.count
+                    where vys[i] < vys[i - 1] * 0.99 {
+                        monotone = false
+                    }
+                }
+                let distance = (samples.first?["y"] as? Double ?? 0)
+                    - (samples.last?["y"] as? Double ?? 0)
+                let g = abs(Double(liveScene.physicsWorld
+                    .gravity.dy)) * 100
+                let predicted = (2 * g * max(0, distance))
+                    .squareRoot()
+                let impact = vys.last ?? 0
+                let fallOK = monotone && predicted > 0
+                    && impact >= 0.9 * predicted
+                fallReport[heavy ? "heavy" : "crisp"] = [
+                    "samples": samples, "monotone": monotone,
+                    "distance": distance, "gravityPtS2": g,
+                    "predictedImpact": predicted,
+                    "impactSpeed": impact,
+                    "impactRatio": predicted > 0
+                        ? impact / predicted : 0,
+                    "passed": fallOK]
+                checks[heavy ? "one_drop_fall_acceleration_heavy"
+                             : "one_drop_fall_acceleration"] = fallOK
+            }
+            if let data = try? JSONSerialization.data(
+                withJSONObject: fallReport,
+                options: [.prettyPrinted, .sortedKeys]) {
+                let folder = FileManager.default.urls(
+                    for: .documentDirectory, in: .userDomainMask)[0]
+                try? data.write(to: folder.appendingPathComponent(
+                    "fall-velocity.json"))
+            }
             liveScene.dropFeel = savedDropFeel
             live.startClassicRun()
             live.setAppActive(true)
