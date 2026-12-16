@@ -353,12 +353,15 @@ def main():
                 if not (nd_score > 0 and nd_score <= nd_best <= nd_score * 1.3):
                     raise RuntimeError(
                         f"Near-danger BEST not sane: score={nd_score} best={nd_best}")
-            if screen == "tap-drop":
-                assert_check_prefix(screen_result, "tap_",
-                                    "Tap-to-drop")
-            if screen == "danger-grace":
-                assert_check_prefix(screen_result, "danger_",
-                                    "Danger grace/hot-chain")
+            # NOTE (r28 fix loop): tap_* / danger_* / anim_*
+            # checks live in MergeScene.regressionChecks, which
+            # runs in the INITIAL acceptance only — the relaunch
+            # reports carry the 46-check design-kit/intro subset.
+            # Those families are therefore gated by the initial
+            # acceptance pass (this harness raises on any false
+            # check there), not by a prefix assert here. The
+            # intro_* family IS in the relaunch subset and is
+            # asserted below.
             if screen in ("intro", "intro-3", "guidance-0", "guidance-3"):
                 assert_check_prefix(screen_result, "intro_",
                                     "Intro/guidance")
@@ -483,8 +486,6 @@ def main():
                         and len(areport.get("timeline", [])) >= 20):
                     raise RuntimeError(
                         f"Anim merge sequence phases incomplete: {phases}")
-                assert_check_prefix(screen_result, "anim_",
-                                    "Anim merge sequence")
                 # Burst capture spanning more than one 3.0s
                 # cycle (24 x 0.15s), then a contact sheet:
                 # frames are selected by MEASURED centre-region
