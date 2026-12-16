@@ -2131,6 +2131,8 @@ enum NativeAcceptance {
             var allSettled = true
             for i in 0..<20 {
                 liveScene.stageOneDropFixture()
+                // Fold-in: mixed feels across the 20 drops.
+                liveScene.dropFeel = i % 2 == 0 ? .crisp : .heavy
                 let fc = liveScene.oneDropFirstContactTotal
                 _ = liveScene.tapDrop(
                     atX: liveScene.oneDropColumnX(columns[i % 4]))
@@ -2150,6 +2152,120 @@ enum NativeAcceptance {
                 && fcEntries.count == 20
                 && fcIDs.count == 20
                 && !liveScene.oneDropHasActiveFall
+
+            // ---- Fold-in evidence (Dec 16 00:45 checklist) ----
+
+            // Quarter-speed frame sequence of the centre cascade:
+            // scene.speed slows PLAYBACK of the same simulation;
+            // physics parameters are unaltered.
+            liveScene.dropFeel = .crisp
+            liveScene.speed = 0.25
+            liveScene.oneDropCaptureArmed = true
+            liveScene.stageOneDropFixture()
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(1))
+            var captureSettled = false
+            for _ in 0..<300 {
+                try? await Task.sleep(for: .milliseconds(100))
+                if !liveScene.oneDropHasActiveFall,
+                   liveScene.oneDropFrameIndex.contains(where: {
+                       ($0["name"] as? String) == "settle"
+                   }) {
+                    captureSettled = true
+                    break
+                }
+            }
+            liveScene.speed = 1
+            liveScene.oneDropCaptureArmed = false
+            let frameNames = Set(liveScene.oneDropFrameIndex
+                .compactMap { $0["name"] as? String })
+            let framesOK = !liveScene.oneDropFrameIndex.isEmpty
+                && liveScene.oneDropFrameIndex.allSatisfy {
+                    ($0["captured"] as? Bool) == true
+                }
+            checks["one_drop_frame_sequence_captured"] = captureSettled
+                && framesOK
+                && ["pre-release", "release", "first-contact",
+                    "first-fusion", "second-contact", "settle"]
+                    .allSatisfy { frameNames.contains($0) }
+
+            // Headline: the centre cascade, five attempts, counted.
+            var centerAttempts: [[String: Any]] = []
+            var centerPasses = 0
+            for attempt in 1...5 {
+                liveScene.stageOneDropFixture()
+                let fcA = liveScene.oneDropFirstContactTotal
+                _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(1))
+                let okA = await waitOneDropSettled(
+                    firstContactsBefore: fcA)
+                let colsA = liveScene.oneDropColumnTiers()
+                let passed = okA
+                    && liveScene.oneDropLastCascadeMerges == 2
+                    && colsA[1].contains(.flame)
+                if passed { centerPasses += 1 }
+                centerAttempts.append([
+                    "attempt": attempt,
+                    "merges": liveScene.oneDropLastCascadeMerges,
+                    "flameInCenter": colsA[1].contains(.flame),
+                    "passed": passed])
+            }
+            liveScene.oneDropCenterAttempts = centerAttempts
+            liveScene.oneDropCenterAttemptsPassed = centerPasses
+            checks["one_drop_center_cascade_repeatable_5"] =
+                centerPasses == 5
+
+            // Heavy Left (1 merge, no Flame) + Heavy Right (seat).
+            liveScene.dropFeel = .heavy
+            liveScene.stageOneDropFixture()
+            var fcH = liveScene.oneDropFirstContactTotal
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(0))
+            let okHL = await waitOneDropSettled(
+                firstContactsBefore: fcH)
+            let colsHL = liveScene.oneDropColumnTiers()
+            checks["one_drop_heavy_left_single_merge"] = okHL
+                && liveScene.oneDropLastCascadeMerges == 1
+                && !colsHL.flatMap { $0 }.contains(.flame)
+            liveScene.stageOneDropFixture()
+            fcH = liveScene.oneDropFirstContactTotal
+            let logH = liveScene.dropEventLog.count
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(2))
+            let okHR = await waitOneDropSettled(
+                firstContactsBefore: fcH)
+            let segH = Array(liveScene.dropEventLog.dropFirst(logH))
+            checks["one_drop_heavy_right_seat_only"] = okHR
+                && liveScene.oneDropLastCascadeMerges == 0
+                && segH.filter { $0.event == "seat" }.count == 1
+            liveScene.dropFeel = .crisp
+
+            // Rapid repeat: a second request while busy is
+            // REJECTED (no queue, no duplicated body) and the
+            // single permitted cascade still completes x2.
+            liveScene.stageOneDropFixture()
+            let fcBusy = liveScene.oneDropFirstContactTotal
+            _ = liveScene.tapDrop(atX: liveScene.oneDropColumnX(1))
+            let secondRejected = liveScene.tapDrop(
+                atX: liveScene.oneDropColumnX(0)) == false
+            let okBusy = await waitOneDropSettled(
+                firstContactsBefore: fcBusy)
+            let totalOrbs = liveScene.oneDropColumnTiers()
+                .reduce(0) { $0 + $1.count }
+            checks["one_drop_busy_reject_no_queue"] = secondRejected
+                && okBusy && totalOrbs == 3
+                && liveScene.oneDropLastCascadeMerges == 2
+
+            // Audio bank lifecycle at acceptance level: the built
+            // app bundle carries all five samples.
+            checks["one_drop_audio_bank_loaded"] =
+                OneDropAudioBank(isEnabled: { true }).allSamplesLoaded
+            // Cue path: the centre+left log segment exercised the
+            // full tap -> release -> fall -> contact -> fuse ->
+            // chain sequence (bank cue names map 1:1, tap=latch).
+            let cueSeg = Array(liveScene.dropEventLog
+                .dropFirst(logBeforeCascades))
+            checks["one_drop_event_log_cue_path"] =
+                ["tap", "release", "fall", "contact", "fuse", "chain"]
+                    .allSatisfy { ev in
+                        cueSeg.contains { $0.event == ev }
+                    }
             liveScene.dropFeel = savedDropFeel
             live.startClassicRun()
             live.setAppActive(true)
@@ -2988,8 +3104,14 @@ enum NativeAcceptance {
                 }
                 let folder = FileManager.default.urls(
                     for: .documentDirectory, in: .userDomainMask)[0]
+                let logPayload: [String: Any] = [
+                    "events": sceneRef.oneDropEventLogJSON,
+                    "centerAttempts": sceneRef.oneDropCenterAttempts,
+                    "centerAttemptsPassed":
+                        sceneRef.oneDropCenterAttemptsPassed,
+                    "frames": sceneRef.oneDropFrameIndex]
                 if let data = try? JSONSerialization.data(
-                    withJSONObject: sceneRef.oneDropEventLogJSON,
+                    withJSONObject: logPayload,
                     options: [.prettyPrinted, .sortedKeys]) {
                     try? data.write(to: folder.appendingPathComponent(
                         "one-drop-event-log.json"))

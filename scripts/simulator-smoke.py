@@ -137,6 +137,14 @@ REQUIRED_CHECKS = {
         "one_drop_heavy_cancel_before_release",
         "one_drop_reduced_motion_release_only",
         "one_drop_cancel_does_not_spawn",
+        # Fold-in evidence checks (Dec 16 00:45 checklist).
+        "one_drop_frame_sequence_captured",
+        "one_drop_center_cascade_repeatable_5",
+        "one_drop_heavy_left_single_merge",
+        "one_drop_heavy_right_seat_only",
+        "one_drop_busy_reject_no_queue",
+        "one_drop_audio_bank_loaded",
+        "one_drop_event_log_cue_path",
     },
     "intro_": {
         "intro_story_bounded_and_flow_completes",
@@ -578,6 +586,11 @@ def main():
                 # Pass-2 evidence: harvest the DEBUG event log the
                 # app wrote for this launch (per-screen copy; the
                 # crisp centre drop's log is the canonical one).
+                frames_src = container / "Documents" / "one-drop-frames"
+                if frames_src.is_dir():
+                    for png in sorted(frames_src.glob("*.png")):
+                        (OUTPUT / f"one-drop-frame-{png.name}").write_bytes(
+                            png.read_bytes())
                 log_src = container / "Documents" / "one-drop-event-log.json"
                 deadline = time.monotonic() + 30
                 while not log_src.exists() and time.monotonic() < deadline:
