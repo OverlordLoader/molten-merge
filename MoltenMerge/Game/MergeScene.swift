@@ -1456,39 +1456,50 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// ends only when this reaches 1 — a merge that drops the
     /// pile back below the effective line resets it to 0.
     var dangerGraceFraction: Double {
-        dangerTime / MergeGame.dangerHoldTime
+        min(dangerTime / MergeGame.dangerHoldTime, 1)
     }
-    var isInDangerGrace: Bool { dangerTime > 0 }
+    /// Grace is a LIVE state (Codex r30 P3-1): expiry sets
+    /// gameOver without clearing dangerTime, so the accessor
+    /// must exclude the finished run explicitly.
+    var isInDangerGrace: Bool { dangerTime > 0 && !gameOver }
 
     /// Danger-grace staging pile (DEBUG capture helper, r28
-    /// item 4; composition fixed in the r28 fix loop — the
-    /// first version stacked three Stars, which merged on
-    /// contact into a Prism/Supernova cascade and never
-    /// showed a settled crossing). This version deals a
-    /// 5x6 grid of mixed tiers in a period-4 pattern
-    /// (tier = (col + 2*row) mod 4 over the droppable tiers)
-    /// so no two same-tier orbs are ever adjacent — nothing
-    /// can merge — and the settled mass fills enough of the
-    /// jar that its top rests ABOVE the danger line, so the
-    /// grace clock runs. Real BlobNodes, real physics.
+    /// item 4; composition history: v1 stacked three Stars,
+    /// which merged on contact into a Supernova cascade; v2
+    /// dealt a fixed 55pt-spacing grid whose settled top
+    /// landed BELOW the line — Codex r30 P2-1, measured
+    /// ~42 image px short). This version stacks each column
+    /// cumulatively with EXACT tier diameters (no overlap,
+    /// no slump) until the column reaches dangerHeight +
+    /// 80pt, so the top orb's production danger probe
+    /// (centre + radius/2) rests above the line with real
+    /// margin. Tier pattern (stackIndex + 2*column) mod 4
+    /// over the droppable tiers: vertical, horizontal AND
+    /// diagonal neighbours always differ, so nothing can
+    /// merge. Real BlobNodes, real physics.
     func stageDangerGracePile() {
         guard prepared else { return }
         for blob in world.children.compactMap({ $0 as? BlobNode }) {
             blob.removeFromParent()
         }
-        let droppable: [BlobTier] = [.spark, .ember, .flame, .ruby]
-        let cols = 5, rows = 6
-        let spacingX = (jarRight - jarLeft - 40) / CGFloat(cols - 1)
-        let spacingY: CGFloat = 55
-        for row in 0..<rows {
-            for col in 0..<cols {
-                let tier = droppable[(col + 2 * row) % 4]
+        let pattern: [BlobTier] = [.ruby, .flame, .ember, .spark]
+        let cols = 5
+        let targetHeight = (dangerY - floorY) + 80
+        for col in 0..<cols {
+            let x = jarLeft + 40
+                + CGFloat(col) * (jarRight - jarLeft - 80)
+                    / CGFloat(cols - 1)
+            var acc: CGFloat = 0
+            var k = 0
+            while acc < targetHeight {
+                let tier = pattern[(k + 2 * col) % 4]
                 let blob = BlobNode(tier: tier, theme: theme)
                 blob.position = CGPoint(
-                    x: jarLeft + 20 + CGFloat(col) * spacingX,
-                    y: floorY + 30 + CGFloat(row) * spacingY)
+                    x: x, y: floorY + acc + tier.radius)
                 blob.physicsBody?.velocity = CGVector(dx: 0, dy: 0)
                 world.addChild(blob)
+                acc += tier.radius * 2 + 1
+                k += 1
             }
         }
     }
@@ -1928,7 +1939,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             // Item-2 cycle: restart every cycleLength so a
             // harness arriving at any moment is at most one
             // cycle from a full contact -> merge -> pop/glow
-            // -> decay sequence; sample the timeline at ~20Hz.
+            // -> decay sequence; sample the timeline at
+            // ~50Hz. (20Hz was racy for the pre-merge phase:
+            // the pair merges ~0.07s into the cycle, so a
+            // 0.05s sampling gate could land its first sample
+            // after the merge — CI 49717708194 preMerge=false.)
             let cycleT = currentTime - animCycleStart
             if cycleT >= Self.animCycleLength {
                 for blob in world.children.compactMap({ $0 as? BlobNode }) {
@@ -1941,7 +1956,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
                 animCycleStart = currentTime
                 spawnAnimPair()
                 animStartBlobCount = blobCount()
-            } else if cycleT - animLastSampleAt >= 0.05
+            } else if cycleT - animLastSampleAt >= 0.02
                         || animLastSampleAt < 0 {
                 animLastSampleAt = cycleT
                 recordAnimSample(cycleTime: cycleT)
@@ -3190,33 +3205,74 @@ extension MergeScene {
             && scene.dangerGraceFraction > 0.3
             && scene.dangerGraceFraction < 0.75
             && !scene.gameOver
+        // Warning pulse (Codex r30 P2-2): the old check ran
+        // under Reduce Motion (steady 0.85) and accepted any
+        // single in-range alpha — it proved nothing about
+        // pulsation. Now: normal motion restored for this
+        // check, alpha sampled at two distinct grace phases
+        // must differ materially; then Reduce Motion must
+        // hold the SAME steady alpha at both phases.
+        let savedReduceMotion = scene.reduceMotion
+        scene.reduceMotion = false
+        // Zero the grace clock first (drop below the line
+        // for one update) so the sampling window is a known
+        // 0.6s of grace regardless of earlier accumulation.
+        graceBlob.position = CGPoint(
+            x: 200, y: scene.playLayout.floor + 20)
+        scene.update(6.0)
+        graceBlob.position = CGPoint(x: 200, y: scene.dangerY + 10)
+        var pulseAlphas: [Double] = []
+        for i in 1...12 {
+            scene.update(6.0 + Double(i) * 0.05)
+            pulseAlphas.append(scene.dangerLine?.alpha ?? 0)
+        }
+        scene.reduceMotion = true
+        scene.update(6.7)
+        let steadyAlphaA = scene.dangerLine?.alpha ?? 0
+        scene.update(6.8)
+        let steadyAlphaB = scene.dangerLine?.alpha ?? 0
+        scene.reduceMotion = savedReduceMotion
         checks["danger_grace_warning_pulse_active"] =
             scene.isInDangerGrace
-            && (scene.dangerLine?.alpha ?? 0) >= 0.55
-            && (scene.dangerLine?.alpha ?? 0) <= 1.0
+            && pulseAlphas.allSatisfy { $0 >= 0.55 && $0 <= 1.0 }
+            && (pulseAlphas.max() ?? 0) - (pulseAlphas.min() ?? 0) > 0.1
+            && steadyAlphaA == 0.85 && steadyAlphaB == 0.85
         // Pile drops back below the line mid-grace: the grace
         // clock resets and the run continues (a merge that
         // clears the pile is the in-play way this happens).
         graceBlob.position.y = scene.playLayout.floor + 20
-        scene.update(6)
+        scene.update(6.9)
         checks["danger_clears_when_pile_drops_below_line"] =
             !scene.isInDangerGrace
             && scene.dangerGraceFraction == 0
             && !scene.gameOver
-        // Hot chain: at chain x5+ the effective line drops
-        // ~20pt, so a pile that was safe under the cold line
-        // can cross the HOT line and start the same grace.
+        // Hot chain (Codex r30 P2-3): the old fixture put
+        // the Ruby's centre midway between the cold and hot
+        // lines, but the production probe is centre +
+        // radius/2 = +18 for a Ruby, so the fixture was
+        // ALREADY 8pt over the COLD line — it proved nothing
+        // about the line drop causing grace. New fixture:
+        // probe exactly 10pt BELOW the cold line (cold-safe
+        // control: no grace while cold), which is exactly
+        // 10pt ABOVE the fully hot line (20pt drop, 10pt
+        // margin against the 0.25/s cooling during the
+        // short assertion window).
         scene.reset()
-        for _ in 0..<5 { mergeSparks() }
-        let hotLine = scene.effectiveDangerY
         let hotBlob = BlobNode(tier: .ruby, theme: .classic)
         hotBlob.position = CGPoint(
-            x: 200, y: (hotLine + scene.dangerY) / 2)
+            x: 200, y: scene.dangerY - 28)
         scene.world.addChild(hotBlob)
         scene.update(7)
-        for i in 1...5 { scene.update(7 + Double(i) * 0.1) }
+        for i in 1...3 { scene.update(7 + Double(i) * 0.1) }
+        let coldSafe = !scene.isInDangerGrace
+            && scene.dangerGraceFraction == 0
+        for _ in 0..<5 { mergeSparks() }
+        let hotLine = scene.effectiveDangerY
+        scene.update(8)
+        for i in 1...3 { scene.update(8 + Double(i) * 0.1) }
         checks["danger_hot_chain_lowers_line_and_starts_grace"] =
-            hotLine < scene.dangerY - 15
+            coldSafe
+            && hotLine < scene.dangerY - 15
             && scene.chainHeat > 0
             && scene.isInDangerGrace
             && !scene.gameOver

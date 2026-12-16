@@ -2756,18 +2756,28 @@ enum NativeAcceptance {
                 live.showForge = false
                 live.startClassicRun()
                 live.setAppActive(true)
+                var ticksSinceDeal = 99
                 while !Task.isCancelled {
                     if live.isGameOver {
                         live.startClassicRun()
                         live.setAppActive(true)
                     }
-                    // Restage only once the dealt mass is
-                    // gone (fix loop: restaging on top of a
-                    // live pile fed merge cascades).
-                    if liveScene.blobCount() < 25
+                    // Restage when the dealt mass is gone —
+                    // and, per Codex r30 P2-1, ALSO when a
+                    // dealt pile has had ~6s to settle and
+                    // still has not entered grace (a below-
+                    // line settle must never persist for the
+                    // whole capture window).
+                    let settledWithoutGrace =
+                        ticksSinceDeal > 8
+                        && !liveScene.isInDangerGrace
+                    if (liveScene.blobCount() < 30
+                        || settledWithoutGrace)
                         && !live.isGameOver {
                         liveScene.stageDangerGracePile()
+                        ticksSinceDeal = 0
                     }
+                    ticksSinceDeal += 1
                     try? await Task.sleep(
                         for: .milliseconds(700))
                 }
