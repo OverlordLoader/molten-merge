@@ -1126,6 +1126,48 @@ enum DesignKit {
         #endif
     }
 
+    /// One Drop test-scene route (DEBUG only): --show-one-drop
+    /// stages the exemplar trial (Left Spark, Centre Ember+Spark,
+    /// Right Ember, held Spark). The -drop-center / -drop-left /
+    /// -drop-right variants additionally perform that column's
+    /// drop after the fixture settles; -drop-heavy-center applies
+    /// the Heavy feel first. Test scene only — normal play never
+    /// stages, whatever the arguments say.
+    static var oneDropRequested: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains {
+            $0 == "--show-one-drop" || $0.hasPrefix("--show-one-drop-")
+        }
+        #else
+        return false
+        #endif
+    }
+
+    /// Column index for the driven One Drop variants, if any.
+    static var oneDropDropColumn: Int? {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--show-one-drop-drop-center")
+            || arguments.contains("--show-one-drop-drop-heavy-center") {
+            return 1
+        }
+        if arguments.contains("--show-one-drop-drop-left") { return 0 }
+        if arguments.contains("--show-one-drop-drop-right") { return 2 }
+        return nil
+        #else
+        return nil
+        #endif
+    }
+
+    static var oneDropHeavyRequested: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments
+            .contains("--show-one-drop-drop-heavy-center")
+        #else
+        return false
+        #endif
+    }
+
     /// Gold grip staging route (DEBUG only):
     /// --show-grip-gold-{spark,ruby} holds the smallest and
     /// largest droppable tiers in the GOLD claw (r28 item 3).

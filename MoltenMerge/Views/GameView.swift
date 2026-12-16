@@ -550,6 +550,30 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         return scene
     }
 
+    #if DEBUG
+    /// One Drop test-scene controls (DEBUG --show-one-drop only):
+    /// feel toggle + restage, driven from the in-scene plate
+    /// buttons. Never reachable in normal play.
+    func setOneDropFeel(heavy: Bool, in size: CGSize) {
+        scene(for: size).dropFeel = heavy ? .heavy : .crisp
+    }
+    func oneDropFeelIsHeavy(in size: CGSize) -> Bool {
+        scene(for: size).dropFeel == .heavy
+    }
+    func restageOneDrop(in size: CGSize) {
+        startClassicRun()
+        setAppActive(true)
+        scene(for: size).stageOneDropFixture()
+    }
+    func oneDropResolved(in size: CGSize) -> Bool {
+        let scene = scene(for: size)
+        guard scene.oneDropMode, !scene.oneDropHasActiveFall else {
+            return false
+        }
+        return scene.densityGateMetrics().maxSpeed < 45
+    }
+    #endif
+
     /// Drops a blob at a SwiftUI view point (origin top-left).
     func drop(at point: CGPoint, in size: CGSize) {
         // Package K: VoiceOver drop must not bypass a frozen Quench.
@@ -2143,6 +2167,12 @@ struct GameView: View {
                             }
                         })
                 }
+                #if DEBUG
+                if DesignKit.oneDropRequested {
+                    OneDropDebugOverlay(viewModel: viewModel,
+                                        size: geo.size)
+                }
+                #endif
                 // First-run intro (story) + guidance overlay
                 // (r28 item 5): kit-styled, DM Sans, skippable.
                 // Inserted AFTER the footer chrome (r31 Codex
@@ -2807,3 +2837,67 @@ private struct IntroOverlay: View {
         }
     }
 }
+
+#if DEBUG
+/// One Drop test-scene controls (DEBUG only): two small
+/// plate-styled A/B feel buttons, always visible in the test
+/// scene, plus a Replay button that appears once a drop's
+/// cascade has resolved and restages the identical start.
+/// No instruction text — the board itself is the question.
+struct OneDropDebugOverlay: View {
+    @ObservedObject var viewModel: GameViewModel
+    var size: CGSize
+    @State private var heavy = false
+    @State private var resolved = false
+
+    var body: some View {
+        VStack {
+            Spacer()
+            HStack(spacing: 10) {
+                feelButton(title: "A\u{00B7}Crisp", isHeavy: false)
+                feelButton(title: "B\u{00B7}Heavy", isHeavy: true)
+                if resolved {
+                    Button("Replay") {
+                        viewModel.restageOneDrop(in: size)
+                        resolved = false
+                    }
+                    .font(.custom(DesignTokens.kitFontName, size: 13))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Color.black.opacity(0.62))
+                    .foregroundColor(Color(hex: 0xFFC85E))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8)
+                        .stroke(Color(hex: 0xB08A3E), lineWidth: 1))
+                }
+            }
+            .padding(.bottom, KitLayout.footerHeight(
+                screenWidth: size.width) + 10)
+        }
+        .task {
+            heavy = viewModel.oneDropFeelIsHeavy(in: size)
+            while !Task.isCancelled {
+                resolved = viewModel.oneDropResolved(in: size)
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+
+    private func feelButton(title: String, isHeavy: Bool) -> some View {
+        Button(title) {
+            viewModel.setOneDropFeel(heavy: isHeavy, in: size)
+            heavy = isHeavy
+        }
+        .font(.custom(DesignTokens.kitFontName, size: 13))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Color.black.opacity(heavy == isHeavy ? 0.78 : 0.5))
+        .foregroundColor(Color(hex: heavy == isHeavy
+                               ? 0xFFC85E : 0xCFC8BC))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8)
+            .stroke(Color(hex: 0xB08A3E),
+                    lineWidth: heavy == isHeavy ? 2 : 1))
+    }
+}
+#endif
