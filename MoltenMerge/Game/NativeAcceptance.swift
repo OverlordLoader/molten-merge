@@ -2712,6 +2712,16 @@ enum NativeAcceptance {
                 let columns: [CGFloat] = [70, 200, 330, 200]
                 var step = 0
                 while !Task.isCancelled {
+                    // Fix loop: an endless tap loop fills
+                    // the jar and ends the run (the first
+                    // contact sheet's back half was the
+                    // game-over overlay). Restart every 5
+                    // taps so the pile never grows past a
+                    // handful of orbs.
+                    if live.isGameOver || step % 5 == 4 {
+                        live.startClassicRun()
+                        live.setAppActive(true)
+                    }
                     let col = columns[step % columns.count]
                     live.tapDrop(at: CGPoint(x: col, y: 0),
                                  in: liveScene.size)
@@ -2751,7 +2761,10 @@ enum NativeAcceptance {
                         live.startClassicRun()
                         live.setAppActive(true)
                     }
-                    if !liveScene.isInDangerGrace
+                    // Restage only once the dealt mass is
+                    // gone (fix loop: restaging on top of a
+                    // live pile fed merge cascades).
+                    if liveScene.blobCount() < 25
                         && !live.isGameOver {
                         liveScene.stageDangerGracePile()
                     }

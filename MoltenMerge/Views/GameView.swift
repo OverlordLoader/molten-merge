@@ -2644,8 +2644,8 @@ enum IntroContent {
               body: "If the pile rests above the DANGER line, the run is lost. Merge fast, keep the pile low, and feed the forge."),
     ]
     static let guidanceSteps: [String] = [
-        "Drag to aim the claw.",
-        "Release to drop the orb.",
+        "Tap a column to drop the orb there.",
+        "Or drag to aim, then release to drop.",
         "Match two of a tier to merge upward.",
         "Keep the pile below the DANGER line.",
     ]

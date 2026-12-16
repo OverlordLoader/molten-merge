@@ -1419,24 +1419,35 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     var isInDangerGrace: Bool { dangerTime > 0 }
 
     /// Danger-grace staging pile (DEBUG capture helper, r28
-    /// item 4): three Violet orbs stacked at centre — settled
-    /// height ~312pt against a ~308pt danger height at
-    /// 393x759 — so the pile top rests ABOVE the danger line
-    /// and the grace clock runs. Real BlobNodes, real physics.
+    /// item 4; composition fixed in the r28 fix loop — the
+    /// first version stacked three Stars, which merged on
+    /// contact into a Prism/Supernova cascade and never
+    /// showed a settled crossing). This version deals a
+    /// 5x6 grid of mixed tiers in a period-4 pattern
+    /// (tier = (col + 2*row) mod 4 over the droppable tiers)
+    /// so no two same-tier orbs are ever adjacent — nothing
+    /// can merge — and the settled mass fills enough of the
+    /// jar that its top rests ABOVE the danger line, so the
+    /// grace clock runs. Real BlobNodes, real physics.
     func stageDangerGracePile() {
         guard prepared else { return }
         for blob in world.children.compactMap({ $0 as? BlobNode }) {
             blob.removeFromParent()
         }
-        let midX = (jarLeft + jarRight) / 2
-        let r = BlobTier.star.radius
-        for i in 0..<3 {
-            let blob = BlobNode(tier: .star, theme: theme)
-            blob.position = CGPoint(
-                x: midX + (i == 1 ? 6 : 0),
-                y: floorY + r + CGFloat(i) * r * 2 * 0.98)
-            blob.physicsBody?.velocity = CGVector(dx: 0, dy: 0)
-            world.addChild(blob)
+        let droppable: [BlobTier] = [.spark, .ember, .flame, .ruby]
+        let cols = 5, rows = 6
+        let spacingX = (jarRight - jarLeft - 40) / CGFloat(cols - 1)
+        let spacingY: CGFloat = 55
+        for row in 0..<rows {
+            for col in 0..<cols {
+                let tier = droppable[(col + 2 * row) % 4]
+                let blob = BlobNode(tier: tier, theme: theme)
+                blob.position = CGPoint(
+                    x: jarLeft + 20 + CGFloat(col) * spacingX,
+                    y: floorY + 30 + CGFloat(row) * spacingY)
+                blob.physicsBody?.velocity = CGVector(dx: 0, dy: 0)
+                world.addChild(blob)
+            }
         }
     }
 
