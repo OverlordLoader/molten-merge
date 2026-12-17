@@ -14,6 +14,16 @@ struct SeededRNG {
         state = seed == 0 ? 0x9E3779B97F4A7C15 : seed
     }
 
+    /// Exact internal state after the draws made so far, for
+    /// the v2 run snapshot. Restoring this (never re-seeding)
+    /// is what makes a relaunched Daily CONTINUE its sequence
+    /// instead of replaying it from the first orb.
+    var currentState: UInt64 { state }
+
+    init(restoringState restored: UInt64) {
+        state = restored == 0 ? 0x9E3779B97F4A7C15 : restored
+    }
+
     mutating func next() -> UInt64 {
         var x = state
         x ^= x >> 12

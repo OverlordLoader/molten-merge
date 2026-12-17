@@ -25,6 +25,17 @@ protocol MergeSceneDelegate: AnyObject {
     func mergeSceneQuenchDidEnd(_ scene: MergeScene)
     func mergeSceneQuenchDidCancel(_ scene: MergeScene)
     func mergeSceneCheckpoint(_ scene: MergeScene)
+    /// A merge is about to mutate the pile (guards already
+    /// passed), and that merge has fully landed (pile, score,
+    /// credits and milestones all applied). The view model
+    /// brackets the pair as one persistence transaction, so
+    /// merge credits and the post-merge pile are journalled
+    /// together — never one without the other (Dec 17 audit:
+    /// credits used to persist instantly while the pile only
+    /// checkpointed every 2s, so a kill in the window returned
+    /// the old pile and the re-merge paid twice).
+    func mergeSceneWillMerge(_ scene: MergeScene)
+    func mergeSceneDidFinishMerge(_ scene: MergeScene)
     func mergeSceneDidEnd(_ scene: MergeScene)
     /// Authored level countdown ticked (whole seconds) or was
     /// cleared (nil = untimed level). Only levels whose JSON
@@ -42,6 +53,10 @@ extension MergeSceneDelegate {
     /// Default: Quench end is optional; GameViewModel implements it.
     func mergeSceneQuenchDidEnd(_ scene: MergeScene) {}
     func mergeSceneQuenchDidCancel(_ scene: MergeScene) {}
+    /// Default: merge transaction brackets are optional;
+    /// GameViewModel implements them.
+    func mergeSceneWillMerge(_ scene: MergeScene) {}
+    func mergeSceneDidFinishMerge(_ scene: MergeScene) {}
     func mergeScene(_ scene: MergeScene,
                     didChangeLevelTime remaining: TimeInterval?) {}
 }
@@ -959,6 +974,9 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     // sequence for everyone. Nil = Classic random drops.
     private var dailySeedValue: UInt64?
     private var seededRNG: SeededRNG?
+    /// Seeded draws made this run (v2 snapshot: the Daily's
+    /// position, alongside the RNG's exact state).
+    private var dailyDrawCount = 0
 
     // Rush timer — REMOVED (Package F, review §2 Q1 + §4A). Rush had a
     // 120s countdown; the review requires no timer or deadline in
@@ -1121,6 +1139,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     func setDailySeed(_ seed: UInt64?) {
         dailySeedValue = seed
         seededRNG = seed.map { SeededRNG(seed: $0) }
+        dailyDrawCount = 0
     }
 
     /// Read-back for acceptance (Package N, r5): the density
@@ -1132,6 +1151,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         if var rng = seededRNG {
             let tier = rng.nextTier(weights: levelDropWeights)
             seededRNG = rng
+            dailyDrawCount += 1
             return tier
         }
         return levelDropWeights.count == BlobTier.dropWeights.count
@@ -2460,6 +2480,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         else { return }
         let point = contactPoint ?? CGPoint(x: (a.position.x + b.position.x) / 2,
                                             y: (a.position.y + b.position.y) / 2)
+        // One persistence transaction for the whole merge:
+        // didMerge credits land mid-mergeBlobs (before the
+        // score), milestones after it — the bracket is what
+        // lets the view model journal credits + final pile as
+        // a single record. defer keeps the pair balanced on
+        // every early return inside mergeBlobs.
+        gameDelegate?.mergeSceneWillMerge(self)
+        defer { gameDelegate?.mergeSceneDidFinishMerge(self) }
         firstContact(a, at: point, matched: true)
         firstContact(b, at: point, matched: true)
         a.merging = true
@@ -3015,7 +3043,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // EXCEED 4: a fresh run never resumes mid-Quench.
         clearQuenchState()
         // A seeded daily run re-deals the same sequence after a restart.
-        if let seed = dailySeedValue { seededRNG = SeededRNG(seed: seed) }
+        if let seed = dailySeedValue {
+            seededRNG = SeededRNG(seed: seed)
+            dailyDrawCount = 0
+        }
         currentTier = .spark
         nextTier = drawDropTier()
         dangerLine?.alpha = 0.85
@@ -3157,7 +3188,7 @@ extension MergeScene {
     }
 
     func snapshot(continueUsed: Bool, isNewBest: Bool) -> RunSnapshot {
-        RunSnapshot(score: score, current: currentTier, next: nextTier,
+        var saved = RunSnapshot(score: score, current: currentTier, next: nextTier,
                     gameOver: gameOver, continueUsed: continueUsed, isNewBest: isNewBest,
                     blobs: world.children.compactMap { node in
             guard let blob = node as? BlobNode else { return nil }
@@ -3165,12 +3196,38 @@ extension MergeScene {
             return RunSnapshot.Blob(tier: blob.tier,
                 x: Double((blob.position.x - jarLeft) / (jarRight - jarLeft)),
                 y: Double((blob.position.y - floorY) / (mouthY - floorY)),
-                vx: Double(velocity.dx), vy: Double(velocity.dy))
+                vx: Double(velocity.dx), vy: Double(velocity.dy),
+                // V2: the marble itself, not just its position —
+                // lineage, chain depth, first-contact state and
+                // the body's actual damping.
+                dropID: blob.oneDropID,
+                chainDepth: blob.oneDropDepth,
+                inFlight: blob.needsFirstContact,
+                linearDamping: blob.physicsBody.map { Double($0.linearDamping) },
+                didSettle: blob.didSettle)
         },
-                    // Memberwise-init order is declaration order: forgeFired
-                    // is declared after blobs, so it goes last.
                     forgeFired: forgeFired,
                     levelTimeRemaining: levelTimeRemaining)
+        // V2 scene-owned run state. The view model patches in
+        // the bookkeeping it owns (tools/stats/settlement/
+        // target) in saveRun; a bare scene snapshot still
+        // carries everything needed to restore the same
+        // marbles, chain and Daily position.
+        if let dailySeedValue, let seededRNG {
+            saved.daily = RunSnapshot.DailyState(
+                seed: dailySeedValue,
+                rngState: seededRNG.currentState,
+                drawCount: dailyDrawCount)
+        }
+        saved.chain = RunSnapshot.ChainState(
+            comboCount: comboCount,
+            secondsSinceLastMerge: comboCount > 0
+                ? min(60, max(0, clock() - lastMergeAt)) : 0,
+            chainHeat: Double(chainHeat),
+            activeDropID: activeClip,
+            dropSerial: dropSerial,
+            shuffleUses: shuffleUses)
+        return saved
     }
 
     func restore(_ saved: RunSnapshot) {
@@ -3190,17 +3247,55 @@ extension MergeScene {
         forgeFired = saved.forgeFired
         forgeHeat = forgeFired ? 0.8 : 0
         refreshForgePresentation()
-        // EXCEED 2: chain heat is transient (it burns out in ~4s) and is
-        // NOT in the snapshot — a restored run always starts cold, with
-        // base gravity and the full danger line.
+        // Chain heat starts cold here and is re-lit below only
+        // when a v2 snapshot actually carries a live chain
+        // (v1 saves and staged fixtures keep the old cold
+        // restore exactly).
         clearChainHeat()
         // EXCEED 4: a restored run never resumes mid-Quench.
         clearQuenchState()
+        // The danger grace clock is deliberately NOT restored:
+        // a relaunch must never land a fraction of a second
+        // from an overflow the player could not see coming.
         dangerTime = 0
         lastUpdate = 0
         lastDropAt = -10
         lastMergeAt = -10
         comboCount = 0
+        // V2 Daily position: the exact RNG state after the
+        // last draw, so the next orb continues the sequence.
+        // A nil daily (v1 save, Classic run, staged fixture)
+        // leaves the scene's current seed untouched.
+        if let daily = saved.daily {
+            dailySeedValue = daily.seed
+            seededRNG = SeededRNG(restoringState: daily.rngState)
+            dailyDrawCount = daily.drawCount
+        }
+        // V2 live chain: only the window the chain had left
+        // survives (age, never a refresh), with its ownership
+        // and heat. A chain whose window already lapsed when
+        // the save was written stays dead.
+        if let chain = saved.chain {
+            dropSerial = max(dropSerial, chain.dropSerial)
+            shuffleUses = chain.shuffleUses
+            activeClip = chain.activeDropID
+            if chain.comboCount > 0,
+               chain.secondsSinceLastMerge < comboWindowSeconds {
+                comboCount = chain.comboCount
+                lastMergeAt = clock() - chain.secondsSinceLastMerge
+            }
+            if chain.chainHeat > 0, comboCount > 0 {
+                chainHeat = CGFloat(chain.chainHeat)
+                physicsWorld.gravity = CGVector(
+                    dx: 0,
+                    dy: MergeGame.baseGravity
+                        * (1 + (MergeGame.hotGravityScale - 1) * chainHeat))
+                refreshChainHeatPresentation()
+                dangerLine?.position.y = effectiveDangerY
+                dangerLabelNode?.position.y = effectiveDangerY + 6
+                reportChainHeat()
+            }
+        }
         // Authored countdown rides the snapshot so a relaunch
         // resumes the clock instead of resetting it.
         if let remaining = saved.levelTimeRemaining,
@@ -3216,13 +3311,28 @@ extension MergeScene {
                 x: min(max(jarLeft + CGFloat(item.x) * (jarRight - jarLeft), jarLeft + item.tier.radius), jarRight - item.tier.radius),
                 y: max(floorY + item.tier.radius, floorY + CGFloat(item.y) * (mouthY - floorY)))
             blob.physicsBody?.velocity = CGVector(dx: item.vx, dy: item.vy)
+            // V2: the same marble back — lineage, depth, and
+            // free flight (zero damping + precise collision
+            // until first contact) instead of a damped,
+            // ownerless copy. The stored damping is applied
+            // last so the body matches the saved body exactly.
+            blob.oneDropID = item.dropID
+            blob.oneDropDepth = item.chainDepth ?? 0
+            blob.didSettle = item.didSettle ?? false
+            if item.inFlight == true {
+                blob.beginMarbleFlight()
+            }
+            if let damping = item.linearDamping {
+                blob.physicsBody?.linearDamping = CGFloat(damping)
+            }
             world.addChild(blob)
         }
         isPaused = gameOver
         rebuildDropperOrb()
         gameDelegate?.mergeScene(self, didChangeScore: score)
-        gameDelegate?.mergeScene(self, didChangeCombo: 0)
+        gameDelegate?.mergeScene(self, didChangeCombo: comboCount)
         gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
+        updateChainBadge()
     }
 
     func resizePreservingRun(to newSize: CGSize) {
@@ -3312,6 +3422,39 @@ extension MergeScene {
         b.position = CGPoint(x: point.x + r * 0.55, y: point.y)
         world.addChild(a)
         world.addChild(b)
+    }
+
+    /// DEBUG-only (persistence audit): merges the first
+    /// touching same-tier pair through the real merge path
+    /// (mergeIfEligible — credits, score, chain, transaction
+    /// bracket and all), deterministically, without waiting
+    /// for a presented physics step. False when no pair is
+    /// touching.
+    @discardableResult
+    func debugMergeFirstTouchingPair() -> Bool {
+        let blobs = world.children.compactMap { $0 as? BlobNode }
+        for i in blobs.indices {
+            for j in blobs.indices where j > i {
+                let a = blobs[i], b = blobs[j]
+                guard a.tier == b.tier else { continue }
+                let distance = hypot(a.position.x - b.position.x,
+                                     a.position.y - b.position.y)
+                guard distance <= (a.tier.radius + b.tier.radius) * 1.05
+                else { continue }
+                let before = score
+                mergeIfEligible(a, b)
+                return score != before || a.parent == nil
+            }
+        }
+        return false
+    }
+
+    /// DEBUG-only (persistence audit): draws drop tiers
+    /// through the production draw path (seeded RNG + draw
+    /// count included), so the Daily sequence can be proven
+    /// across a relaunch without dropping orbs.
+    func debugDrawDropTiers(_ count: Int) -> [BlobTier] {
+        (0..<count).map { _ in drawDropTier() }
     }
 
     /// DEBUG-only: the text labels currently in the world, for the

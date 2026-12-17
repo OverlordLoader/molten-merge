@@ -1053,6 +1053,319 @@ enum NativeAcceptance {
         return checks
     }
 
+    // MARK: - Persistence audit (Dec 17 2026)
+    //
+    // State recovery, driven through production paths only:
+    // real merges (mergeIfEligible via the DEBUG pair hook),
+    // real settlement (mergeSceneDidEnd), real tool spends,
+    // and "hard kill" = discard the view model with NO save
+    // call and build a fresh one on the same defaults. The
+    // journal crash windows are proven with fault injection
+    // at the exact commit boundaries.
+    static func persistenceChecks() -> [String: Bool] {
+        var checks: [String: Bool] = [:]
+        var suites: [(String, UserDefaults)] = []
+        defer {
+            for (suite, defaults) in suites {
+                defaults.removePersistentDomain(forName: suite)
+            }
+        }
+        let size = CGSize(width: 393, height: 759)
+        func fresh() -> (UserDefaults, GameViewModel, MergeScene) {
+            let suite = "moltenmerge.persistence.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            suites.append((suite, defaults))
+            let vm = GameViewModel(defaults: defaults)
+            return (defaults, vm, vm.scene(for: size))
+        }
+        func relaunch(_ defaults: UserDefaults)
+            -> (GameViewModel, MergeScene) {
+            let vm = GameViewModel(defaults: defaults)
+            return (vm, vm.scene(for: size))
+        }
+        func orb(_ tier: BlobTier, _ x: Double, _ y: Double)
+            -> RunSnapshot.Blob {
+            .init(tier: tier, x: x, y: y, vx: 0, vy: 0)
+        }
+        func fixture(score: Int = 0, gameOver: Bool = false,
+                     blobs: [RunSnapshot.Blob]) -> RunSnapshot {
+            RunSnapshot(score: score, current: .spark, next: .ember,
+                        gameOver: gameOver, continueUsed: false,
+                        isNewBest: false, blobs: blobs)
+        }
+        func flamePair() -> [RunSnapshot.Blob] {
+            [orb(.flame, 0.44, 0.25), orb(.flame, 0.56, 0.25)]
+        }
+        func savedRun(_ defaults: UserDefaults) -> RunSnapshot? {
+            defaults.data(forKey: "moltenmerge.run.v1").flatMap {
+                try? JSONDecoder().decode(RunSnapshot.self, from: $0)
+            }
+        }
+
+        // Tools: starting grants + an earned charge + a spend
+        // survive a hard kill exactly; the spent/earned tool
+        // cannot be re-earned into a refill after relaunch.
+        do {
+            let (defaults, vm, scene) = fresh()
+            vm.startLevelRun(LevelCatalog.level(id: "ladder-01"))
+            let spentSwap = vm.useTool(.swap)
+            scene.restore(fixture(blobs: flamePair()))
+            let merged = scene.debugMergeFirstTouchingPair()
+            // Hard kill: no saveRun — the merge transaction is
+            // the only thing that could have persisted this.
+            let (vm2, scene2) = relaunch(defaults)
+            checks["persistence_tools_survive_relaunch"] =
+                spentSwap && merged
+                && vm2.activeLevel.id == "ladder-01"
+                && vm2.toolUsesRemaining(.shuffle) == 1
+                && vm2.toolUsesRemaining(.bomb) == 1
+                && vm2.toolUsesRemaining(.swap) == 1
+                && vm2.earnedTools == Set(JarTool.allCases)
+            scene2.restore(fixture(blobs: flamePair()))
+            _ = scene2.debugMergeFirstTouchingPair()
+            checks["persistence_used_charges_not_refilled"] =
+                vm2.toolUseCounts[.swap] == 1
+                && vm2.toolUsesRemaining(.swap) == 1
+        }
+
+        // Kill mid-chain: credits and pile return from the
+        // same side of both merges — no double credit, chain
+        // and run stats intact, journal cleared.
+        do {
+            let (defaults, vm, scene) = fresh()
+            scene.restore(fixture(blobs: flamePair() + [
+                orb(.spark, 0.12, 0.25), orb(.spark, 0.18, 0.25)]))
+            let first = scene.debugMergeFirstTouchingPair()
+            let second = scene.debugMergeFirstTouchingPair()
+            let embers = vm.embers, xp = vm.forgeXP, score = vm.score
+            let (vm2, scene2) = relaunch(defaults)
+            let pile = scene2.snapshot(continueUsed: false,
+                                       isNewBest: false).blobs
+            checks["persistence_kill_mid_chain_no_double_credit"] =
+                first && second && score > 0
+                && vm2.embers == embers && vm2.forgeXP == xp
+                && vm2.score == score && vm2.combo == 2
+                && pile.count == 2
+                && Set(pile.map(\.tier)) == [.ruby, .ember]
+                && vm2.earnedTools.contains(.swap)
+                && defaults.data(
+                    forKey: MergeGame.persistenceJournalKey) == nil
+            let stats = savedRun(defaults)?.runStats
+            checks["persistence_run_stats_survive_relaunch"] =
+                stats?.merges == 2
+                && stats?.mergesByTier[BlobTier.ruby.rawValue] == 1
+                && stats?.mergesByTier[BlobTier.ember.rawValue] == 1
+                && stats?.maxChain == 2
+                && QuestDefinition.byID("merge-5-flames").map {
+                    vm2.progress(for: $0) == 2 } == true
+        }
+
+        // Journal window 1: kill before the journal write —
+        // old pile AND old credits, together.
+        do {
+            let (defaults, vm, scene) = fresh()
+            scene.restore(fixture(blobs: flamePair()))
+            vm.saveRun()
+            let embers = vm.embers, xp = vm.forgeXP
+            vm.debugTransactionFault = .dropBeforeJournal
+            _ = scene.debugMergeFirstTouchingPair()
+            let (vm2, scene2) = relaunch(defaults)
+            let pile = scene2.snapshot(continueUsed: false,
+                                       isNewBest: false).blobs
+            checks["persistence_journal_crash_before_write_rolls_back"] =
+                vm2.embers == embers && vm2.forgeXP == xp
+                && vm2.score == 0 && pile.count == 2
+                && pile.allSatisfy { $0.tier == .flame }
+                && !vm2.earnedTools.contains(.swap)
+        }
+
+        // Journal window 2: kill after the journal, before
+        // apply — launch recovery lands the whole transaction
+        // once, and a second relaunch changes nothing.
+        do {
+            let (defaults, vm, scene) = fresh()
+            scene.restore(fixture(blobs: flamePair()))
+            vm.saveRun()
+            vm.debugTransactionFault = .stopAfterJournal
+            _ = scene.debugMergeFirstTouchingPair()
+            let embers = vm.embers, xp = vm.forgeXP, score = vm.score
+            let (vm2, scene2) = relaunch(defaults)
+            let pile = scene2.snapshot(continueUsed: false,
+                                       isNewBest: false).blobs
+            let (vm3, _) = relaunch(defaults)
+            checks["persistence_journal_crash_after_write_recovers"] =
+                score > 0 && vm2.embers == embers
+                && vm2.forgeXP == xp && vm2.score == score
+                && pile.count == 1 && pile.first?.tier == .ruby
+                && vm2.earnedTools.contains(.swap)
+                && defaults.data(
+                    forKey: MergeGame.persistenceJournalKey) == nil
+                && vm3.embers == embers && vm3.forgeXP == xp
+                && vm3.score == score
+        }
+
+        // Continue after relaunch pays the score delta only
+        // (5,000 settled, 7,000 final: +20 Embers/XP, never
+        // the full 70 again).
+        do {
+            let (defaults, vm, scene) = fresh()
+            scene.restore(fixture(score: 5_000, gameOver: true,
+                                  blobs: [orb(.ruby, 0.5, 0.2)]))
+            vm.mergeSceneDidEnd(scene)
+            let embers = vm.embers, xp = vm.forgeXP
+            let (vm2, scene2) = relaunch(defaults)
+            let wasOver = vm2.isGameOver
+            vm2.continueAfterReward()
+            scene2.restore(fixture(score: 7_000, gameOver: true,
+                                   blobs: [orb(.ruby, 0.5, 0.2)]))
+            vm2.mergeSceneDidEnd(scene2)
+            checks["persistence_continue_after_relaunch_pays_delta_only"] =
+                wasOver && vm2.continueUsed
+                && vm2.embers == embers + 20
+                && vm2.forgeXP == xp + 20
+        }
+
+        // Daily: the sequence continues across a relaunch —
+        // same run identity, same held/next, and the next
+        // eight draws are the ones the killed process would
+        // have dealt, not a replay from the seed.
+        do {
+            let (defaults, vm, scene) = fresh()
+            vm.startDailyChallenge()
+            _ = scene.debugDrawDropTiers(6)
+            vm.saveRun()
+            let held = vm.currentTier, next = vm.nextTier
+            let expected = scene.debugDrawDropTiers(8)
+            let (vm2, scene2) = relaunch(defaults)
+            let position = scene2.snapshot(
+                continueUsed: false, isNewBest: false).daily
+            checks["persistence_daily_resumes_sequence"] =
+                vm2.isDailyRun && vm2.dailySeed == vm.dailySeed
+                && vm2.currentTier == held && vm2.nextTier == next
+                && position?.drawCount == 7
+                && scene2.debugDrawDropTiers(8) == expected
+        }
+
+        // A touching same-tier pair still merges after restore
+        // (the restored pile is live gameplay, not a picture).
+        do {
+            let (defaults, vm, scene) = fresh()
+            scene.restore(fixture(blobs: [
+                orb(.spark, 0.47, 0.25), orb(.spark, 0.53, 0.25)]))
+            vm.saveRun()
+            let (vm2, scene2) = relaunch(defaults)
+            let merged = scene2.debugMergeFirstTouchingPair()
+            let pile = scene2.snapshot(continueUsed: false,
+                                       isNewBest: false).blobs
+            checks["persistence_touching_pair_merges_after_restore"] =
+                merged && vm2.score == 30
+                && pile.count == 1 && pile.first?.tier == .ember
+        }
+
+        // A met tier target survives: it only fires on the
+        // creating merge, so losing the flag lost the run's
+        // target for good.
+        do {
+            let (defaults, vm, scene) = fresh()
+            vm.startLevelRun(LevelCatalog.level(id: "ladder-04"))
+            scene.restore(fixture(blobs: flamePair()))
+            _ = scene.debugMergeFirstTouchingPair()
+            let met = vm.levelTargetMet
+            let (vm2, _) = relaunch(defaults)
+            checks["persistence_target_met_survives_relaunch"] =
+                met && vm2.levelTargetMet
+                && vm2.activeLevel.id == "ladder-04"
+        }
+
+        // Mid-flight: velocity, zero damping, first-contact
+        // state, lineage and chain ownership all return, and
+        // the marble's next merge keeps its drop identity.
+        do {
+            let (defaults, vm, scene) = fresh()
+            var flying = orb(.ember, 0.50, 0.60)
+            flying.vx = 30
+            flying.vy = -420
+            flying.dropID = 42
+            flying.chainDepth = 1
+            flying.inFlight = true
+            flying.linearDamping = 0
+            flying.didSettle = false
+            var staged = fixture(blobs: [flying, orb(.ember, 0.58, 0.60)])
+            staged.chain = RunSnapshot.ChainState(
+                comboCount: 2, secondsSinceLastMerge: 0,
+                chainHeat: 0, activeDropID: 42,
+                dropSerial: 42, shuffleUses: 0)
+            scene.restore(staged)
+            vm.saveRun()
+            let (_, scene2) = relaunch(defaults)
+            let restored = scene2.snapshot(continueUsed: false,
+                                           isNewBest: false)
+            let marble = restored.blobs.first { $0.dropID == 42 }
+            let sameMarble = marble != nil
+                && abs((marble?.vx ?? 0) - 30) < 1
+                && abs((marble?.vy ?? 0) + 420) < 1
+                && marble?.inFlight == true
+                && marble?.linearDamping == 0
+                && marble?.chainDepth == 1
+                && restored.chain?.activeDropID == 42
+                && restored.chain?.comboCount == 2
+            _ = scene2.debugMergeFirstTouchingPair()
+            let product = scene2.snapshot(
+                continueUsed: false, isNewBest: false).blobs.first
+            checks["persistence_midflight_marble_survives"] =
+                sameMarble && product?.tier == .flame
+                && product?.dropID == 42
+                && product?.chainDepth == 2
+                && product?.inFlight == true
+        }
+
+        // V1 migration: starting grants restored, settlement
+        // inferred (delta-only Continue), next save is v2.
+        do {
+            let suite = "moltenmerge.persistence.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            suites.append((suite, defaults))
+            defaults.set("ladder-01",
+                         forKey: "moltenmerge.level.selected")
+            defaults.set(5_000, forKey: MergeGame.settledScoreKey)
+            var v1 = fixture(score: 5_000, gameOver: true,
+                             blobs: [orb(.ruby, 0.5, 0.2)])
+            v1.version = 1
+            defaults.set(try? JSONEncoder().encode(v1),
+                         forKey: "moltenmerge.run.v1")
+            let (vm, scene) = relaunch(defaults)
+            let grants = JarTool.allCases.allSatisfy {
+                vm.toolUsesRemaining($0) == 1 }
+            let embers = vm.embers
+            vm.continueAfterReward()
+            scene.restore(fixture(score: 7_000, gameOver: true,
+                                  blobs: [orb(.ruby, 0.5, 0.2)]))
+            vm.mergeSceneDidEnd(scene)
+            checks["persistence_v1_save_migrates"] =
+                grants && vm.embers == embers + 20
+                && savedRun(defaults)?.version == 2
+                && savedRun(defaults)?.tools?.count
+                    == JarTool.allCases.count
+        }
+
+        // Corrupt save: payload preserved, notice shown, best
+        // retained (the pre-audit behaviour, pinned).
+        do {
+            let suite = "moltenmerge.persistence.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            suites.append((suite, defaults))
+            defaults.set(1_234, forKey: MergeGame.bestScoreKey)
+            defaults.set(Data("broken".utf8),
+                         forKey: "moltenmerge.run.v1")
+            let vm = GameViewModel(defaults: defaults)
+            checks["persistence_corrupt_save_preserved_with_notice"] =
+                vm.best == 1_234 && vm.recoveryNotice != nil
+                && defaults.data(forKey: "moltenmerge.run.rejected")
+                    == Data("broken".utf8)
+        }
+        return checks
+    }
+
     private static var ran = false
 
     static func run(viewModel live: GameViewModel) async {
@@ -1076,6 +1389,7 @@ enum NativeAcceptance {
         } else {
             checks.merge(MergeScene.regressionChecks()) { _, new in new }
             checks.merge(AdsManager.regressionChecks()) { _, new in new }
+            checks.merge(persistenceChecks()) { _, new in new }
             let suite = "moltenmerge.acceptance.\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
             defer { defaults.removePersistentDomain(forName: suite) }

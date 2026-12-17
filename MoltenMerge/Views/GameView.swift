@@ -339,6 +339,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// settles twice, so only the score delta pays the second time.
     private var lastSettledScore = 0
     private var settledThisRun = false
+    private var settlementCount = 0
     /// Settle-once guard per game over; cleared by Continue.
     private var settledForCurrentGameOver = false
     private var rankAtRunStart = 1
@@ -351,6 +352,148 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     @Published var appActive = true
     private let defaults: UserDefaults
     private let saveKey = "moltenmerge.run.v1"
+
+    // MARK: - Persistence transaction (Dec 17 audit)
+    //
+    // Credits (Embers/XP/quests/weekly/codex/milestones/
+    // achievements/best/records) and the run pile used to
+    // persist on different clocks: credits instantly on a
+    // merge, the pile on a 2s checkpoint. A hard kill between
+    // them returned the pre-merge pile with the credits kept,
+    // and the re-merge paid again.
+    //
+    // Now every merge, settle and restart is ONE transaction:
+    // while it is open, every persistent write is buffered as
+    // an absolute value; at commit the buffered writes plus
+    // the final run snapshot are stored as a single journal
+    // record (one Data value, one key), then applied, then
+    // the journal is cleared. Crash windows:
+    //   * kill before the journal write — nothing persisted;
+    //     the old pile and old credits return together.
+    //   * kill after the journal, mid-apply — the next launch
+    //     re-applies the whole journal (absolute values, so
+    //     replay is idempotent) before reading anything.
+    //   * kill after apply, before the clear — recovery sees
+    //     the transaction id already applied and just clears.
+    // There is no window where credits persist without the
+    // pile that earned them. Honest limit: this is process-
+    // kill atomicity through UserDefaults/cfprefsd, not an
+    // fsync-proven power-loss guarantee.
+    private var transactionDepth = 0
+    private var pendingWrites: [String: PersistedValue] = [:]
+    #if DEBUG
+    /// Acceptance fault injection: simulate a hard kill at an
+    /// exact transaction boundary (consumed by one commit).
+    enum DebugTransactionFault {
+        case dropBeforeJournal
+        case stopAfterJournal
+    }
+    var debugTransactionFault: DebugTransactionFault?
+    #endif
+
+    private static func apply(_ value: PersistedValue,
+                              forKey key: String,
+                              to defaults: UserDefaults) {
+        switch value {
+        case .int(let v): defaults.set(v, forKey: key)
+        case .bool(let v): defaults.set(v, forKey: key)
+        case .double(let v): defaults.set(v, forKey: key)
+        case .string(let v): defaults.set(v, forKey: key)
+        case .data(let v): defaults.set(v, forKey: key)
+        case .removed: defaults.removeObject(forKey: key)
+        }
+    }
+
+    /// The one write path for run/credit state. Inside a
+    /// transaction the write buffers; outside it lands
+    /// immediately, exactly as before.
+    private func writePersisted(_ value: PersistedValue, forKey key: String) {
+        if transactionDepth > 0 {
+            pendingWrites[key] = value
+        } else {
+            Self.apply(value, forKey: key, to: defaults)
+        }
+    }
+
+    private func beginPersistenceTransaction() {
+        transactionDepth += 1
+    }
+
+    private func commitPersistenceTransaction() {
+        guard transactionDepth > 0 else { return }
+        transactionDepth -= 1
+        // Nested transactions (a Rescue win settling inside
+        // the merge that cleared the jar) commit once, at the
+        // outermost close, with the final pile.
+        guard transactionDepth == 0 else { return }
+        if let data = encodedRunSnapshot() {
+            pendingWrites[saveKey] = .data(data)
+        }
+        guard !pendingWrites.isEmpty else { return }
+        let writes = pendingWrites
+        pendingWrites = [:]
+        #if DEBUG
+        if debugTransactionFault == .dropBeforeJournal {
+            debugTransactionFault = nil
+            return
+        }
+        #endif
+        let journal = PersistenceJournal(
+            transactionID: UUID().uuidString, writes: writes)
+        guard let data = try? JSONEncoder().encode(journal) else {
+            // Encoding absolute values cannot realistically
+            // fail; if it ever did, applying directly still
+            // beats dropping the player's credits.
+            for (key, value) in writes {
+                Self.apply(value, forKey: key, to: defaults)
+            }
+            return
+        }
+        defaults.set(data, forKey: MergeGame.persistenceJournalKey)
+        #if DEBUG
+        if debugTransactionFault == .stopAfterJournal {
+            debugTransactionFault = nil
+            return
+        }
+        #endif
+        Self.applyJournal(journal, to: defaults)
+    }
+
+    private static func applyJournal(_ journal: PersistenceJournal,
+                                     to defaults: UserDefaults) {
+        for (key, value) in journal.writes {
+            apply(value, forKey: key, to: defaults)
+        }
+        defaults.set(journal.transactionID,
+                     forKey: MergeGame.persistenceLastTransactionKey)
+        defaults.removeObject(forKey: MergeGame.persistenceJournalKey)
+    }
+
+    /// Launch recovery, before anything is read: a journal
+    /// left by a hard kill is re-applied whole (idempotent
+    /// absolute writes), recognised as already applied, or —
+    /// when undecodable — preserved under the rejected key
+    /// rather than silently dropped. Returns true when a
+    /// corrupt journal was set aside.
+    private static func recoverPersistenceJournal(
+        defaults: UserDefaults) -> Bool {
+        guard let data = defaults.data(
+            forKey: MergeGame.persistenceJournalKey) else { return false }
+        guard let journal = try? JSONDecoder().decode(
+            PersistenceJournal.self, from: data) else {
+            defaults.set(data,
+                         forKey: MergeGame.persistenceRejectedJournalKey)
+            defaults.removeObject(forKey: MergeGame.persistenceJournalKey)
+            return true
+        }
+        if defaults.string(forKey: MergeGame.persistenceLastTransactionKey)
+            == journal.transactionID {
+            defaults.removeObject(forKey: MergeGame.persistenceJournalKey)
+            return false
+        }
+        applyJournal(journal, to: defaults)
+        return false
+    }
     private var pendingSnapshot: RunSnapshot?
     @Published var continueUsed = false
 
@@ -359,6 +502,14 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        // Dec 17 audit: finish any transaction a hard kill
+        // interrupted BEFORE reading a single value, so
+        // credits and pile are always read from the same side
+        // of the merge that produced them.
+        let corruptJournal = Self.recoverPersistenceJournal(defaults: defaults)
+        if corruptJournal {
+            recoveryNotice = "Your last save could not be fully restored. Your best score and preferences are safe."
+        }
         best = defaults.integer(forKey: MergeGame.bestScoreKey)
         achievedMilestones = Set(ScoreMilestone.allCases.filter { defaults.bool(forKey: $0.persistenceKey) })
         embers = defaults.integer(forKey: MergeGame.embersKey)
@@ -458,6 +609,11 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             isNewBest = saved.isNewBest
             currentTier = saved.current
             nextTier = saved.next
+            // V2 bookkeeping (or the v1 migration) lands now,
+            // before the scene exists: tools, stats, ledger,
+            // Daily identity and target are run state, not
+            // scene state.
+            applyPersistedRunState(saved)
         } else if let data = defaults.data(forKey: saveKey) {
             defaults.set(data, forKey: "moltenmerge.run.rejected")
             recoveryNotice = "Your last run could not be restored. Your best score and preferences are safe. A new run is ready."
@@ -493,8 +649,28 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     }
 
     func saveRun() {
-        guard let scene else { return }
+        // Inside a transaction the commit captures the final
+        // snapshot; a mid-transaction save would journal a
+        // half-landed merge (credits buffered, score not yet
+        // added) and break the very invariant the journal
+        // exists for.
+        guard transactionDepth == 0 else { return }
+        if let data = encodedRunSnapshot() {
+            defaults.set(data, forKey: saveKey)
+        }
+    }
+
+    /// The v2 run snapshot, encoded: scene state (pile with
+    /// marble identity, chain, Daily position) plus every
+    /// piece of run bookkeeping the view model owns. Nil when
+    /// there is no scene yet or the snapshot is out of
+    /// contract even after clamping wild orbs back into the
+    /// valid ranges (one flung orb must not silently drop the
+    /// whole save — and with it, a merge's pile).
+    private func encodedRunSnapshot() -> Data? {
+        guard let scene else { return nil }
         var saved = scene.snapshot(continueUsed: continueUsed, isNewBest: isNewBest)
+        saved.version = 2
         // EXCEED 4: the Quench state rides in the snapshot so a relaunch
         // does not re-grant it (the scene does not own this bookkeeping).
         saved.quenchEarned = quenchEarned
@@ -502,8 +678,130 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // grabbed/moved, the snapshot preserves the moved orb, so
         // the use is spent in the save even if the drag never ends.
         saved.quenchUsed = quenchUsed || (quenchActive && quenchDragInProgress)
-        if saved.isValid, let data = try? JSONEncoder().encode(saved) {
-            defaults.set(data, forKey: saveKey)
+        saved.tools = JarTool.allCases.map { tool in
+            let rule = activeLevel.toolRule(for: tool)
+            return RunSnapshot.ToolState(
+                tool: tool.rawValue,
+                earned: earnedTools.contains(tool),
+                earnedByPlay: toolsEarnedByPlay.contains(tool),
+                charges: toolCharges[tool] ?? 0,
+                usedCount: toolUseCounts[tool] ?? 0,
+                startingCount: rule.startingCount,
+                maxUses: isDemoMode ? max(rule.maxUses, 3) : rule.maxUses)
+        }
+        saved.runStats = RunSnapshot.RunStats(
+            merges: runMerges,
+            mergesByTier: Dictionary(uniqueKeysWithValues:
+                runMergesByTier.map { ($0.key.rawValue, $0.value) }),
+            prisms: runPrisms,
+            supernovas: runSupernovas,
+            maxChain: runMaxChain,
+            embersEarned: lastRunEmbersEarned,
+            rankAtRunStart: rankAtRunStart)
+        saved.settlement = RunSnapshot.SettlementLedger(
+            lastSettledScore: lastSettledScore,
+            settledThisRun: settledThisRun,
+            settledForCurrentGameOver: settledForCurrentGameOver,
+            settlementCount: settlementCount)
+        saved.levelTargetMet = levelTargetMet
+        // The scene carries the Daily position; the view model
+        // owns whether this run IS a Daily. A Classic run
+        // never saves a stale seed.
+        if !isDailyRun { saved.daily = nil }
+        saved.blobs = saved.blobs.map { blob in
+            var blob = blob
+            blob.x = min(1.2, max(-0.2, blob.x.isFinite ? blob.x : 0.5))
+            blob.y = min(1.5, max(-0.2, blob.y.isFinite ? blob.y : 0))
+            blob.vx = min(10_000, max(-10_000, blob.vx.isFinite ? blob.vx : 0))
+            blob.vy = min(10_000, max(-10_000, blob.vy.isFinite ? blob.vy : 0))
+            return blob
+        }
+        guard saved.isValid else { return nil }
+        return try? JSONEncoder().encode(saved)
+    }
+
+    /// Applies the view-model half of a loaded run: tools,
+    /// stats, settlement ledger, Daily identity, level target
+    /// and clock. V1 saves migrate here — what v1 never
+    /// recorded cannot be invented, so migration restores the
+    /// level's starting tool grants (the run was dealt them),
+    /// infers settlement from the persisted settled score (a
+    /// migrated Continue still pays delta only), and starts
+    /// stats/target/Daily clean. The one-time cost, stated
+    /// plainly: a tool spent or earned in a v1 run is unknown,
+    /// so that single in-flight run may regain a starting
+    /// charge or re-earn a tool once. Every save written
+    /// after the migration is exact v2.
+    private func applyPersistedRunState(_ saved: RunSnapshot) {
+        forgeFiredThisRun = saved.forgeFired
+        quenchEarned = saved.quenchEarned
+        quenchUsed = saved.quenchUsed
+        if let remaining = saved.levelTimeRemaining,
+           activeLevel.timeLimit != nil {
+            levelTimeRemaining = remaining
+        }
+        if let tools = saved.tools {
+            earnedTools = []
+            toolsEarnedByPlay = []
+            usedTools = []
+            toolCharges = [:]
+            toolUseCounts = [:]
+            for state in tools {
+                guard let tool = JarTool(rawValue: state.tool)
+                else { continue }
+                if state.earned { earnedTools.insert(tool) }
+                if state.earnedByPlay { toolsEarnedByPlay.insert(tool) }
+                toolCharges[tool] = state.charges
+                if state.usedCount > 0 {
+                    toolUseCounts[tool] = state.usedCount
+                    if state.charges == 0 { usedTools.insert(tool) }
+                }
+            }
+        } else {
+            // V1 migration: the starting grants the old init
+            // never re-dealt (the vanish-on-relaunch bug).
+            resetLevelToolState()
+        }
+        if let stats = saved.runStats {
+            runMerges = stats.merges
+            runMergesByTier = Dictionary(uniqueKeysWithValues:
+                stats.mergesByTier.compactMap { key, value in
+                    BlobTier(rawValue: key).map { ($0, value) }
+                })
+            runPrisms = stats.prisms
+            runSupernovas = stats.supernovas
+            runMaxChain = stats.maxChain
+            lastRunEmbersEarned = stats.embersEarned
+            rankAtRunStart = stats.rankAtRunStart
+        }
+        if let ledger = saved.settlement {
+            lastSettledScore = ledger.lastSettledScore
+            settledThisRun = ledger.settledThisRun
+            settledForCurrentGameOver = ledger.settledForCurrentGameOver
+            settlementCount = ledger.settlementCount
+        } else {
+            // V1 migration: the settled score key was the only
+            // ledger v1 kept. A positive settled score means
+            // this run already settled once, so a Continue
+            // after relaunch pays the delta, never the full
+            // score again.
+            settledThisRun = lastSettledScore > 0
+            settledForCurrentGameOver = saved.gameOver && lastSettledScore > 0
+            settlementCount = settledThisRun ? 1 : 0
+        }
+        if let daily = saved.daily {
+            isDailyRun = true
+            dailySeed = daily.seed
+        }
+        levelTargetMet = saved.levelTargetMet ?? false
+        // The scene delegate is wired after restore, so the
+        // HUD's chain state is applied here from the same
+        // record the scene restores from.
+        if let chain = saved.chain, chain.comboCount > 0,
+           chain.secondsSinceLastMerge
+               < activeLevel.chain.comboWindowSeconds {
+            combo = chain.comboCount
+            chainHot = chain.chainHeat > 0
         }
     }
 
@@ -720,7 +1018,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     func markMilestone(_ milestone: ScoreMilestone) {
         guard !achievedMilestones.contains(milestone) else { return }
         achievedMilestones.insert(milestone)
-        defaults.set(true, forKey: milestone.persistenceKey)
+        writePersisted(.bool(true), forKey: milestone.persistenceKey)
         grant(embers: milestone.emberReward, xp: milestone.emberReward)
     }
 
@@ -739,9 +1037,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         lifetimeEmbersEarned += amount
         forgeXP += xp
         lastRunEmbersEarned += amount
-        defaults.set(embers, forKey: MergeGame.embersKey)
-        defaults.set(lifetimeEmbersEarned, forKey: MergeGame.lifetimeEmbersKey)
-        defaults.set(forgeXP, forKey: MergeGame.forgeXPKey)
+        writePersisted(.int(embers), forKey: MergeGame.embersKey)
+        writePersisted(.int(lifetimeEmbersEarned), forKey: MergeGame.lifetimeEmbersKey)
+        writePersisted(.int(forgeXP), forKey: MergeGame.forgeXPKey)
     }
 
     /// First discovery of a Codex entry pays Embers + the same XP, once ever.
@@ -755,19 +1053,19 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     private func persistCodex() {
         if let data = try? JSONEncoder().encode(Array(discoveredCodex)) {
-            defaults.set(data, forKey: MergeGame.codexKey)
+            writePersisted(.data(data), forKey: MergeGame.codexKey)
         }
     }
 
     private func persistQuests() {
         if let data = try? JSONEncoder().encode(activeQuests) {
-            defaults.set(data, forKey: MergeGame.questsKey)
+            writePersisted(.data(data), forKey: MergeGame.questsKey)
         }
     }
 
     private func persistLifetimeQuestStats() {
         if let data = try? JSONEncoder().encode(lifetimeQuestStats) {
-            defaults.set(data, forKey: MergeGame.lifetimeQuestStatsKey)
+            writePersisted(.data(data), forKey: MergeGame.lifetimeQuestStatsKey)
         }
     }
 
@@ -775,79 +1073,79 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     private func persistCosmetics() {
         if let data = try? JSONEncoder().encode(Array(ownedCosmetics)) {
-            defaults.set(data, forKey: MergeGame.cosmeticsOwnedKey)
+            writePersisted(.data(data), forKey: MergeGame.cosmeticsOwnedKey)
         }
     }
 
     private func persistForgePieces() {
         if let data = try? JSONEncoder().encode(Array(forgePiecesOwned)) {
-            defaults.set(data, forKey: MergeGame.forgePiecesKey)
+            writePersisted(.data(data), forKey: MergeGame.forgePiecesKey)
         }
     }
 
     private func persistDaily() {
         if let data = try? JSONEncoder().encode(dailyResults) {
-            defaults.set(data, forKey: MergeGame.dailyResultsKey)
+            writePersisted(.data(data), forKey: MergeGame.dailyResultsKey)
         }
-        defaults.set(dailyStreak, forKey: MergeGame.dailyStreakKey)
+        writePersisted(.int(dailyStreak), forKey: MergeGame.dailyStreakKey)
         if let key = dailyLastPlayedKey {
-            defaults.set(key, forKey: MergeGame.dailyLastPlayedKey)
+            writePersisted(.string(key), forKey: MergeGame.dailyLastPlayedKey)
         }
     }
 
     private func persistAchievements() {
         if let data = try? JSONEncoder().encode(Array(unlockedAchievements)) {
-            defaults.set(data, forKey: MergeGame.achievementsKey)
+            writePersisted(.data(data), forKey: MergeGame.achievementsKey)
         }
     }
 
     private func persistToolsEarnedEver() {
         if let data = try? JSONEncoder().encode(Array(toolsEarnedEver)) {
-            defaults.set(data, forKey: MergeGame.toolsEarnedEverKey)
+            writePersisted(.data(data), forKey: MergeGame.toolsEarnedEverKey)
         }
     }
 
     private func persistWeeklyTotals() {
         if let data = try? JSONEncoder().encode(weeklyTotals) {
-            defaults.set(data, forKey: MergeGame.weeklyTotalsKey)
+            writePersisted(.data(data), forKey: MergeGame.weeklyTotalsKey)
         }
     }
 
     private func persistEventCompletion() {
         if let data = try? JSONEncoder().encode(eventCompletion) {
-            defaults.set(data, forKey: MergeGame.eventCompletedKey)
+            writePersisted(.data(data), forKey: MergeGame.eventCompletedKey)
         }
     }
 
     // MARK: - Package D persistence
 
     private func persistModes() {
-        defaults.set(mode.rawValue, forKey: MergeGame.modeKey)
-        defaults.set(bestRushScore, forKey: MergeGame.bestRushScoreKey)
-        defaults.set(bestRescueTime, forKey: MergeGame.bestRescueTimeKey)
+        writePersisted(.string(mode.rawValue), forKey: MergeGame.modeKey)
+        writePersisted(.int(bestRushScore), forKey: MergeGame.bestRushScoreKey)
+        writePersisted(.double(bestRescueTime), forKey: MergeGame.bestRescueTimeKey)
     }
 
     // MARK: - Package E, EXCEED 1 persistence
 
     private func persistSupernovaRecords() {
         if let data = try? JSONEncoder().encode(supernovaRecords) {
-            defaults.set(data, forKey: MergeGame.supernovaRecordsKey)
+            writePersisted(.data(data), forKey: MergeGame.supernovaRecordsKey)
         }
     }
 
     private func persistMasterworkShards() {
         if let data = try? JSONEncoder().encode(masterworkShards) {
-            defaults.set(data, forKey: MergeGame.masterworkShardsKey)
+            writePersisted(.data(data), forKey: MergeGame.masterworkShardsKey)
         }
     }
 
     private func persistMasterworkPending() {
-        defaults.set(masterworkPendingCount, forKey: MergeGame.masterworkPendingKey)
+        writePersisted(.int(masterworkPendingCount), forKey: MergeGame.masterworkPendingKey)
     }
 
     private func persistLastSupernovaBonus() {
         if let key = lastSupernovaBonusDateKey {
-            defaults.set(key, forKey: MergeGame.lastSupernovaBonusKey)
+            writePersisted(.string(key), forKey: MergeGame.lastSupernovaBonusKey)
         }
     }
 
@@ -861,7 +1159,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         guard !forgePiecesOwned.contains(piece.id),
               forgeRank >= piece.requiredRank, embers >= piece.emberCost else { return false }
         embers -= piece.emberCost
-        defaults.set(embers, forKey: MergeGame.embersKey)
+        writePersisted(.int(embers), forKey: MergeGame.embersKey)
         forgePiecesOwned.insert(piece.id)
         persistForgePieces()
         applyEquippedCosmeticsToScene()
@@ -887,7 +1185,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     func reforgeMasterwork() -> Bool {
         guard forgeIsFullyRestored, embers >= nextReforgeCost else { return false }
         embers -= nextReforgeCost
-        defaults.set(embers, forKey: MergeGame.embersKey)
+        writePersisted(.int(embers), forKey: MergeGame.embersKey)
         let index = masterworkShards.count + 1
         let todayKey = DailyChallenge.todayKey()
         masterworkShards.append(MasterworkShard(
@@ -918,12 +1216,12 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         guard item.isBuyable, !ownedCosmetics.contains(item.id),
               forgeRank >= item.requiredRank, embers >= item.emberCost else { return false }
         embers -= item.emberCost
-        defaults.set(embers, forKey: MergeGame.embersKey)
+        writePersisted(.int(embers), forKey: MergeGame.embersKey)
         ownedCosmetics.insert(item.id)
         shopPurchaseCount += 1
         if let theme = item.theme { StoreManager.shared.unlockEmberTheme(theme) }
         persistCosmetics()
-        defaults.set(shopPurchaseCount, forKey: MergeGame.shopPurchaseCountKey)
+        writePersisted(.int(shopPurchaseCount), forKey: MergeGame.shopPurchaseCountKey)
         checkAchievements()
         return true
     }
@@ -940,10 +1238,10 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             StoreManager.shared.selectTheme(theme)
         case .jar:
             equippedJarID = item.id
-            defaults.set(item.id, forKey: MergeGame.equippedJarKey)
+            writePersisted(.string(item.id), forKey: MergeGame.equippedJarKey)
         case .background:
             equippedBackgroundID = item.id
-            defaults.set(item.id, forKey: MergeGame.equippedBackgroundKey)
+            writePersisted(.string(item.id), forKey: MergeGame.equippedBackgroundKey)
         }
         persistCosmetics()
         applyEquippedCosmeticsToScene()
@@ -955,10 +1253,10 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         switch kind {
         case .jar:
             equippedJarID = nil
-            defaults.removeObject(forKey: MergeGame.equippedJarKey)
+            writePersisted(.removed, forKey: MergeGame.equippedJarKey)
         case .background:
             equippedBackgroundID = nil
-            defaults.removeObject(forKey: MergeGame.equippedBackgroundKey)
+            writePersisted(.removed, forKey: MergeGame.equippedBackgroundKey)
         case .skin:
             StoreManager.shared.selectTheme(.classic)
         }
@@ -1103,7 +1401,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             eventCompletion.setRewarded = true
             persistEventCompletion()
             eventSetsCompleted += 1
-            defaults.set(eventSetsCompleted, forKey: MergeGame.eventSetsCompletedKey)
+            writePersisted(.int(eventSetsCompleted), forKey: MergeGame.eventSetsCompletedKey)
             unlockCosmeticSkin(resolvedTheme.limitedSkinID)
         }
     }
@@ -1232,6 +1530,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             return true
         }
         checkRescueWin()
+        // The spent charge and the board it changed persist
+        // together, now — not at the next 2s checkpoint.
+        saveRun()
         return true
     }
 
@@ -1260,6 +1561,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         bombSelectedPoint = nil
         updateSuspension()
         checkRescueWin()
+        saveRun()
         return true
     }
 
@@ -1467,7 +1769,8 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         grant(embers: scoreEmbers, xp: scoreXP)
         lastSettledScore = score
         settledThisRun = true
-        defaults.set(lastSettledScore, forKey: MergeGame.settledScoreKey)
+        settlementCount += 1
+        writePersisted(.int(lastSettledScore), forKey: MergeGame.settledScoreKey)
         persistLifetimeQuestStats()
 
         var completed: [QuestDefinition] = []
@@ -1506,7 +1809,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         if isDailyRun { recordDailyResult(score: score) }
         evaluateWeeklyEvents()
         maxChainEver = max(maxChainEver, runMaxChain)
-        defaults.set(maxChainEver, forKey: MergeGame.maxChainEverKey)
+        writePersisted(.int(maxChainEver), forKey: MergeGame.maxChainEverKey)
         persistWeeklyTotals()
         // Package D settlement rule: Rush / Rescue settle EXACTLY like
         // Classic — same run-score Embers (score/100, min 5) + Forge XP +
@@ -1600,7 +1903,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     func applyLevel(_ level: LevelDefinition, persist: Bool = true) {
         activeLevel = level
         if persist {
-            defaults.set(level.id,
+            writePersisted(.string(level.id),
                          forKey: "moltenmerge.level.selected")
         }
         levelTargetMet = false
@@ -1767,6 +2070,11 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     }
 
     func restart() {
+        // One transaction: quest/settled-score resets and the
+        // fresh pile land together, never a reset ledger over
+        // the old run.
+        beginPersistenceTransaction()
+        defer { commitPersistenceTransaction() }
         resetGestureState()
         score = 0
         isNewBest = false
@@ -1787,6 +2095,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         lastSettledScore = 0
         settledThisRun = false
         settledForCurrentGameOver = false
+        settlementCount = 0
         lastRunEmbersEarned = 0
         lastRunCompletedQuests = []
         newlyDiscoveredThisRun = []
@@ -1820,7 +2129,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         isNewBestRescue = false
         rescueWinThisRun = false
         rescueRunStartDate = mode == .rescue ? Date() : nil
-        defaults.set(0, forKey: MergeGame.settledScoreKey)
+        writePersisted(.int(0), forKey: MergeGame.settledScoreKey)
         // Single-run quest progress resets with the run; lifetime
         // quest progress carries across runs.
         activeQuests = activeQuests.map { instance in
@@ -1899,7 +2208,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         if mode == .classic, score > best {
             best = score
             isNewBest = true
-            defaults.set(best, forKey: MergeGame.bestScoreKey)
+            writePersisted(.int(best), forKey: MergeGame.bestScoreKey)
         }
         // Score milestones unlock on one run's score reaching the target.
         for milestone in ScoreMilestone.allCases {
@@ -2014,7 +2323,26 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     func mergeSceneCheckpoint(_ scene: MergeScene) { saveRun() }
 
+    /// Merge transaction brackets (Dec 17 audit): every
+    /// credit the merge pays buffers, and the commit journals
+    /// credits + post-merge pile as one record. This is the
+    /// save-on-merge that replaces the 2s checkpoint window
+    /// (the checkpoint still covers pure physics drift).
+    func mergeSceneWillMerge(_ scene: MergeScene) {
+        beginPersistenceTransaction()
+    }
+
+    func mergeSceneDidFinishMerge(_ scene: MergeScene) {
+        commitPersistenceTransaction()
+    }
+
     func mergeSceneDidEnd(_ scene: MergeScene) {
+        // Settlement is a transaction too: run-score Embers/
+        // XP, quests, Daily/weekly records and the ended pile
+        // with its ledger land together. Nested inside a merge
+        // (Rescue win), the merge's commit is the one that
+        // writes.
+        beginPersistenceTransaction()
         settleRun()
         isGameOver = true
         if !AcceptanceMode.enabled {
@@ -2024,7 +2352,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             // restart itself is one instant tap, no ad wait).
             AdsManager.shared.showInterstitialIfDue {}
         }
-        saveRun()
+        commitPersistenceTransaction()
     }
 }
 

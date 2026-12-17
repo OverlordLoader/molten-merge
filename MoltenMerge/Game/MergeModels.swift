@@ -461,10 +461,52 @@ enum MergeGame {
     static let masterworkShardsKey = "moltenmerge.reforge.masterworks"
     static let masterworkPendingKey = "moltenmerge.reforge.masterworkPending"
     static let lastSupernovaBonusKey = "moltenmerge.supernova.lastBonusDay"
+
+    // Persistence audit (Dec 17): write-ahead journal for the
+    // credit+run transaction. One Data value under one key carries
+    // every absolute write of a merge/settle/restart transaction
+    // (credits AND the run snapshot), so recovery can re-apply the
+    // whole transaction idempotently after a hard kill at any
+    // point. The last-applied id lets recovery recognise a journal
+    // whose writes all landed before the kill.
+    static let persistenceJournalKey = "moltenmerge.persistence.journal"
+    static let persistenceLastTransactionKey = "moltenmerge.persistence.lastTransaction"
+    static let persistenceRejectedJournalKey = "moltenmerge.persistence.journal.rejected"
+}
+
+/// One absolute UserDefaults write inside a persistence
+/// transaction. Absolute values (never deltas) are what make
+/// journal replay idempotent: applying the same journal twice
+/// lands exactly the same state.
+enum PersistedValue: Codable, Equatable {
+    case int(Int)
+    case bool(Bool)
+    case double(Double)
+    case string(String)
+    case data(Data)
+    case removed
+}
+
+/// The write-ahead journal record: every write of one
+/// credit+run transaction, under one idempotency id, stored as
+/// a single Data value so the journal itself is never torn.
+struct PersistenceJournal: Codable {
+    var transactionID: String
+    var writes: [String: PersistedValue]
 }
 
 
 /// Versioned local run state. Coordinates are normalized so a run survives resizing.
+///
+/// Schema v2 (persistence audit, Dec 17 2026). V1 carried only
+/// score/tiers/pile/forge/quench/timer, so a relaunch lost the
+/// run's tools, settlement flags, Daily RNG position, run
+/// stats, level target and every mid-flight marble's identity.
+/// V2 adds those as OPTIONAL fields: a v1 payload still decodes
+/// (absent optionals are nil) and the view model migrates it on
+/// load (starting tool grants restored, settlement inferred
+/// from the persisted settled score). New saves are always
+/// written as v2 with every field the run actually has.
 struct RunSnapshot: Codable {
     struct Blob: Codable {
         var tier: BlobTier
@@ -472,8 +514,90 @@ struct RunSnapshot: Codable {
         var y: Double
         var vx: Double
         var vy: Double
+        // V2 mid-flight identity. Nil in v1 saves and in staged
+        // fixtures that never had a lineage. `inFlight` is the
+        // marble's needsFirstContact state: true means zero
+        // damping, precise collision and gravity until its
+        // first contact, exactly as beginMarbleFlight left it.
+        // Angular state is not stored because blob bodies have
+        // allowsRotation = false (there is none to restore), and
+        // SpriteKit's internal contact manifolds / sleeping
+        // state are not readable, so a restored pile re-solves
+        // contacts on its first step.
+        var dropID: UInt64? = nil
+        var chainDepth: Int? = nil
+        var inFlight: Bool? = nil
+        var linearDamping: Double? = nil
+        var didSettle: Bool? = nil
     }
-    var version = 1
+
+    /// One jar tool's whole run state: starting grant, play
+    /// earning, charge balance and spends, plus the level rule
+    /// it was dealt under. The charge balance is the single
+    /// source toolUsesRemaining reads, so restoring it exactly
+    /// is what stops both the vanish-on-relaunch bug and the
+    /// re-earn refill exploit.
+    struct ToolState: Codable, Equatable {
+        var tool: String
+        var earned: Bool
+        var earnedByPlay: Bool
+        var charges: Int
+        var usedCount: Int
+        var startingCount: Int
+        var maxUses: Int
+    }
+
+    /// This run's merge stats (quest progress, game-over totals).
+    struct RunStats: Codable, Equatable {
+        var merges: Int
+        var mergesByTier: [Int: Int]
+        var prisms: Int
+        var supernovas: Int
+        var maxChain: Int
+        var embersEarned: Int
+        var rankAtRunStart: Int
+    }
+
+    /// The run's payment ledger. Settlement pays deterministic
+    /// functions of score (Retention), so the last settled
+    /// score plus these flags is sufficient for delta-only
+    /// Continue: a relaunched run can never repay the full
+    /// score because settledThisRun survives with the pile.
+    struct SettlementLedger: Codable, Equatable {
+        var lastSettledScore: Int
+        var settledThisRun: Bool
+        var settledForCurrentGameOver: Bool
+        var settlementCount: Int
+    }
+
+    /// Daily Challenge position: the seed that dealt the run,
+    /// the RNG's exact internal state after the last draw, and
+    /// how many draws were made. Restoring the state (not
+    /// re-seeding and replaying) means the next draw continues
+    /// the sequence even if drop weights ever change.
+    struct DailyState: Codable, Equatable {
+        var seed: UInt64
+        var rngState: UInt64
+        var drawCount: Int
+    }
+
+    /// Live chain state. The chain's age is stored as elapsed
+    /// seconds (the process clock does not survive a kill), so
+    /// a restored chain keeps only the window it had left — a
+    /// kill never refreshes it. activeDropID/dropSerial keep
+    /// chain ownership and drop identity unique across the
+    /// relaunch; shuffleUses keeps Shuffle's seeded impulses
+    /// reproducible in a Daily run.
+    struct ChainState: Codable, Equatable {
+        var comboCount: Int
+        var secondsSinceLastMerge: Double
+        var chainHeat: Double
+        var activeDropID: UInt64?
+        var dropSerial: UInt64
+        var shuffleUses: Int
+    }
+
+    var version = 2
     var score: Int
     var current: BlobTier
     var next: BlobTier
@@ -482,13 +606,11 @@ struct RunSnapshot: Codable {
     var isNewBest: Bool
     var blobs: [Blob]
     /// EXCEED 1: whether the Forge was fired in this run (a Supernova
-    /// happened). Defaults to false, so saves written before this field
-    /// existed decode as unfired. Restored by MergeScene.restore, so a
+    /// happened). Restored by MergeScene.restore, so a
     /// relaunched run keeps its x2 state instead of silently losing it.
     var forgeFired: Bool = false
     /// EXCEED 4: Quench state (Package F). Earned by creating a Prism
-    /// this run; used once. Defaults to false, so saves written before
-    /// these fields existed decode as un-earned/unused. The view model
+    /// this run; used once. The view model
     /// owns this bookkeeping (it patches the snapshot in saveRun and
     /// reads it back in scene(for:)); the scene only owns the ACTIVE
     /// quench (which never survives a relaunch).
@@ -498,16 +620,76 @@ struct RunSnapshot: Codable {
     /// untimed levels and for saves written before this field
     /// existed (optional decodes as nil when absent).
     var levelTimeRemaining: Double? = nil
+    // V2 fields (nil in v1 saves; migrated by the view model).
+    var tools: [ToolState]? = nil
+    var runStats: RunStats? = nil
+    var settlement: SettlementLedger? = nil
+    var daily: DailyState? = nil
+    var chain: ChainState? = nil
+    /// True once this run met the authored level target. A tier
+    /// target only fires on the creating merge, so losing this
+    /// flag could lose the target for the whole run.
+    var levelTargetMet: Bool? = nil
 
     var isValid: Bool {
-        version == 1 && score >= 0 && score <= 1_000_000_000 && blobs.count <= 500
+        guard (1...2).contains(version) && score >= 0 && score <= 1_000_000_000 && blobs.count <= 500
             && current.rawValue <= BlobTier.ruby.rawValue
             && next.rawValue <= BlobTier.ruby.rawValue
             && blobs.allSatisfy {
                 $0.x.isFinite && $0.y.isFinite && $0.vx.isFinite && $0.vy.isFinite
                     && (-0.2...1.2).contains($0.x) && (-0.2...1.5).contains($0.y)
                     && abs($0.vx) <= 10_000 && abs($0.vy) <= 10_000
+                    && (0...100).contains($0.chainDepth ?? 0)
+                    && ($0.linearDamping?.isFinite ?? true)
+                    && (0...10).contains($0.linearDamping ?? 0)
             }
+        else { return false }
+        // V2 payloads are range-checked whole, never half-applied:
+        // an out-of-contract tool/stat/chain record rejects the
+        // save exactly like an out-of-jar orb does.
+        if let tools {
+            guard tools.count <= JarTool.allCases.count,
+                  Set(tools.map(\.tool)).count == tools.count,
+                  tools.allSatisfy({
+                      JarTool(rawValue: $0.tool) != nil
+                          && (0...99).contains($0.charges)
+                          && (0...99).contains($0.usedCount)
+                          && (0...99).contains($0.startingCount)
+                          && (0...99).contains($0.maxUses)
+                  })
+            else { return false }
+        }
+        if let runStats {
+            guard (0...1_000_000).contains(runStats.merges),
+                  (0...1_000_000).contains(runStats.prisms),
+                  (0...1_000_000).contains(runStats.supernovas),
+                  (0...10_000).contains(runStats.maxChain),
+                  runStats.mergesByTier.allSatisfy({
+                      BlobTier(rawValue: $0.key) != nil
+                          && (0...1_000_000).contains($0.value)
+                  })
+            else { return false }
+        }
+        if let settlement {
+            guard (0...1_000_000_000).contains(settlement.lastSettledScore),
+                  (0...10_000).contains(settlement.settlementCount)
+            else { return false }
+        }
+        if let daily {
+            guard daily.rngState != 0,
+                  (0...1_000_000).contains(daily.drawCount)
+            else { return false }
+        }
+        if let chain {
+            guard (0...10_000).contains(chain.comboCount),
+                  chain.secondsSinceLastMerge.isFinite,
+                  (0...60).contains(chain.secondsSinceLastMerge),
+                  chain.chainHeat.isFinite,
+                  (0...1).contains(chain.chainHeat),
+                  (0...10_000).contains(chain.shuffleUses)
+            else { return false }
+        }
+        return true
     }
 }
 
