@@ -182,6 +182,27 @@ REQUIRED_CHECKS = {
         "one_drop_actuator_prong_clearance_ruby",
         "one_drop_actuator_ab_release_timing",
     },
+    # Plates/busy audit (Dec 17 2026): tool busy window, silent
+    # rejects, distinguishable plate states, constrained DEBUG
+    # Replay. Initial acceptance only (scene + view-model halves).
+    "plate_busy_": {
+        "plate_busy_travel_rejects_all_tools_pending_kept",
+        "plate_busy_opening_rejects_all_tools",
+        "plate_busy_flight_rejects_all_tools_velocity_exact",
+        "plate_busy_rejects_fire_no_click_or_haptic",
+        "plate_busy_window_ends_after_landing_cooldown_not_busy",
+        "plate_busy_shuffle_never_impulses_airborne",
+        "plate_busy_chain_newborn_extends_window",
+        "plate_busy_vm_rejects_all_tools_no_charge",
+        "plate_busy_vm_rejects_fire_no_click_or_haptic",
+        "plate_busy_plates_busy_during_transaction",
+        "plate_busy_plates_ready_after_transaction",
+        "plate_busy_plates_busy_during_bomb",
+        "plate_busy_quench_rejected_mid_transaction",
+        "plate_busy_plates_busy_during_quench",
+        "plate_busy_locked_disabled_exhausted_distinguishable",
+        "plate_busy_debug_replay_frame_constrained",
+    },
     "intro_": {
         "intro_story_bounded_and_flow_completes",
         "intro_never_reshows_after_completion",
@@ -317,6 +338,7 @@ def main():
                 # One Drop checks live in the initial acceptance
                 # only (the relaunch reports carry a subset).
                 assert_check_prefix(result, "one_drop_", "One Drop")
+                assert_check_prefix(result, "plate_busy_", "Plates/busy")
         time.sleep(3)
         processes = run("xcrun", "simctl", "spawn", device_id, "launchctl", "list")
         if bundle not in processes:
@@ -340,7 +362,7 @@ def main():
         # flame). Both are staged AFTER the report is written (see
         # NativeAcceptance) because the harness screenshots ~4s after the
         # rewrite, long after the 1.4s chain window would lapse.
-        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald", "grip-spark", "grip-ember", "grip-flame", "grip-ruby", "grip-gold-spark", "grip-gold-ruby", "demo", "level-violet-fever", "chain-left", "anim", "danger-grace", "intro", "intro-3", "guidance-0", "guidance-3", "tap-drop", "one-drop", "one-drop-drop-center", "one-drop-drop-left", "one-drop-drop-heavy-center", "one-drop-prod", "one-drop-prod-center"):
+        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald", "grip-spark", "grip-ember", "grip-flame", "grip-ruby", "grip-gold-spark", "grip-gold-ruby", "demo", "level-violet-fever", "chain-left", "anim", "danger-grace", "intro", "intro-3", "guidance-0", "guidance-3", "tap-drop", "one-drop", "one-drop-drop-center", "one-drop-drop-left", "one-drop-drop-heavy-center", "one-drop-prod", "one-drop-prod-center", "plate-busy"):
             terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0

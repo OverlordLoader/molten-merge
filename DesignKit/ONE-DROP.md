@@ -871,3 +871,51 @@ one-drop-drop-center.png, evidence-summary.md).
 Verdict: the combined build is clean and is the right single
 candidate for Henry's device playtest. Merging this validation
 branch anywhere is Henry's call.
+
+## Plates/busy audit fix (Dec 17 2026, isolated candidate)
+
+Supersedes the Replay/plate-state rows above where they conflict.
+
+**No neutral plate exists.** Verified against the asset catalog and
+every `KitLayout.image` / `toolPlateID` call site: every painted
+plate is identity-bearing (`tool_shuffle/swap/bomb_*`,
+`hud_score/best/next/pause/gear/rush/chain`). The DEBUG trial Replay
+was the ONLY non-Swap action wearing `tool_swap`, and
+`OneDropForgePlateStyle` (minHeight 48, no other constraint, plus a
+gradient fake-plate fallback) stretched it over half the green CI
+capture. Both are removed: Replay is a plainly-labelled DEBUG chip,
+fixed 124x36 pt, disabled while the drop runs. No other generic
+action wears a tool plate; pause/gear wear their own.
+
+**Painted-slot spec — dedicated generic/Replay plate (art owed).**
+New imagesets per theme (classic/gold/frost), same canvas and
+registration discipline as the tool plates:
+`kit-<theme>-plate_generic_ready`, `_pressed`, `_disabled`,
+`_busy` — 285x181 px @1x transparent canvas, physical plate
+229x127 px centred (matching `toolHitRectPx` proportions), identical
+bounding box/centre across states so states swap without a jump.
+The face is BLANK of any tool icon or name: same brass frame,
+fasteners, obsidian pad and theme tint as `tool_*_ready`, with a
+clear central field at least 180x64 px for a live DM Sans label
+(Replay / Continue / Confirm). Pressed = face depressed 2 pt toward
+the lower edge, near rim shadow deepened, far highlight compressed.
+Disabled = desaturated toward the locked value range, label field
+legible, fasteners dulled, no padlock. Busy = disabled values plus
+the frame's accent inlay extinguished (no spinner painted in;
+motion, if any, is runtime). Until these land, generic actions get
+no painted plate at all — never a borrowed identity, never a
+gradient/shape fake.
+
+**Busy window.** Tools (Shuffle/Swap/Bomb/Quench) reject from the
+accepted drop request — claw travel, prong opening/clearing/closing
+— through flight until every drop-owned orb's first contact,
+including a chain newborn until it lands (same marble contract:
+nothing impulses a falling orb). The 0.25 s drop cooldown and mere
+drag-aim travel are NOT busy. Bomb targeting and Quench freeze are
+operations too. Guards run before effect, charge, click, and haptic
+in both the view model and the scene; Shuffle's impulse pass also
+excludes airborne bodies unconditionally. Plates: BUSY = painted
+ready plate drained (saturation 0.12) + BUSY caption, tap-disabled;
+DISABLED = muted 0.45 + caption; USED and LOCKED keep their art and
+identity even mid-operation. Pressed remains the +2 pt dip
+transform. Keys: `plate_busy_*` (16), capture `--show-plate-busy`.

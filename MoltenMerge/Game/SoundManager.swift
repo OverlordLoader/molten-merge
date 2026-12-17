@@ -45,6 +45,9 @@ final class SoundManager {
     private(set) var lastPlayedEffectName = ""
     private(set) var seatPlayCount = 0
     private(set) var mergePlayCount = 0
+    /// Every requested effect (plates/busy audit): acceptance
+    /// proves a rejected tool input played no click/cue.
+    private(set) var playRequestCount = 0
 
     func resetTestHooks() {
         lastMergeChainStep = 0
@@ -71,6 +74,7 @@ final class SoundManager {
     func play(_ effect: Effect) {
         // Test hooks first: a cue that was requested is recorded
         // even when the toggle mutes actual playback.
+        playRequestCount += 1
         switch effect {
         case .merge(_, let step):
             lastPlayedEffectName = "merge"

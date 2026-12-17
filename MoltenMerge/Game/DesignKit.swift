@@ -311,7 +311,13 @@ enum KitLayout {
     /// dim/scale over the ready plate (no separate art in the kit).
     static func toolPlateID(tool: JarTool, state: ToolPlateState) -> String {
         switch state {
-        case .ready, .pressed: return "tool_\(tool.rawValue)_ready"
+        // Busy/disabled keep the painted READY plate (the tool
+        // IS earned; its icon stays legible) under a runtime
+        // transform — Kit 01 has no painted busy/disabled state
+        // (ONE-DROP.md inventory), and borrowing the locked
+        // plate would say "not earned", which is false.
+        case .ready, .pressed, .busy, .disabled:
+            return "tool_\(tool.rawValue)_ready"
         case .locked, .used: return "tool_\(tool.rawValue)_locked"
         }
     }
@@ -770,12 +776,87 @@ enum ToolPlateState: String, Equatable {
     case locked
     case used
     case pressed
+    /// Earned with charges, but an operation is running (drop
+    /// travel/opening/flight, Bomb targeting, Quench): clearly
+    /// unavailable until it resolves, then a clean return to
+    /// rest. Plates/busy audit, Dec 17 2026.
+    case busy
+    /// Earned with charges, but input is off for a non-operation
+    /// reason (paused, sheet open, app inactive, run over).
+    case disabled
 
     /// Live state from run bookkeeping. Pressed is transient and
     /// layered on ready by the button style, never stored here.
-    static func live(earned: Bool, used: Bool) -> ToolPlateState {
+    /// Precedence: exhausted and locked keep their own identity
+    /// during an operation (a spent tool must not read as merely
+    /// busy, a locked one must not read as earned); busy wins
+    /// over disabled so the running operation is what shows.
+    static func live(earned: Bool, used: Bool,
+                     busy: Bool = false,
+                     disabled: Bool = false) -> ToolPlateState {
         if used { return .used }
-        return earned ? .ready : .locked
+        if !earned { return .locked }
+        if busy { return .busy }
+        if disabled { return .disabled }
+        return .ready
+    }
+
+    /// Whether the plate accepts a tool-use tap. Locked stays
+    /// tappable (the tap explains the earning rule; it is not a
+    /// rejected tool use); busy/disabled/used are SwiftUI-
+    /// disabled, so no click or haptic can fire on them.
+    var acceptsTap: Bool {
+        switch self {
+        case .ready, .pressed, .locked: return true
+        case .busy, .disabled, .used: return false
+        }
+    }
+
+    /// Caption under the tool name — every state names itself,
+    /// so busy/locked/disabled/exhausted never rely on shading
+    /// alone to be told apart.
+    func caption(usesRemaining: Int) -> String {
+        switch self {
+        case .ready, .pressed:
+            return usesRemaining > 1 ? "READY ×\(usesRemaining)" : "READY"
+        case .locked: return "LOCKED"
+        case .used: return "USED"
+        case .busy: return "BUSY"
+        case .disabled: return "DISABLED"
+        }
+    }
+
+    /// Runtime transform over the painted plate (no painted
+    /// busy/disabled/used state exists in Kit 01; never a
+    /// gradient or shape substitute). Busy is the most drained
+    /// (unavailable NOW), disabled is muted but warmer, used
+    /// keeps its pre-existing 0.55 / -0.2 plus veil + check in
+    /// the view, locked/ready are the painted art unmodified.
+    var plateSaturation: Double {
+        switch self {
+        case .ready, .pressed, .locked: return 1
+        case .busy: return 0.12
+        case .disabled: return 0.45
+        case .used: return 0.55
+        }
+    }
+
+    var plateBrightness: Double {
+        switch self {
+        case .ready, .pressed, .locked: return 0
+        case .busy: return -0.18
+        case .disabled: return -0.08
+        case .used: return -0.2
+        }
+    }
+
+    var iconOpacity: Double {
+        switch self {
+        case .ready, .pressed, .locked: return 1
+        case .busy: return 0.55
+        case .disabled: return 0.7
+        case .used: return 0.45
+        }
     }
 }
 
@@ -1157,6 +1238,21 @@ enum DesignKit {
         #if DEBUG
         return ProcessInfo.processInfo.arguments
             .contains("--show-tap-drop")
+        #else
+        return false
+        #endif
+    }
+
+    /// Busy-plates capture route (DEBUG only, plates/busy audit):
+    /// --show-plate-busy earns every tool, starts a real drop
+    /// transaction, and freezes the SCENE mid-travel (direct
+    /// isPaused, not setSuspended, which would cancel the drop)
+    /// so the BUSY plates can be captured at leisure. The state
+    /// is the production derivation; only the clock is staged.
+    static var plateBusyRequested: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments
+            .contains("--show-plate-busy")
         #else
         return false
         #endif

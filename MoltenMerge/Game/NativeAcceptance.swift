@@ -2126,6 +2126,132 @@ enum NativeAcceptance {
                 && quenchCostsNoToolBudget && quenchOncePerRun
                 && quenchReloaded.quenchEarned && quenchReloaded.quenchUsed
                 && !quenchReloaded.quenchAvailable
+            // Plates/busy audit (Dec 17 2026), view-model half:
+            // tools rejected mid-transaction with NO charge spent,
+            // no click/haptic, BUSY plates during travel / Bomb /
+            // Quench, clean return to READY, and locked / disabled
+            // / exhausted / busy distinguishable by plate, icon,
+            // caption, and transform. Scene half (travel/opening/
+            // flight velocity) is in MergeScene.regressionChecks.
+            let plateSuite = "moltenmerge.acceptance.plates.busy.\(UUID().uuidString)"
+            let plateDefaults = UserDefaults(suiteName: plateSuite)!
+            defer { plateDefaults.removePersistentDomain(forName: plateSuite) }
+            let plateVM = GameViewModel(defaults: plateDefaults)
+            let plateScene = plateVM.scene(for: CGSize(width: 393, height: 759))
+            plateVM.mergeScene(plateScene, didMerge: .tier(.ruby))
+            plateVM.mergeScene(plateScene, didMerge: .tier(.star))
+            plateVM.mergeScene(plateScene, didMerge: .supernova)
+            let plateLayout = plateScene.playLayout
+            plateScene.setAimX(plateLayout.left + 60, animated: false)
+            let plateTravel = plateScene.tapDrop(atX: plateLayout.right - 60)
+            let soundsBeforeRejects = SoundManager.shared.playRequestCount
+            let hapticsBeforeRejects = Haptics.requestCount
+            let vmRejected = JarTool.allCases.allSatisfy {
+                plateVM.useTool($0) == false
+            }
+            checks["plate_busy_vm_rejects_all_tools_no_charge"] =
+                plateTravel && plateVM.dropTransactionActive && vmRejected
+                && JarTool.allCases.allSatisfy {
+                    plateVM.toolUsesRemaining($0) == 1
+                }
+                && plateVM.usedTools.isEmpty && !plateVM.isBombTargeting
+                && plateScene.dropTransactionActive  // pending kept
+            checks["plate_busy_vm_rejects_fire_no_click_or_haptic"] =
+                SoundManager.shared.playRequestCount == soundsBeforeRejects
+                && Haptics.requestCount == hapticsBeforeRejects
+            checks["plate_busy_plates_busy_during_transaction"] =
+                JarTool.allCases.allSatisfy {
+                    plateVM.toolPlateState($0) == .busy
+                }
+            plateScene.cancelOneDrop()
+            checks["plate_busy_plates_ready_after_transaction"] =
+                !plateVM.dropTransactionActive
+                && JarTool.allCases.allSatisfy {
+                    plateVM.toolPlateState($0) == .ready
+                }
+            // Bomb targeting and Quench freeze are operations too:
+            // the other plates read BUSY, never READY.
+            _ = plateVM.useTool(.bomb)
+            let busyDuringBomb = plateVM.isBombTargeting
+                && plateVM.toolPlateState(.shuffle) == .busy
+                && plateVM.toolPlateState(.swap) == .busy
+            plateVM.cancelBomb()
+            checks["plate_busy_plates_busy_during_bomb"] = busyDuringBomb
+                && plateVM.toolPlateState(.shuffle) == .ready
+            // Quench: eligible (Prism earned, crowded) but a drop
+            // transaction is running — BUSY, rejected, unspent,
+            // silent; available again the moment it ends, and the
+            // tool plates read BUSY through the freeze itself.
+            plateVM.mergeScene(plateScene, didMerge: .tier(.prism))
+            plateScene.restore(RunSnapshot(score: 0, current: .flame, next: .ruby,
+                gameOver: false, continueUsed: false, isNewBest: false,
+                blobs: [.init(tier: .star, x: 0.50, y: 0.95, vx: 0, vy: 0)]))
+            plateScene.update(100)
+            plateScene.update(100.1)
+            plateScene.setAimX(plateLayout.left + 70, animated: false)
+            _ = plateScene.tapDrop(atX: plateLayout.right - 70)
+            let soundsBeforeQuench = SoundManager.shared.playRequestCount
+            let hapticsBeforeQuench = Haptics.requestCount
+            let quenchRejectedBusy = plateVM.quenchBusy
+                && !plateVM.quenchAvailable
+                && plateVM.useQuench() == false
+                && !plateVM.quenchActive && !plateVM.quenchUsed
+                && SoundManager.shared.playRequestCount == soundsBeforeQuench
+                && Haptics.requestCount == hapticsBeforeQuench
+                && plateScene.dropTransactionActive
+            plateScene.cancelOneDrop()
+            let quenchEntered = plateVM.useQuench()
+            checks["plate_busy_quench_rejected_mid_transaction"] =
+                quenchRejectedBusy && quenchEntered && plateVM.quenchActive
+            checks["plate_busy_plates_busy_during_quench"] =
+                JarTool.allCases.allSatisfy {
+                    plateVM.toolPlateState($0) == .busy
+                }
+            plateVM.cancelQuench()
+            // Distinguishable states: disabled (paused) vs busy vs
+            // exhausted vs locked — plate art, icon, caption, and
+            // transform, not shading alone. Exhausted and locked
+            // keep their identity even during an operation.
+            plateVM.isPlayerPaused = true
+            let disabledWhilePaused =
+                plateVM.toolPlateState(.shuffle) == .disabled
+            plateVM.isPlayerPaused = false
+            _ = plateVM.useTool(.swap)  // spends the one Swap
+            let states: [ToolPlateState] =
+                [.ready, .busy, .disabled, .used, .locked]
+            checks["plate_busy_locked_disabled_exhausted_distinguishable"] =
+                disabledWhilePaused
+                && plateVM.toolPlateState(.swap) == .used
+                && ToolPlateState.live(earned: true, used: true,
+                                       busy: true) == .used
+                && ToolPlateState.live(earned: false, used: false,
+                                       busy: true) == .locked
+                && Set(states.map { $0.caption(usesRemaining: 1) }).count == 5
+                && KitLayout.toolPlateID(tool: .shuffle, state: .busy)
+                    == "tool_shuffle_ready"
+                && KitLayout.toolPlateID(tool: .shuffle, state: .locked)
+                    == "tool_shuffle_locked"
+                && KitLayout.toolIconID(tool: .shuffle, state: .busy)
+                    == "icon_shuffle"
+                && KitLayout.toolIconID(tool: .shuffle, state: .locked)
+                    == "icon_lock"
+                && ToolPlateState.busy.plateSaturation
+                    < ToolPlateState.disabled.plateSaturation
+                && ToolPlateState.disabled.plateSaturation
+                    < ToolPlateState.used.plateSaturation
+                && !ToolPlateState.busy.acceptsTap
+                && !ToolPlateState.disabled.acceptsTap
+                && !ToolPlateState.used.acceptsTap
+                && ToolPlateState.ready.acceptsTap
+                && ToolPlateState.locked.acceptsTap
+            // DEBUG Replay: fixed small chip, no painted game plate
+            // (the unconstrained tool_swap plate that covered half
+            // the CI capture is gone; capture: one-drop-drop-center).
+            checks["plate_busy_debug_replay_frame_constrained"] =
+                OneDropDebugOverlay.replayFrameSize.width <= 140
+                && OneDropDebugOverlay.replayFrameSize.height <= 40
+                && OneDropDebugOverlay.replayFrameSize.width
+                    < 393 / 2
             checks["rescue_rush_achievements_time_based"] = Achievement.byID("rescue-3min")!.isUnlocked(AchievementStats(bestRescueTime: 0)) == false
                 && Achievement.byID("rescue-3min")!.isUnlocked(AchievementStats(bestRescueTime: 150)) == true
                 && Achievement.byID("rescue-90s")!.isUnlocked(AchievementStats(bestRescueTime: 150)) == false
@@ -4003,7 +4129,8 @@ enum NativeAcceptance {
             || DesignKit.levelStagingID != nil
             || DesignKit.animRequested
             || DesignKit.oneDropRequested
-            || DesignKit.chainLeftRequested {
+                || DesignKit.chainLeftRequested
+                || DesignKit.plateBusyRequested {
             StoreManager.shared.selectTheme(.classic)
             liveScene.applyTheme(.classic)
             live.startClassicRun()
@@ -4171,6 +4298,22 @@ enum NativeAcceptance {
             live.showForge = false
             live.applyDemoMode()
             live.setAppActive(true)
+        }
+        if DesignKit.plateBusyRequested {
+            // BUSY plates, production derivation: every tool
+            // earned (demo grant), a real accepted tap travelling
+            // to the far column, scene frozen mid-transaction so
+            // the 4s-later screenshot still shows it. Direct
+            // isPaused only — setSuspended would cancel the drop
+            // and the plates would (correctly) read READY.
+            live.showSettings = false
+            live.showForge = false
+            live.applyDemoMode()
+            live.setAppActive(true)
+            let layout = liveScene.playLayout
+            liveScene.setAimX(layout.left + 70, animated: false)
+            _ = liveScene.tapDrop(atX: layout.right - 70)
+            liveScene.isPaused = true
         }
         if let levelID = DesignKit.levelStagingID {
             live.showSettings = false

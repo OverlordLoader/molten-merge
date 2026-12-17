@@ -530,7 +530,11 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         scene.oneDropAvailabilityChanged = { [weak self] ready in
             self?.oneDropReady = ready
         }
+        scene.dropTransactionChanged = { [weak self] busy in
+            self?.dropTransactionActive = busy
+        }
         oneDropReady = scene.oneDropReady
+        dropTransactionActive = scene.dropTransactionActive
         scene.scaleMode = .resizeFill
         scene.theme = activeLevel.id == "classic"
             ? StoreManager.shared.selectedTheme
@@ -571,6 +575,29 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// One Drop ready state, bound from scene.oneDropReady via
     /// scene.oneDropAvailabilityChanged (ZIP host wiring).
     @Published var oneDropReady = true
+    /// Tool busy window, bound from scene.dropTransactionActive
+    /// (travel/opening/flight until first contact — see the
+    /// scene for the window and why). Drives the BUSY plates.
+    @Published var dropTransactionActive = false
+
+    /// An operation is running that tools must not interrupt: a
+    /// drop transaction, Bomb targeting, or a Quench freeze.
+    var toolsBusy: Bool {
+        dropTransactionActive || isBombTargeting || quenchActive
+    }
+    /// Input is off for a non-operation reason.
+    var toolsDisabled: Bool {
+        isGameOver || showSettings || showForge || !appActive
+            || isPlayerPaused
+    }
+    /// THE live plate state for one tool (view and acceptance
+    /// read this same derivation).
+    func toolPlateState(_ tool: JarTool) -> ToolPlateState {
+        ToolPlateState.live(earned: earnedTools.contains(tool),
+                            used: usedTools.contains(tool),
+                            busy: toolsBusy,
+                            disabled: toolsDisabled)
+    }
     /// One Drop cue bank, retained for the host's life (ZIP
     /// OneDropPresentation). Its enabled closure reads the real
     /// SoundManager setting; the scene uses the bank for
@@ -1207,10 +1234,18 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // spent with no effect; Bomb could also start during a
         // Quench and hide its Cancel (r3 review). Any active mode
         // rejects every tool, use unspent.
+        // Plates/busy audit: the drop transaction is in the SAME
+        // guard, before any effect, charge, click, or haptic —
+        // Swap mid-travel used to cancel the pending drop and
+        // spend the charge, Shuffle mid-flight impulsed the
+        // falling marble. The scene re-checks its own window
+        // (dropTransactionActive, not this published mirror), so
+        // a stale mirror can never let a tool through.
         guard earnedTools.contains(tool), toolUsesRemaining(tool) > 0,
               !isGameOver, !showSettings, !showForge, appActive,
               !isBombTargeting, !quenchActive, !isPlayerPaused,
-              let scene else { return false }
+              let scene, !scene.dropTransactionActive
+        else { return false }
         switch tool {
         case .shuffle:
             scene.shuffleJar()
@@ -1229,6 +1264,10 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             isBombTargeting = true
             bombSelectedPoint = nil
             updateSuspension()
+            // Feedback only on the accepted entry (Shuffle/Swap
+            // sound inside the scene, after their own guards).
+            SoundManager.shared.play(.click)
+            Haptics.selection()
             return true
         }
         checkRescueWin()
@@ -1253,7 +1292,8 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // Re-resolve the orb at the picked point (the scene paused, so
         // it has not moved since selection).
         guard let blob = scene.bombTarget(at: point) else { return false }
-        scene.applyBomb(to: blob)
+        // Charge only on an applied removal, never on a reject.
+        guard scene.applyBomb(to: blob) else { return false }
         spendToolUse(.bomb)
         resetGestureState()
         isBombTargeting = false
@@ -1276,11 +1316,22 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
 
     /// Whether the Quench is available right now: earned by a Prism
     /// this run, not used yet, pile crowded, run live. (EXCEED 4.)
-    var quenchAvailable: Bool {
+    /// Earned, unspent, crowded, run live, no other mode — the
+    /// eligibility the busy window then gates.
+    var quenchEligible: Bool {
         quenchEarned && !quenchUsed && !isGameOver
             && !showSettings && !showForge && appActive && !isPlayerPaused
             && (scene?.isCrowded ?? false) && !quenchActive
             && !isBombTargeting  // Package L: exclusive modes
+    }
+    var quenchAvailable: Bool {
+        quenchEligible && !(scene?.dropTransactionActive ?? false)
+    }
+    /// Eligible but a drop transaction is running: the button
+    /// stays visible, disabled and labelled BUSY, instead of
+    /// vanishing or reading ready (plates/busy audit).
+    var quenchBusy: Bool {
+        quenchEligible && dropTransactionActive
     }
 
     /// Starts a Quench (EXCEED 4): freezes physics while the
@@ -1288,9 +1339,11 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     func useQuench() -> Bool {
         guard quenchAvailable, let scene else { return false }
         // r28 B4: entering Quench cancels any in-flight normal
-        // gesture (same routing argument as Bomb entry).
+        // gesture (same routing argument as Bomb entry). The
+        // scene re-checks the busy window; a reject here leaves
+        // no half-entered Quench and fires no feedback.
+        guard scene.startQuench() else { return false }
         resetGestureState()
-        scene.startQuench()
         quenchActive = true
         return true
     }
@@ -2213,11 +2266,7 @@ struct GameView: View {
                         showTools: !viewModel.isGameOver,
                         state: { tool in
                             stagedVariant?.staging.state(for: tool)
-                                ?? ToolPlateState.live(
-                                    earned: viewModel.earnedTools
-                                        .contains(tool),
-                                    used: viewModel.usedTools
-                                        .contains(tool))
+                                ?? viewModel.toolPlateState(tool)
                         },
                         usesRemaining: { tool in
                             viewModel.toolUsesRemaining(tool)
@@ -2226,19 +2275,31 @@ struct GameView: View {
                             let earned = viewModel.earnedTools
                                 .contains(tool)
                             let used = viewModel.usedTools.contains(tool)
+                            let plate = viewModel.toolPlateState(tool)
                             let stateText = used ? "Used."
-                                : (earned ? "Ready."
-                                   : "Locked. " + tool.earningRule)
+                                : !earned ? "Locked. " + tool.earningRule
+                                : plate == .busy
+                                    ? "Busy, unavailable until the drop lands."
+                                : plate == .disabled ? "Disabled."
+                                : "Ready."
                             return tool.name + " tool: " + tool.detail
                                 + " " + stateText
                         },
                         action: { tool in
-                            SoundManager.shared.play(.click)
-                            Haptics.selection()
+                            // Guard first, feedback after
+                            // (plates/busy audit): busy/disabled/
+                            // used plates are SwiftUI-disabled and
+                            // never reach here; an accepted tool
+                            // sounds inside useTool/the scene. The
+                            // only click in this closure is the
+                            // locked plate's explanation, which is
+                            // an accepted info tap, not a reject.
                             let earned = viewModel.earnedTools
                                 .contains(tool)
                             let used = viewModel.usedTools.contains(tool)
                             if !earned {
+                                SoundManager.shared.play(.click)
+                                Haptics.selection()
                                 let rule = viewModel.activeLevel
                                     .toolRule(for: tool)
                                 viewModel.showNotification(
@@ -2467,6 +2528,8 @@ private struct TransientHUDOverlay: View {
                 bombBar
             } else if viewModel.quenchAvailable {
                 quenchButton
+            } else if viewModel.quenchBusy {
+                quenchBusyButton
             } else if viewModel.quenchActive {
                 quenchHint
             } else if let note = viewModel.activeNotification {
@@ -2540,7 +2603,8 @@ private struct TransientHUDOverlay: View {
                 .minimumScaleFactor(0.8)
             Spacer()
             Button("REMOVE") {
-                SoundManager.shared.play(.click)
+                // No pre-click: an applied Bomb sounds in the
+                // scene; a rejected confirm stays silent.
                 _ = viewModel.confirmBomb()
             }
             .font(.caption.weight(.black))
@@ -2569,10 +2633,29 @@ private struct TransientHUDOverlay: View {
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
+    /// Quench during a drop transaction: visible, disabled,
+    /// drained and labelled — never ready-looking, never a
+    /// silent reject with a click on top.
+    private var quenchBusyButton: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "snowflake")
+            Text("QUENCH \u{00B7} BUSY")
+        }
+        .font(.subheadline.weight(.bold))
+        .foregroundColor(.white.opacity(0.55))
+        .padding(.horizontal, 16)
+        .frame(minHeight: 44)
+        .background(Color(red: 0.25, green: 0.5, blue: 0.75)
+            .opacity(0.35))
+        .saturation(0.12)
+        .clipShape(Capsule())
+        .accessibilityLabel(
+            "Quench busy, unavailable until the drop lands")
+    }
+
     private var quenchButton: some View {
         Button {
-            SoundManager.shared.play(.click)
-            Haptics.medium()
+            // Guard first: startQuench sounds only on entry.
             _ = viewModel.useQuench()
         } label: {
             HStack(spacing: 6) {
@@ -2943,6 +3026,9 @@ struct OneDropDebugOverlay: View {
     /// runs (disabled, desaturated plate treatment), READY at
     /// the cue — instead of popping in only after the resolve.
     @State private var attempted = false
+    /// Fixed DEBUG Replay frame (acceptance-pinned): a small
+    /// debug chip in the A/B row, never a screen-filling plate.
+    static let replayFrameSize = CGSize(width: 124, height: 36)
 
     var body: some View {
         VStack {
@@ -2951,27 +3037,31 @@ struct OneDropDebugOverlay: View {
                 feelButton(title: "A\u{00B7}Crisp", isHeavy: false)
                 feelButton(title: "B\u{00B7}Heavy", isHeavy: true)
                 if attempted {
-                    // The trial's primary plate button carries
-                    // the ZIP OneDropForgePlateStyle with the real
-                    // Kit 01 plate image. Its state derives from
-                    // the SAME source as the input gate
-                    // (scene.oneDropReady via the view model):
-                    // busy while a drop runs — disabled, and the
-                    // style's disabled treatment (desaturated,
-                    // darkened painted plate; Kit 01 has NO
-                    // painted busy/disabled state) — ready at the
-                    // cue, pressed = the style's displacement.
-                    Button("Replay") {
+                    // Plates/busy audit: a DEBUG control, plainly.
+                    // Kit 01 has no neutral/generic painted plate,
+                    // so Replay wears NO game plate (it used to
+                    // borrow tool_swap, unconstrained, and covered
+                    // half the CI capture). Fixed frame, same plain
+                    // debug treatment as the A/B buttons beside it;
+                    // disabled while the drop runs. Painted-slot
+                    // spec for a real generic plate: ONE-DROP.md.
+                    Button("DEBUG Replay") {
                         viewModel.restageOneDrop(in: size)
                         resolved = false
                         attempted = false
                     }
-                    .buttonStyle(OneDropForgePlateStyle(
-                        plate: KitLayout.image(
-                            theme: .classic,
-                            id: KitLayout.toolPlateID(
-                                tool: .swap, state: .ready))))
+                    .font(.system(size: 13, weight: .semibold,
+                                  design: .monospaced))
+                    .frame(width: Self.replayFrameSize.width,
+                           height: Self.replayFrameSize.height)
+                    .background(Color.black.opacity(0.78))
+                    .foregroundColor(Color(hex: 0xFFC85E))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8)
+                        .stroke(Color(hex: 0xB08A3E), lineWidth: 1))
                     .disabled(!viewModel.oneDropReady || !resolved)
+                    .opacity(!viewModel.oneDropReady || !resolved
+                             ? 0.45 : 1)
                 }
             }
             .padding(.bottom, KitLayout.footerHeight(

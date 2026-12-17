@@ -457,12 +457,14 @@ struct DesignBottomChromeView: View {
                                                id: plateID) {
                     Image(uiImage: image).resizable()
                         .frame(width: w, height: h)
-                        // Pass-1 disabled state (the used plate is
-                        // the disabled button): saturation 0.55 /
-                        // brightness 0.8, painted texture retained
-                        // — no gradient or flat substitute.
-                        .saturation(toolState == .used ? 0.55 : 1)
-                        .brightness(toolState == .used ? -0.2 : 0)
+                        // State transform over the PAINTED plate
+                        // (ToolPlateState.plateSaturation/
+                        // Brightness): busy most drained,
+                        // disabled muted, used 0.55 / -0.2 as
+                        // before — painted texture retained,
+                        // no gradient or flat substitute.
+                        .saturation(toolState.plateSaturation)
+                        .brightness(toolState.plateBrightness)
                 }
                 if let icon,
                    let image = KitLayout.image(theme: variant.kind,
@@ -473,7 +475,7 @@ struct DesignBottomChromeView: View {
                         .offset(x: (icon.x + lockShift + icon.w / 2
                                     - centrePx.x) * scale,
                                 y: (icon.y + icon.h / 2 - centrePx.y) * scale)
-                        .opacity(toolState == .used ? 0.45 : 1)
+                        .opacity(toolState.iconOpacity)
                 }
                 // Live name + state caption at manifest positions,
                 // inside the label so pressed dip moves them too.
@@ -483,7 +485,8 @@ struct DesignBottomChromeView: View {
                                     y: -(spec?.y ?? 0) * scale),
                     palette: variant.palette,
                     colorOverride: toolState == .locked ? 0xB6B3B7 : nil)
-                    .opacity(toolState == .used ? 0.55 : 1)
+                    .opacity(toolState == .used ? 0.55
+                             : toolState == .busy ? 0.7 : 1)
                 Text(stateCaption(toolState, tool: tool))
                     // Caption sits INSIDE the plate's bottom
                     // edge (physical plate 1492..1619 frame px;
@@ -521,7 +524,9 @@ struct DesignBottomChromeView: View {
         .buttonStyle(KitPressStyle(silhouette: .octagon,
                                    flashRect: hit, cut: 14 * scale))
         .animation(.easeInOut(duration: 0.2), value: toolState)
-        .disabled(toolState == .used)
+        // Busy/disabled/used plates take no tap at all, so a
+        // rejected tool input can never click, buzz, or dip.
+        .disabled(!toolState.acceptsTap)
         .position(x: origin.x + centrePx.x * scale,
                   y: origin.y + centrePx.y * scale)
         .accessibilityLabel(accessibilityLabel(tool))
@@ -529,13 +534,7 @@ struct DesignBottomChromeView: View {
 
     private func stateCaption(_ state: ToolPlateState,
                               tool: JarTool) -> String {
-        switch state {
-        case .ready, .pressed:
-            let remaining = usesRemaining(tool)
-            return remaining > 1 ? "READY ×\(remaining)" : "READY"
-        case .locked: return "LOCKED"
-        case .used: return "USED"
-        }
+        state.caption(usesRemaining: usesRemaining(tool))
     }
 }
 
