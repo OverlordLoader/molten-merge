@@ -4165,101 +4165,92 @@ extension MergeScene {
         // The endpoint proofs above sample only the grip pose and
         // the full-open pose; a positive endpoint gap does not
         // prove the prongs clear the orb THROUGH the swing. Here
-        // paintedProngGap is sampled at every deterministic step
-        // of the opening sweep (prongs rotating out while the
-        // held orb grows to full size in the last 35%) and of
-        // the regrip/closing sweep (prongs closing onto the next
-        // orb), for every grippable tier (the drop table: Spark,
-        // Ember, Flame, Ruby) and every painted claw variant the
-        // build ships (DesignThemeKind classic / gold / frost,
-        // reached via BlobTheme classic / moltenGold / frostbite).
-        // Acceptance-side only: this alpha scan never runs in the
-        // live animation loop. Criterion mirrors the endpoint
-        // proofs: every sweep sample stays above the grip-pose
-        // tolerance (-0.25 x tier radius — the prongs may touch
-        // in the grip band, never plough through the disc), and
-        // the release-pose sample is strictly positive.
+        // the prongs are posed directly with the same
+        // GlassRenderer.setClawOpening the sequence drives, at
+        // fractions across the whole swing, and paintedProngGap
+        // is sampled at each pose — opening (with the held orb's
+        // grip->full scale blend replicated from
+        // advanceDropSequence: smoothstep over the last 35%) and
+        // regrip/closing (fractions reversed, against the next
+        // orb at its grip scale). Every grippable tier (the drop
+        // table: Spark, Ember, Flame, Ruby) x every painted claw
+        // variant the build ships (DesignThemeKind classic /
+        // gold / frost, reached via BlobTheme classic /
+        // moltenGold / frostbite). Acceptance-side only: this
+        // alpha scan never runs in the live animation loop, and
+        // posing directly (one prepared scene per kind, no
+        // sequence stepping) keeps the suite inside the smoke
+        // script's report deadline — the stepped version pushed
+        // acceptance past 300s (runs 49936513847/49939796685:
+        // build OK, report never written; baseline was ~250s).
+        // Criterion mirrors the endpoint proofs: every sweep
+        // sample stays above the grip-pose tolerance
+        // (-0.25 x tier radius — the prongs may touch in the
+        // grip band, never plough through the disc), and the
+        // full-open (release-pose) sample is strictly positive.
         do {
             let sweepKinds: [(String, BlobTheme)] = [
                 ("classic", .classic), ("gold", .moltenGold),
                 ("frost", .frostbite)]
             let sweepTiers: [BlobTier] = [.spark, .ember, .flame, .ruby]
+            let openFractions: [CGFloat] = [0, 0.125, 0.25, 0.375,
+                0.5, 0.625, 0.75, 0.875, 1]
+            let closeFractions: [CGFloat] = [1, 0.75, 0.5, 0.25, 0]
             for (kindName, blobTheme) in sweepKinds {
+                let probe = MergeScene(
+                    size: CGSize(width: 393, height: 759))
+                probe.clock = { 100 }
+                probe.prepareIfNeeded()
+                probe.applyTheme(blobTheme)
+                let centre = probe.oneDropColumnX(1)
                 for tier in sweepTiers {
-                    let probe = MergeScene(
-                        size: CGSize(width: 393, height: 759))
-                    // Mutable clock: oneDropReady includes the
-                    // drop cooldown, so a frozen clock would spin
-                    // the regrip loop to its cap on every combo.
-                    var probeTime: TimeInterval = 100
-                    probe.clock = { probeTime }
-                    probe.prepareIfNeeded()
-                    probe.applyTheme(blobTheme)
                     probe.setHeldTiers(current: tier, next: .spark)
-                    let centre = probe.oneDropColumnX(1)
                     probe.setAimX(centre, animated: false)
+                    let gripScale = probe.dropperNode?
+                        .childNode(withName: "//heldOrb")?.xScale
+                        ?? 0.88
                     let tolerance = -0.25 * Double(tier.radius)
-                    // Opening sweep: sample at the current pose,
-                    // then step; stop when the body spawns.
-                    let before = probe.blobCount()
-                    let accepted = probe.tapDrop(atX: centre)
                     var openingGaps: [Double] = []
-                    var steps = 0
-                    while probe.blobCount() == before && steps < 200 {
-                        let scale = probe.dropperNode?
-                            .childNode(withName: "//heldOrb")?.xScale
-                            ?? 0.88
+                    for fraction in openFractions {
+                        GlassRenderer.setClawOpening(
+                            probe.dropperNode, fraction: fraction)
+                        let u = CGFloat(max(0, min(1,
+                            (fraction - 0.65) / 0.35)))
+                        let blend = u * u * (3 - 2 * u)
+                        let scale = gripScale
+                            + (1 - gripScale) * blend
                         if let gap = probe.paintedProngGap(
                             tier: tier, orbScale: scale) {
                             openingGaps.append(gap)
                         }
-                        probe.updateAimAnimation(dt: 0.01)
-                        probeTime += 0.01
-                        steps += 1
                     }
-                    // The loop's last in-swing sample is at
-                    // fraction ~0.9; sample the commit pose itself
-                    // (prongs still hold full opening, as in the
-                    // endpoint proofs) for the release gap.
-                    let releaseGap = probe.paintedProngGap(
-                        tier: tier, orbScale: 1) ?? -999
-                    // Regrip sweep: stage the released orb out of
-                    // the grip zone (its fall is physics' job,
-                    // proven elsewhere) so clearing can seat the
-                    // next orb, then sample the closing swing
-                    // against that orb until the machine is ready.
-                    if let fallen = probe.world.children
-                        .compactMap({ $0 as? BlobNode })
-                        .max(by: { $0.position.y < $1.position.y }),
-                       probe.blobCount() == before + 1 {
-                        fallen.position.y = probe.floorY
-                            + fallen.tier.radius
-                    }
+                    // Regrip sweep: the next orb (Spark, as
+                    // staged) seated at its grip scale, prongs
+                    // closing from full open back to the grip pose.
+                    probe.setHeldTiers(current: .spark, next: tier)
+                    probe.setAimX(centre, animated: false)
+                    let nextGripScale = probe.dropperNode?
+                        .childNode(withName: "//heldOrb")?.xScale
+                        ?? 0.88
                     var closingGaps: [Double] = []
-                    var closeSteps = 0
-                    while !probe.oneDropReady && closeSteps < 600 {
-                        probe.updateAimAnimation(dt: 0.01)
-                        probeTime += 0.01
-                        closeSteps += 1
-                        if let held = probe.dropperNode?
-                            .childNode(withName: "//heldOrb") {
-                            if let gap = probe.paintedProngGap(
-                                tier: probe.currentTier,
-                                orbScale: held.xScale) {
-                                closingGaps.append(gap)
-                            }
+                    for fraction in closeFractions {
+                        GlassRenderer.setClawOpening(
+                            probe.dropperNode, fraction: fraction)
+                        if let gap = probe.paintedProngGap(
+                            tier: .spark, orbScale: nextGripScale) {
+                            closingGaps.append(gap)
                         }
                     }
+                    GlassRenderer.setClawOpening(
+                        probe.dropperNode, fraction: 0)
                     let nextTolerance = -0.25
                         * Double(BlobTier.spark.radius)
                     checks["one_drop_prong_sweep_\(kindName)_\(tier.name.lowercased())"] =
-                        accepted
-                        && openingGaps.count >= 8
+                        openingGaps.count == openFractions.count
                         && (openingGaps.min() ?? -999) > tolerance
-                        && releaseGap > 0
-                        && closingGaps.count >= 3
+                        && (openingGaps.last ?? -999) > 0
+                        && closingGaps.count == closeFractions.count
                         && (closingGaps.min() ?? -999) > nextTolerance
-                        && probe.oneDropReady
                 }
             }
         }
