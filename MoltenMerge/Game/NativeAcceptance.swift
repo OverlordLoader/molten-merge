@@ -2304,10 +2304,13 @@ enum NativeAcceptance {
                 // Rate limit: inside 300ms nothing; at 300ms again.
                 let limited = !fbVM.handleBusyToolTap(.shuffle, now: 1000.2)
                     && SoundManager.shared.busyTickPlayCount == tick0 + 1
-                let again = fbVM.handleBusyToolTap(.shuffle, now: 1000.3)
+                // 1000.31, not 1000.3: 1000.3-1000 is
+                // 0.2999999999999545 in Double, inside the limit
+                // (CI 50076216556 caught the test, not the code).
+                let again = fbVM.handleBusyToolTap(.shuffle, now: 1000.31)
                     && SoundManager.shared.busyTickPlayCount == tick0 + 2
                 // Per-tool: Swap's first tap is not Shuffle's limit.
-                let perTool = fbVM.handleBusyToolTap(.swap, now: 1000.31)
+                let perTool = fbVM.handleBusyToolTap(.swap, now: 1000.32)
                 // Reduce Motion: tick only, no movement returned.
                 fbVM.reduceMotionOverride = true
                 let rmTick = SoundManager.shared.busyTickPlayCount

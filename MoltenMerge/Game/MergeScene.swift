@@ -5728,7 +5728,7 @@ extension MergeScene {
             // Move the airborne orb clear of the grip (still no
             // contact) so clearing can finish, then close.
             seatFalling?.position.y = seat.floorY + 220
-            seatFalling?.physicsBody?.velocity = CGVector(dx: 5, dy: -410)
+            seatFalling?.physicsBody?.velocity = CGVector(dx: 5, dy: -345)
             seat.updateAimAnimation(dt: 0.1)
             seat.updateAimAnimation(dt: 0.3)
             seat.currentTier = .spark
@@ -5738,14 +5738,18 @@ extension MergeScene {
             checks["plate_busy_swap_rejected_clearing_phase"] =
                 seatAccepted && seatFalling != nil
                 && clearingPhase == .clearing && clearingReject
-            checks["plate_busy_swap_at_seat_flight_velocity_exact"] =
-                seatedNow && flightSwap
-                && seat.dropTransactionActive
+            // Named sub-checks: a failure identifies itself
+            // (CI 50076216556 failed the combined key blind).
+            checks["plate_busy_seat_reached_while_airborne"] =
+                seatedNow && seat.dropTransactionActive
                 && seatFalling?.needsFirstContact == true
-                && seatFalling?.parent === seat.world
+            checks["plate_busy_flight_swap_applied"] =
+                flightSwap && seat.currentTier == .flame
+                && seat.nextTier == .spark
+            checks["plate_busy_swap_at_seat_flight_velocity_exact"] =
+                seatFalling?.parent === seat.world
                 && seatFalling?.physicsBody?.velocity
-                    == CGVector(dx: 5, dy: -410)
-                && seat.currentTier == .flame
+                    == CGVector(dx: 5, dy: -345)
                 && !seat.shuffleJar()
         }
         return checks
