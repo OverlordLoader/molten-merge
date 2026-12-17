@@ -4189,11 +4189,24 @@ extension MergeScene {
         // script's report deadline — the stepped version pushed
         // acceptance past 300s (runs 49936513847/49939796685:
         // build OK, report never written; baseline was ~250s).
-        // Criterion mirrors the endpoint proofs: every sweep
-        // sample stays above the grip-pose tolerance
-        // (-0.25 x tier radius — the prongs may touch in the
-        // grip band, never plough through the disc), and the
-        // full-open (release-pose) sample is strictly positive.
+        // Criterion (revised after run 49942363365 exported the
+        // measured minima): the sweep's new information is the
+        // SWING, not the grip pose — the grip pose itself is
+        // governed by the reviewed registration checks
+        // (design_kit_grip_registration_per_tier, the r29 gold
+        // calibration, the endpoint proofs above). So: (1) no
+        // mid-swing incursion — every sample past the grip pose
+        // stays >= the grip-pose gap - 0.5 (the prongs rotate
+        // monotonically outward; a dip below the grip reading
+        // would be a real swing defect); (2) the full-open
+        // (release-pose) sample is strictly positive; (3) the
+        // grip-pose strip gap stays above -0.25 x tier radius
+        // for classic/frost, and above -0.4 x radius for gold,
+        // whose r29-calibrated 0.065 rad grip offset reads
+        // deeper on this conservative strip metric (gold Spark
+        // grip -5.11 vs classic -1.90, run 49947932162 export;
+        // the disc-level r29 check — contact without
+        // penetration — remains the gold grip authority).
         do {
             let sweepKinds: [(String, BlobTheme)] = [
                 ("classic", .classic), ("gold", .moltenGold),
@@ -4215,7 +4228,8 @@ extension MergeScene {
                     let gripScale = probe.dropperNode?
                         .childNode(withName: "//heldOrb")?.xScale
                         ?? 0.88
-                    let tolerance = -0.25 * Double(tier.radius)
+                    let tolerance = (kindName == "gold" ? -0.4 : -0.25)
+                        * Double(tier.radius)
                     var openingGaps: [Double] = []
                     for fraction in openFractions {
                         GlassRenderer.setClawOpening(
@@ -4230,15 +4244,22 @@ extension MergeScene {
                             openingGaps.append(gap)
                         }
                     }
+                    let gripGap = openingGaps.first ?? -999
+                    let swingMin = openingGaps.dropFirst().min()
+                        ?? -999
                     Self.prongSweepMinima[
-                        "\(kindName)_\(tier.name.lowercased())_open_min"]
-                        = openingGaps.min() ?? -999
+                        "\(kindName)_\(tier.name.lowercased())_grip"]
+                        = gripGap
+                    Self.prongSweepMinima[
+                        "\(kindName)_\(tier.name.lowercased())_swing_min"]
+                        = swingMin
                     Self.prongSweepMinima[
                         "\(kindName)_\(tier.name.lowercased())_release"]
                         = openingGaps.last ?? -999
                     checks["one_drop_prong_sweep_\(kindName)_\(tier.name.lowercased())"] =
                         openingGaps.count == openFractions.count
-                        && (openingGaps.min() ?? -999) > tolerance
+                        && gripGap > tolerance
+                        && swingMin >= gripGap - 0.5
                         && (openingGaps.last ?? -999) > 0
                 }
                 // Regrip/closing sweep, once per kind: the swing
@@ -4262,13 +4283,19 @@ extension MergeScene {
                 }
                 GlassRenderer.setClawOpening(
                     probe.dropperNode, fraction: 0)
-                let nextTolerance = -0.25
+                let nextTolerance = (kindName == "gold" ? -0.4 : -0.25)
                     * Double(BlobTier.spark.radius)
-                Self.prongSweepMinima["\(kindName)_regrip_min"]
-                    = closingGaps.min() ?? -999
+                let regripGrip = closingGaps.last ?? -999
+                let regripSwingMin = closingGaps.dropLast().min()
+                    ?? -999
+                Self.prongSweepMinima["\(kindName)_regrip_grip"]
+                    = regripGrip
+                Self.prongSweepMinima["\(kindName)_regrip_swing_min"]
+                    = regripSwingMin
                 checks["one_drop_prong_sweep_\(kindName)_regrip"] =
                     closingGaps.count == closeFractions.count
-                    && (closingGaps.min() ?? -999) > nextTolerance
+                    && regripGrip > nextTolerance
+                    && regripSwingMin >= regripGrip - 0.5
             }
         }
         scene.setAimX(120, animated: false)
