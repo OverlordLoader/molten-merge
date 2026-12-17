@@ -4224,34 +4224,37 @@ extension MergeScene {
                             openingGaps.append(gap)
                         }
                     }
-                    // Regrip sweep: the next orb (Spark, as
-                    // staged) seated at its grip scale, prongs
-                    // closing from full open back to the grip pose.
-                    probe.setHeldTiers(current: .spark, next: tier)
-                    probe.setAimX(centre, animated: false)
-                    let nextGripScale = probe.dropperNode?
-                        .childNode(withName: "//heldOrb")?.xScale
-                        ?? 0.88
-                    var closingGaps: [Double] = []
-                    for fraction in closeFractions {
-                        GlassRenderer.setClawOpening(
-                            probe.dropperNode, fraction: fraction)
-                        if let gap = probe.paintedProngGap(
-                            tier: .spark, orbScale: nextGripScale) {
-                            closingGaps.append(gap)
-                        }
-                    }
-                    GlassRenderer.setClawOpening(
-                        probe.dropperNode, fraction: 0)
-                    let nextTolerance = -0.25
-                        * Double(BlobTier.spark.radius)
                     checks["one_drop_prong_sweep_\(kindName)_\(tier.name.lowercased())"] =
                         openingGaps.count == openFractions.count
                         && (openingGaps.min() ?? -999) > tolerance
                         && (openingGaps.last ?? -999) > 0
-                        && closingGaps.count == closeFractions.count
-                        && (closingGaps.min() ?? -999) > nextTolerance
                 }
+                // Regrip/closing sweep, once per kind: the swing
+                // geometry depends on the claw and the SEATED orb
+                // (the next orb, Spark as staged), not on which
+                // tier was just dropped. Prongs close from full
+                // open back to the grip pose around it.
+                probe.setHeldTiers(current: .spark, next: .spark)
+                probe.setAimX(centre, animated: false)
+                let nextGripScale = probe.dropperNode?
+                    .childNode(withName: "//heldOrb")?.xScale
+                    ?? 0.88
+                var closingGaps: [Double] = []
+                for fraction in closeFractions {
+                    GlassRenderer.setClawOpening(
+                        probe.dropperNode, fraction: fraction)
+                    if let gap = probe.paintedProngGap(
+                        tier: .spark, orbScale: nextGripScale) {
+                        closingGaps.append(gap)
+                    }
+                }
+                GlassRenderer.setClawOpening(
+                    probe.dropperNode, fraction: 0)
+                let nextTolerance = -0.25
+                    * Double(BlobTier.spark.radius)
+                checks["one_drop_prong_sweep_\(kindName)_regrip"] =
+                    closingGaps.count == closeFractions.count
+                    && (closingGaps.min() ?? -999) > nextTolerance
             }
         }
         scene.setAimX(120, animated: false)

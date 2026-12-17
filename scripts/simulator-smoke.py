@@ -297,10 +297,13 @@ def main():
                 pid = parse_launch_pid(run("xcrun", "simctl", "launch", device_id, bundle, *phase_args).strip())
                 print(f"[smoke] relaunched, pid={pid}", flush=True)
             report = container / "Documents" / filename
-            # 300s: the suite keeps growing (126 checks when 120s was
+            # 360s: the suite keeps growing (126 checks when 120s was
             # chosen; the One Drop + R02 trace matrix alone adds ~70
             # timed drops), and a loaded runner runs it slower.
-            deadline = time.monotonic() + 300
+            # Pass-3 follow-up (389 checks) pushed the ~250s baseline
+            # past 300s on runs 49936513847/49939796685/49942363365
+            # (build OK, report never written inside 300s).
+            deadline = time.monotonic() + 360
             while not report.exists() and time.monotonic() < deadline:
                 time.sleep(1)
             if not report.exists():
