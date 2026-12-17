@@ -4188,7 +4188,11 @@ extension MergeScene {
                 for tier in sweepTiers {
                     let probe = MergeScene(
                         size: CGSize(width: 393, height: 759))
-                    probe.clock = { 100 }
+                    // Mutable clock: oneDropReady includes the
+                    // drop cooldown, so a frozen clock would spin
+                    // the regrip loop to its cap on every combo.
+                    var probeTime: TimeInterval = 100
+                    probe.clock = { probeTime }
                     probe.prepareIfNeeded()
                     probe.applyTheme(blobTheme)
                     probe.setHeldTiers(current: tier, next: .spark)
@@ -4210,6 +4214,7 @@ extension MergeScene {
                             openingGaps.append(gap)
                         }
                         probe.updateAimAnimation(dt: 0.01)
+                        probeTime += 0.01
                         steps += 1
                     }
                     // The loop's last in-swing sample is at
@@ -4234,6 +4239,7 @@ extension MergeScene {
                     var closeSteps = 0
                     while !probe.oneDropReady && closeSteps < 600 {
                         probe.updateAimAnimation(dt: 0.01)
+                        probeTime += 0.01
                         closeSteps += 1
                         if let held = probe.dropperNode?
                             .childNode(withName: "//heldOrb") {
