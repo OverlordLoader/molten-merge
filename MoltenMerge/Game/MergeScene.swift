@@ -623,6 +623,20 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// Cancels a queued deferred tap drop, if any (input
     /// supersession and lifecycle boundaries).
     func cancelPendingTapDrop() {
+        // Combined-build resolution (design-kit r28 gesture
+        // supersession x one-drop shared actuator): the VM's
+        // drag latch calls this BEFORE setAimX, so nil-ing the
+        // travel flag alone would orphan the actuator's
+        // reserved requestID (setAimX's own supersession keys
+        // off pendingTapDropX != nil to call cancelOneDrop).
+        // A pending shared-actuator travel intent is therefore
+        // cancelled as a whole transaction; the legacy
+        // actuator-OFF path keeps the flag-only behaviour.
+        if pendingTapDropX != nil, usesSharedProductionActuator,
+           !oneDropTrialActive, requestID != nil, dropPhase == nil {
+            cancelOneDrop()
+            return
+        }
         pendingTapDropX = nil
     }
 

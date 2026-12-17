@@ -799,3 +799,28 @@ both subsequent runs), 49947932162 (386/389, same gold-only
 failures, prong_sweep export added), 49950667063 (389/389).
 Locked assets byte-identical after all work (17 pinned,
 `verify-locked-jar.py --self-test` passes at the final head).
+
+## Combined validation (Dec 16, 2026) — design-kit masters x one-drop
+
+Branch `muse/molten-combined-validation-20261216` (validation only):
+design-kit `cd1550f` + one-drop `388f906`. Three textual conflicts,
+all union-resolved (DESIGN-KIT.md addenda both kept; GameView
+`setAppActive` keeps both the r28 gesture reset and the audio-bank
+stop; MergeScene keeps the r28 resize-cancellation test and the
+pass-3 follow-up probes).
+
+First combined CI (run 49960559308) failed exactly two checks,
+`gesture_drag_supersedes_queued_tap` and
+`gesture_final_value_crossing_is_drag` (396/398). Root cause was a
+real combined-only defect, not a test artifact: the VM drag latch
+calls `scene.cancelPendingTapDrop()` BEFORE `setAimX`, and the
+flag-only implementation nil-ed the travel flag that `setAimX`'s
+supersession keys off to call `cancelOneDrop()` — orphaning the
+actuator's reserved requestID and wedging readiness, so the drag's
+own release was rejected. Fix: `cancelPendingTapDrop()` now cancels
+a pending shared-actuator travel intent as a whole transaction
+(`cancelOneDrop()`); the actuator-OFF legacy path keeps flag-only
+behaviour. The two gesture checks were also stepped to the pass-3
+timing (body spawns after travel + opening, not inside
+`dragAimEnded`), asserting the same outcomes (one orb, drag
+classification; supersession case also pins the spawn column).

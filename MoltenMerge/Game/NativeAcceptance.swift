@@ -900,9 +900,22 @@ enum NativeAcceptance {
         supVM.dragAimEnded(
             at: CGPoint(x: 260, y: 300),
             translation: CGSize(width: 15, height: 0), in: viewSize)
+        // Combined-build timing (pass-3 contract): the drag's
+        // release runs the opening-before-release actuator, so
+        // the body spawns after the prongs clear, not inside
+        // dragAimEnded. Step the scene (same pattern as the
+        // cancellation case above) and assert the SAME outcome:
+        // exactly one orb, at the drag's column, classified drag.
+        var supDropSteps = 0
+        while supScene.blobCount() == 0 && supDropSteps < 80 {
+            supScene.updateAimAnimation(dt: 0.05)
+            supDropSteps += 1
+        }
+        let supSpawn = supScene.blobPositions().last
         checks["gesture_drag_supersedes_queued_tap"] =
             supNoStaleSpawn && supScene.blobCount() == 1
             && supVM.lastGestureReleaseWasDrag == true
+            && abs((supSpawn?.x ?? 0) - 260) < 1
         // (6) Threshold crossing delivered ONLY in the
         // final value: changes stay sub-threshold, the end
         // value crosses — classification must be drag.
@@ -917,6 +930,15 @@ enum NativeAcceptance {
         finVM.dragAimEnded(
             at: CGPoint(x: 200, y: 300),
             translation: CGSize(width: 15, height: 0), in: viewSize)
+        // Combined-build timing (pass-3 contract): as in the
+        // supersession case, the drag release spawns through
+        // the actuator after travel + opening; step until it
+        // lands, then assert the same classification + count.
+        var finDropSteps = 0
+        while finScene.blobCount() == 0 && finDropSteps < 80 {
+            finScene.updateAimAnimation(dt: 0.05)
+            finDropSteps += 1
+        }
         checks["gesture_final_value_crossing_is_drag"] =
             finVM.lastGestureReleaseWasDrag == true
             && finScene.blobCount() == 1
