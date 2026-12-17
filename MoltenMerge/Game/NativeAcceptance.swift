@@ -1461,6 +1461,67 @@ enum NativeAcceptance {
                 vm2.embers == embers && vm2.forgeXP == xp
         }
 
+        // Used tool, hard kill: the spent charge does not
+        // come back and the tool refuses use.
+        do {
+            let (defaults, vm, _) = fresh()
+            vm.startLevelRun(LevelCatalog.level(id: "ladder-01"))
+            let spent = vm.useTool(.swap)
+            let (vm2, _) = relaunch(defaults)
+            checks["persistence_used_tool_cannot_recover"] =
+                spent && vm2.toolUsesRemaining(.swap) == 0
+                && vm2.useTool(.swap) == false
+                && vm2.toolUsesRemaining(.shuffle) == 1
+        }
+
+        // Settlement interrupted after the journal: the
+        // committed reward is neither lost nor duplicated by
+        // recovery plus a settle retry.
+        do {
+            let (defaults, vm, scene) = fresh()
+            scene.restore(fixture(score: 10_000, gameOver: true,
+                                  blobs: [orb(.ruby, 0.5, 0.2)]))
+            vm.debugTransactionFault = .stopAfterJournal
+            vm.mergeSceneDidEnd(scene)
+            let embers = vm.embers, xp = vm.forgeXP
+            let (vm2, scene2) = relaunch(defaults)
+            vm2.mergeSceneDidEnd(scene2)
+            checks["persistence_settlement_interrupted_exactly_once"] =
+                vm2.embers == embers && vm2.forgeXP == xp
+                && vm2.isGameOver
+        }
+
+        // Termination at every transaction boundary, repeated:
+        // after-journal, mid-apply, after-apply-before-ack,
+        // clean ack, after-journal again — each cycle recovers
+        // to exactly the committed credits and pile.
+        do {
+            let (defaults, firstVM, firstScene) = fresh()
+            var vm = firstVM, scene = firstScene
+            let faults: [GameViewModel.DebugTransactionFault?] = [
+                .stopAfterJournal, .stopMidApply,
+                .stopAfterApplyBeforeClear, nil, .stopAfterJournal]
+            var cyclesOK = true
+            for fault in faults {
+                scene.restore(fixture(score: vm.score,
+                                      blobs: flamePair()))
+                vm.debugTransactionFault = fault
+                _ = scene.debugMergeFirstTouchingPair()
+                let embers = vm.embers, xp = vm.forgeXP
+                let score = vm.score
+                (vm, scene) = relaunch(defaults)
+                cyclesOK = cyclesOK && vm.embers == embers
+                    && vm.forgeXP == xp && vm.score == score
+                    && scene.snapshot(continueUsed: false,
+                                      isNewBest: false)
+                        .blobs.count == 1
+                    && defaults.data(
+                        forKey: MergeGame.persistenceJournalKey) == nil
+            }
+            checks["persistence_every_boundary_repeated_cycles"] =
+                cyclesOK
+        }
+
         // Corrupt save: payload preserved, notice shown, best
         // retained (the pre-audit behaviour, pinned).
         do {
@@ -1468,11 +1529,18 @@ enum NativeAcceptance {
             let defaults = UserDefaults(suiteName: suite)!
             suites.append((suite, defaults))
             defaults.set(1_234, forKey: MergeGame.bestScoreKey)
+            defaults.set(77, forKey: MergeGame.embersKey)
+            defaults.set(try? JSONEncoder().encode(["spark"]),
+                         forKey: MergeGame.codexKey)
             defaults.set(Data("broken".utf8),
                          forKey: "moltenmerge.run.v1")
             let vm = GameViewModel(defaults: defaults)
+            // Safe recovery, documented: payload preserved,
+            // notice shown, best/wallet exactly as stored —
+            // no fabricated rewards, no silent reset.
             checks["persistence_corrupt_save_preserved_with_notice"] =
-                vm.best == 1_234 && vm.recoveryNotice != nil
+                vm.best == 1_234 && vm.embers == 77 && vm.score == 0
+                && vm.recoveryNotice != nil
                 && defaults.data(forKey: "moltenmerge.run.rejected")
                     == Data("broken".utf8)
         }

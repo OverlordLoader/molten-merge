@@ -400,6 +400,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         /// and the last-transaction id landed, the journal
         /// was never cleared.
         case stopAfterApplyBeforeClear
+        /// Exit DURING the apply: half the journal's keys
+        /// landed, the journal itself still present.
+        case stopMidApply
     }
     var debugTransactionFault: DebugTransactionFault?
     #endif
@@ -485,6 +488,16 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         }
         #endif
         #if DEBUG
+        if debugTransactionFault == .stopMidApply {
+            debugTransactionFault = nil
+            let keys = journal.writes.keys.sorted()
+            for key in keys.prefix(max(1, keys.count / 2)) {
+                if let value = journal.writes[key] {
+                    Self.apply(value, forKey: key, to: defaults)
+                }
+            }
+            return
+        }
         if debugTransactionFault == .stopAfterApplyBeforeClear {
             debugTransactionFault = nil
             for (key, value) in journal.writes {
