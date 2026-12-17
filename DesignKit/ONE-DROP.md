@@ -824,3 +824,50 @@ behaviour. The two gesture checks were also stepped to the pass-3
 timing (body spawns after travel + opening, not inside
 `dragAimEnded`), asserting the same outcomes (one orb, drag
 classification; supersession case also pins the spawn column).
+
+## Combined validation — RESULTS (Dec 16, 2026)
+
+CI run **49973936022** (head `f4c092d`): **SUCCESS, acceptance
+398/398, all keys true.** The real union total is 398 — not
+324+389: the two suites share most keys (311 identical
+`checks[...]` names in code), the design-kit line adds the kit /
+masters / density keys, the one-drop line adds the actuator /
+cascade / telemetry keys. Seven design-kit r28 keys are absent
+only because pass 3 renamed them (documented supersessions; all
+successor keys present and true).
+
+Combined-specific proofs, all in that run:
+- Masters keys true: `painted_masters_jade_is_classic_tier3`,
+  `painted_masters_faceted_is_classic_prism`,
+  `painted_masters_furnace_slot_art_loads`. The classic capture
+  shows jade in the tier strip (slot 3), in NEXT, and in the
+  pile; two faceted prisms in the pile; the round-2 furnace at
+  the left edge behind the jar.
+- Actuator production path on the combined build: Centre
+  cascade x2 true in trial, production, shared-actuator
+  production, and reduced-motion modes; 20 consecutive
+  production drops 20/20 (accepted/releases/contacts/IDs,
+  settled, none unlanded).
+- Fall telemetry: 60 graded segments, 60 passed, **0 physics
+  failures** (3 insufficient-sample, the known pacing-borderline
+  newborn segments).
+- Density gates pass: classic 13 orbs / fill 0.5334, gold 14 /
+  0.5397, frost 13 / 0.5334 (gate: fill >= 0.50, band [12,23]).
+- Locked assets: `verify-locked-jar.py --self-test` passes at
+  the combined head (17 pinned, byte-identical).
+
+Run history: 49960559308 failed 396/398 (the two gesture checks —
+real combined-only defect, fixed in `f4c092d`, see above);
+49963072188 cancelled at the 60-minute job timeout inside the
+compile step (slow runner, no code signal, no artifact);
+49971660988 failed 397/398 on
+`one_drop_production_twenty_consecutive_drops` alone (20
+accepted / 19 releases — the probe's documented flake family;
+the same check passed 20/20 in run 49973936022 with no code
+change). Evidence: `molten-merge-retention-evidence/
+combined-validation/` (acceptance.json, design-kit-classic.png,
+one-drop-drop-center.png, evidence-summary.md).
+
+Verdict: the combined build is clean and is the right single
+candidate for Henry's device playtest. Merging this validation
+branch anywhere is Henry's call.
