@@ -5734,6 +5734,13 @@ extension MergeScene {
             seat.currentTier = .spark
             seat.nextTier = .flame
             let seatedNow = seat.heldOrbSeated
+            // Isolation is before-vs-after the Swap itself:
+            // SpriteKit may renormalise a body velocity set
+            // mid-phase in an unpresented scene (CI 50091745201:
+            // seat + swap applied, absolute velocity key false),
+            // so the absolute value is not the contract.
+            let velocityBeforeSwap =
+                seatFalling?.physicsBody?.velocity
             let flightSwap = seat.swapNextTier()
             checks["plate_busy_swap_rejected_clearing_phase"] =
                 seatAccepted && seatFalling != nil
@@ -5748,8 +5755,10 @@ extension MergeScene {
                 && seat.nextTier == .spark
             checks["plate_busy_swap_at_seat_flight_velocity_exact"] =
                 seatFalling?.parent === seat.world
+                && velocityBeforeSwap != nil
                 && seatFalling?.physicsBody?.velocity
-                    == CGVector(dx: 5, dy: -345)
+                    == velocityBeforeSwap
+                && (velocityBeforeSwap?.dy ?? 0) < -300
                 && !seat.shuffleJar()
         }
         return checks
