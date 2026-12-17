@@ -649,14 +649,14 @@ struct RunSnapshot: Codable {
         guard (1...2).contains(version) && score >= 0 && score <= 1_000_000_000 && blobs.count <= 500
             && current.rawValue <= BlobTier.ruby.rawValue
             && next.rawValue <= BlobTier.ruby.rawValue
-            && blobs.allSatisfy {
+            && blobs.allSatisfy({
                 $0.x.isFinite && $0.y.isFinite && $0.vx.isFinite && $0.vy.isFinite
                     && (-0.2...1.2).contains($0.x) && (-0.2...1.5).contains($0.y)
                     && abs($0.vx) <= 10_000 && abs($0.vy) <= 10_000
                     && (0...100).contains($0.chainDepth ?? 0)
                     && ($0.linearDamping?.isFinite ?? true)
                     && (0...10).contains($0.linearDamping ?? 0)
-            }
+            })
         else { return false }
         // V2 payloads are range-checked whole, never half-applied:
         // an out-of-contract tool/stat/chain record rejects the
