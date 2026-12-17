@@ -117,7 +117,70 @@ REQUIRED_CHECKS = {
     "tap_": {
         "tap_drop_lands_at_tapped_column",
         "tap_drop_edge_column_clamps_radius_plus_8",
-        "tap_drop_mid_slide_spawns_at_displayed",
+        # Pass-3 rename: the r28 key asserted a body spawned in
+        # the tap call at the displayed column. Under the shared
+        # actuator the mid-slide tap FREEZES at the displayed
+        # column, opens, and releases there — same input promise,
+        # new release timing (ONE-DROP.md pass-3 section).
+        "tap_drop_mid_slide_no_premature_body",
+        "tap_drop_mid_slide_releases_at_displayed",
+        "tap_drop_mid_slide_resume_target",
+        "tap_drop_mid_slide_freeze_open_release",
+        "tap_rejected_during_cooldown_queues_nothing",
+        "tap_pending_superseded_by_drag_aim",
+    },
+    # r32: One Drop sequence (brief + ChatGPT pass 1).
+    "marble_": {
+        "marble_release_rigid_no_air_damping",
+        "marble_contact_restores_pile_damping",
+        "marble_reduced_motion_same_flight",
+        "marble_shockwave_does_not_brake_free_flight",
+        "marble_contacted_neighbour_retains_shockwave",
+        "marble_owned_product_starts_rigid_free_flight",
+    },
+    "one_drop_": {
+        "one_drop_fixture_tiers_correct",
+        "one_drop_center_cascade_merges_two",
+        "one_drop_chain_cue_recorded",
+        "one_drop_first_contact_consumed",
+        "one_drop_left_single_merge_no_flame",
+        "one_drop_no_seat_on_merge_drops",
+        "one_drop_right_no_merge",
+        "one_drop_seat_fires_on_nonmerge_drop",
+        "one_drop_feel_toggle_values",
+        "one_drop_heavy_profile",
+        "one_drop_twenty_consecutive_drops",
+        # ZIP native probes (in MergeScene.regressionChecks).
+        "one_drop_exact_release_boundary",
+        "one_drop_heavy_cancel_before_release",
+        "one_drop_reduced_motion_release_only",
+        "one_drop_cancel_does_not_spawn",
+        # Fold-in evidence checks (Dec 16 00:45 checklist).
+        "one_drop_frame_sequence_captured",
+        "one_drop_center_cascade_repeatable_5",
+        "one_drop_heavy_left_single_merge",
+        "one_drop_heavy_right_seat_only",
+        "one_drop_busy_reject_no_queue",
+        "one_drop_audio_bank_loaded",
+        "one_drop_event_log_cue_path",
+        "one_drop_production_center_cascade_5",
+        "one_drop_production_left_single_merge",
+        "one_drop_production_right_seat_only",
+        "one_drop_ready_coherence",
+        "one_drop_fall_acceleration",
+        "one_drop_fall_acceleration_heavy",
+        # Pass-3 shared-actuator contract (ONE-DROP.md pass-3):
+        "one_drop_shared_production_center_5",
+        "one_drop_production_frame_sequence_captured",
+        "one_drop_actuator_ab_frame_delta",
+        "one_drop_production_twenty_consecutive_drops",
+        "one_drop_production_mid_slide_freeze_release",
+        "one_drop_production_cancel_during_opening",
+        "one_drop_production_reduced_motion_cascade",
+        "one_drop_production_trace_parity_actuator",
+        "one_drop_actuator_prong_clearance_spark",
+        "one_drop_actuator_prong_clearance_ruby",
+        "one_drop_actuator_ab_release_timing",
     },
     "intro_": {
         "intro_story_bounded_and_flow_completes",
@@ -234,9 +297,13 @@ def main():
                 pid = parse_launch_pid(run("xcrun", "simctl", "launch", device_id, bundle, *phase_args).strip())
                 print(f"[smoke] relaunched, pid={pid}", flush=True)
             report = container / "Documents" / filename
-            # 120s, not 45s: the suite has doubled to 126 checks since the
-            # 45s deadline was chosen, and a loaded runner runs it slower.
-            deadline = time.monotonic() + 120
+            # 360s: the suite keeps growing (126 checks when 120s was
+            # chosen; the One Drop + R02 trace matrix alone adds ~70
+            # timed drops), and a loaded runner runs it slower.
+            # Pass-3 follow-up (389 checks) pushed the ~250s baseline
+            # past 300s on runs 49936513847/49939796685/49942363365
+            # (build OK, report never written inside 300s).
+            deadline = time.monotonic() + 360
             while not report.exists() and time.monotonic() < deadline:
                 time.sleep(1)
             if not report.exists():
@@ -246,6 +313,10 @@ def main():
             print(f"[smoke] {filename}: {result.get('count')} checks, passed={result.get('passed')}", flush=True)
             if not result.get("passed") or not result.get("count"):
                 raise RuntimeError(f"Native regression failed: {result}")
+            if filename == "acceptance.json":
+                # One Drop checks live in the initial acceptance
+                # only (the relaunch reports carry a subset).
+                assert_check_prefix(result, "one_drop_", "One Drop")
         time.sleep(3)
         processes = run("xcrun", "simctl", "spawn", device_id, "launchctl", "list")
         if bundle not in processes:
@@ -269,7 +340,7 @@ def main():
         # flame). Both are staged AFTER the report is written (see
         # NativeAcceptance) because the harness screenshots ~4s after the
         # rewrite, long after the 1.4s chain window would lapse.
-        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald", "grip-spark", "grip-ember", "grip-flame", "grip-ruby", "grip-gold-spark", "grip-gold-ruby", "demo", "level-violet-fever", "chain-left", "anim", "danger-grace", "intro", "intro-3", "guidance-0", "guidance-3", "tap-drop"):
+        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald", "grip-spark", "grip-ember", "grip-flame", "grip-ruby", "grip-gold-spark", "grip-gold-ruby", "demo", "level-violet-fever", "chain-left", "anim", "danger-grace", "intro", "intro-3", "guidance-0", "guidance-3", "tap-drop", "one-drop", "one-drop-drop-center", "one-drop-drop-left", "one-drop-drop-heavy-center", "one-drop-prod", "one-drop-prod-center"):
             terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0
@@ -551,6 +622,39 @@ def main():
             # screen, app gone) while the reports passed — so prove the
             # app is still alive at screenshot time, and say so in the
             # log. A dead app here means the overlay/sheet killed it.
+            if screen.startswith("one-drop"):
+                # Pass-2 evidence: harvest the DEBUG event log the
+                # app wrote for this launch (per-screen copy; the
+                # crisp centre drop's log is the canonical one).
+                frames_src = container / "Documents" / "one-drop-frames"
+                if frames_src.is_dir():
+                    for png in sorted(frames_src.glob("*.png")):
+                        (OUTPUT / f"one-drop-frame-{png.name}").write_bytes(
+                            png.read_bytes())
+                grades_src = container / "Documents" / "fall-grades.json"
+                if grades_src.exists():
+                    (OUTPUT / "fall-grades.json").write_bytes(
+                        grades_src.read_bytes())
+                traces_src = container / "Documents" / "traces"
+                if traces_src.is_dir():
+                    dest = OUTPUT / "traces"
+                    dest.mkdir(exist_ok=True)
+                    for tj in sorted(traces_src.glob("*.json")):
+                        (dest / tj.name).write_bytes(tj.read_bytes())
+                log_src = container / "Documents" / "one-drop-event-log.json"
+                deadline = time.monotonic() + 30
+                while not log_src.exists() and time.monotonic() < deadline:
+                    time.sleep(1)
+                if not log_src.exists():
+                    raise RuntimeError(
+                        f"One-drop event log missing for --show-{screen}")
+                (OUTPUT / f"{screen}-event-log.json").write_bytes(
+                    log_src.read_bytes())
+                if screen == "one-drop-drop-center":
+                    (OUTPUT / "one-drop-event-log.json").write_bytes(
+                        log_src.read_bytes())
+                print(f"[smoke] one-drop event log harvested for {screen}",
+                      flush=True)
             alive = bundle in run("xcrun", "simctl", "spawn", device_id, "launchctl", "list")
             print(f"[smoke] after --show-{screen}: app alive={alive}", flush=True)
             if not alive:

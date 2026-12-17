@@ -632,3 +632,4 @@ furnace `left` == firebox-under-arch composite in all 3 states).
   saturated than v17's softer pastel prism; furnace arch band
   thicker and stones more uniform than v17's irregular arch,
   flame more contained than v17's broad glow.
+- **Pass-3 supersession (Dec 16, ChatGPT pass-2's top correction):** the r24/r28 immediate-spawn timing above is superseded — production drops now run the shared opening-before-release actuator by default: a mid-slide tap FREEZES at the displayed column and releases there after the prongs clear (spawn column unchanged; timing changed deliberately, not silently). Renamed keys: `drop_spawns_at_displayed_aim_mid_flight` → `drop_mid_flight_freezes_and_releases_at_displayed`; `tap_drop_mid_slide_spawns_at_displayed` → `tap_drop_mid_slide_freeze_open_release` (+ split diagnostics). Full contract, A/B timings and proofs: ONE-DROP.md "Pass 3".

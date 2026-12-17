@@ -155,6 +155,12 @@ struct KitPressStyle: ButtonStyle {
                 }
             }
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            // Pass-1 forge-plate press state: pressed plates dip
+            // translateY +2pt over 70ms (the scale/flash above are
+            // the pre-existing r23 states, kept).
+            .offset(y: configuration.isPressed ? 2 : 0)
+            .animation(.easeOut(duration: 0.07),
+                       value: configuration.isPressed)
     }
 
     @ViewBuilder private var flashShape: some View {
@@ -451,6 +457,12 @@ struct DesignBottomChromeView: View {
                                                id: plateID) {
                     Image(uiImage: image).resizable()
                         .frame(width: w, height: h)
+                        // Pass-1 disabled state (the used plate is
+                        // the disabled button): saturation 0.55 /
+                        // brightness 0.8, painted texture retained
+                        // — no gradient or flat substitute.
+                        .saturation(toolState == .used ? 0.55 : 1)
+                        .brightness(toolState == .used ? -0.2 : 0)
                 }
                 if let icon,
                    let image = KitLayout.image(theme: variant.kind,

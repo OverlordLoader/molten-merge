@@ -470,6 +470,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // inactivity is a cancellation boundary for the
         // gesture state machine (Codex r28 round-3 B4).
         if !active { resetGestureState() }
+        if !active { oneDropAudioBank.stopAll() }
         updateSuspension()
         if !active { saveRun() }
     }
@@ -485,6 +486,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             if case .story = introPhase { return true }
             return false
         }()
+        if showSettings || showForge || !appActive || isPlayerPaused {
+            oneDropAudioBank.stopAll()
+        }
         scene?.setSuspended(showSettings || showForge || !appActive || isBombTargeting || isPlayerPaused || storyShowing)
     }
 
@@ -517,6 +521,16 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             return scene
         }
         let scene = MergeScene(size: size)
+        if oneDropAudioBank.allSamplesLoaded {
+            let bank = oneDropAudioBank
+            scene.oneDropAudio = { [weak bank] event, tier in
+                bank?.play(event, tier: tier)
+            }
+        }
+        scene.oneDropAvailabilityChanged = { [weak self] ready in
+            self?.oneDropReady = ready
+        }
+        oneDropReady = scene.oneDropReady
         scene.scaleMode = .resizeFill
         scene.theme = activeLevel.id == "classic"
             ? StoreManager.shared.selectedTheme
@@ -554,6 +568,41 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         return scene
     }
 
+    /// One Drop ready state, bound from scene.oneDropReady via
+    /// scene.oneDropAvailabilityChanged (ZIP host wiring).
+    @Published var oneDropReady = true
+    /// One Drop cue bank, retained for the host's life (ZIP
+    /// OneDropPresentation). Its enabled closure reads the real
+    /// SoundManager setting; the scene uses the bank for
+    /// latch/fall/seat/fuse/chain when all samples loaded, and
+    /// SoundManager keeps the special Prism/Supernova/heat cues.
+    let oneDropAudioBank = OneDropAudioBank(
+        isEnabled: { SoundManager.shared.enabled })
+
+    #if DEBUG
+    /// One Drop test-scene controls (DEBUG --show-one-drop only):
+    /// feel toggle + restage, driven from the in-scene plate
+    /// buttons. Never reachable in normal play.
+    func setOneDropFeel(heavy: Bool, in size: CGSize) {
+        scene(for: size).dropFeel = heavy ? .heavy : .crisp
+    }
+    func oneDropFeelIsHeavy(in size: CGSize) -> Bool {
+        scene(for: size).dropFeel == .heavy
+    }
+    func restageOneDrop(in size: CGSize) {
+        startClassicRun()
+        setAppActive(true)
+        scene(for: size).stageOneDropFixture()
+    }
+    func oneDropResolved(in size: CGSize) -> Bool {
+        let scene = scene(for: size)
+        guard scene.oneDropTrialActive, !scene.oneDropHasActiveFall else {
+            return false
+        }
+        return scene.densityGateMetrics().maxSpeed < 45
+    }
+    #endif
+
     /// Drops a blob at a SwiftUI view point (origin top-left).
     func drop(at point: CGPoint, in size: CGSize) {
         // Package K: VoiceOver drop must not bypass a frozen Quench.
@@ -576,7 +625,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     func aim(at point: CGPoint, in size: CGSize) {
         guard !isGameOver, !showSettings, !showForge, appActive, !isPlayerPaused else { return }
         aimX = point.x
-        scene?.setAimX(point.x)
+        scene?.setAimX(point.x, supersedeOpening: true)
     }
 
     // MARK: - Gesture input state machine (r28 re-review B1)
@@ -2202,6 +2251,12 @@ struct GameView: View {
                             }
                         })
                 }
+                #if DEBUG
+                if DesignKit.oneDropRequested {
+                    OneDropDebugOverlay(viewModel: viewModel,
+                                        size: geo.size)
+                }
+                #endif
                 // First-run intro (story) + guidance overlay
                 // (r28 item 5): kit-styled, DM Sans, skippable.
                 // Inserted AFTER the footer chrome (r31 Codex
@@ -2871,3 +2926,86 @@ private struct IntroOverlay: View {
         }
     }
 }
+
+#if DEBUG
+/// One Drop test-scene controls (DEBUG only): two small
+/// plate-styled A/B feel buttons, always visible in the test
+/// scene, plus a Replay button that appears once a drop's
+/// cascade has resolved and restages the identical start.
+/// No instruction text — the board itself is the question.
+struct OneDropDebugOverlay: View {
+    @ObservedObject var viewModel: GameViewModel
+    var size: CGSize
+    @State private var heavy = false
+    @State private var resolved = false
+    /// True once a drop has been attempted in this staging, so
+    /// the plate button stays on screen — BUSY while the drop
+    /// runs (disabled, desaturated plate treatment), READY at
+    /// the cue — instead of popping in only after the resolve.
+    @State private var attempted = false
+
+    var body: some View {
+        VStack {
+            Spacer()
+            HStack(spacing: 10) {
+                feelButton(title: "A\u{00B7}Crisp", isHeavy: false)
+                feelButton(title: "B\u{00B7}Heavy", isHeavy: true)
+                if attempted {
+                    // The trial's primary plate button carries
+                    // the ZIP OneDropForgePlateStyle with the real
+                    // Kit 01 plate image. Its state derives from
+                    // the SAME source as the input gate
+                    // (scene.oneDropReady via the view model):
+                    // busy while a drop runs — disabled, and the
+                    // style's disabled treatment (desaturated,
+                    // darkened painted plate; Kit 01 has NO
+                    // painted busy/disabled state) — ready at the
+                    // cue, pressed = the style's displacement.
+                    Button("Replay") {
+                        viewModel.restageOneDrop(in: size)
+                        resolved = false
+                        attempted = false
+                    }
+                    .buttonStyle(OneDropForgePlateStyle(
+                        plate: KitLayout.image(
+                            theme: .classic,
+                            id: KitLayout.toolPlateID(
+                                tool: .swap, state: .ready))))
+                    .disabled(!viewModel.oneDropReady || !resolved)
+                }
+            }
+            .padding(.bottom, KitLayout.footerHeight(
+                screenWidth: size.width) + 10)
+        }
+        .task {
+            heavy = viewModel.oneDropFeelIsHeavy(in: size)
+            while !Task.isCancelled {
+                resolved = viewModel.oneDropResolved(in: size)
+                if !attempted {
+                    let scene = viewModel.scene(for: size)
+                    attempted = scene.oneDropLastCascadeMerges > 0
+                        || scene.oneDropHasActiveFall
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+
+    private func feelButton(title: String, isHeavy: Bool) -> some View {
+        Button(title) {
+            viewModel.setOneDropFeel(heavy: isHeavy, in: size)
+            heavy = isHeavy
+        }
+        .font(.custom(DesignTokens.kitFontName, size: 13))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Color.black.opacity(heavy == isHeavy ? 0.78 : 0.5))
+        .foregroundColor(Color(hex: heavy == isHeavy
+                               ? 0xFFC85E : 0xCFC8BC))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8)
+            .stroke(Color(hex: 0xB08A3E),
+                    lineWidth: heavy == isHeavy ? 2 : 1))
+    }
+}
+#endif
