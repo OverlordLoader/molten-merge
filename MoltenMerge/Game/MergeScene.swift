@@ -370,6 +370,72 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         var glowAlpha: Double    // live mergeGlow alpha; 0 when absent
     }
     private(set) var animTimeline: [AnimTimelineSample] = []
+    /// Frame-accurate pop measurement (audit2 follow-up, Dec 17
+    /// 2026; failed run 50041255114 timeline retained). The
+    /// >1.04 window of the 0.97->1.05 (75ms easeOut) ->1.0
+    /// (105ms easeOut) pop is only a few tens of ms, and the CI
+    /// simulator presented ~33ms frames with 65-84ms stalls
+    /// around the merge: the retained timeline's max sampled
+    /// newbornScale was 1.0372 with a 65ms sample gap bracketing
+    /// the peak and glow present (0.35) — no presented frame
+    /// landed in the window. Sampling in update() also lags one
+    /// frame (SpriteKit evaluates actions AFTER update), so a
+    /// didEvaluateActions peak tracker sees the same evaluated
+    /// values without the lag, but it CANNOT invent a frame the
+    /// runner never presented: a stall longer than the window
+    /// can still jump the rendered scale over 1.04. The honest
+    /// event-accurate complement is a completion record inside
+    /// the production action sequence itself (see the merge
+    /// pop): an SKAction.run between rebound and land reads the
+    /// visual node's ACTUAL xScale at the rebound boundary.
+    /// That is falsifiable, not a tautology — it fires only if
+    /// the real sequence ran in a presented scene (never under
+    /// Reduce Motion, never if the action is removed/cancelled,
+    /// never in an unpresented acceptance scene), and if the
+    /// rebound target were lowered to 1.02 it would record 1.02
+    /// and the unchanged >1.04 predicate would fail. The report
+    /// exports rendered peak, action-boundary peak, and frame
+    /// gaps separately so a reviewer can see WHICH proof a run
+    /// carried. Threshold and pop tuning are unchanged.
+    private(set) var animRenderedPeakScale: Double = 0
+    private(set) var animActionPeakScale: Double = 0
+    private(set) var animMaxFrameGap: Double = 0
+    private var animLastEvaluatedAt: TimeInterval = 0
+
+    private func resetAnimPeakMeasurement() {
+        animRenderedPeakScale = 0
+        animActionPeakScale = 0
+        animMaxFrameGap = 0
+        animLastEvaluatedAt = 0
+    }
+
+    /// Called by the production pop sequence at the rebound/
+    /// land boundary with the visual's live xScale. Demo-only
+    /// recording; gameplay merges pay one Bool check.
+    func recordAnimActionPeak(_ scale: Double) {
+        guard animDemoActive else { return }
+        animActionPeakScale = max(animActionPeakScale, scale)
+    }
+
+    /// Every presented frame, AFTER SpriteKit evaluated the
+    /// actions (update() runs before them): track the rendered
+    /// newborn peak with no 20ms gate, plus the worst frame gap
+    /// so an aliased run says so in its own report.
+    override func didEvaluateActions() {
+        super.didEvaluateActions()
+        guard animDemoActive else { return }
+        if animLastEvaluatedAt > 0, lastUpdate > animLastEvaluatedAt {
+            animMaxFrameGap = max(animMaxFrameGap,
+                                  lastUpdate - animLastEvaluatedAt)
+        }
+        animLastEvaluatedAt = lastUpdate
+        let newborn = world.children.compactMap { $0 as? BlobNode }
+            .first { $0.tier == .flame }
+        if let visual = newborn?.childNode(withName: "visual") {
+            animRenderedPeakScale = max(animRenderedPeakScale,
+                                        Double(visual.xScale))
+        }
+    }
 
     func stageAnimDemo() {
         guard prepared else { return }
@@ -380,6 +446,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         animTimeline = []
         animCycleStart = 0
         animLastSampleAt = -1
+        resetAnimPeakMeasurement()
         spawnAnimPair()
         animStartBlobCount = blobCount()
     }
@@ -446,9 +513,16 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // must actually LEAVE 1.0 (overshoot past 1.04) after
         // the merge — glow alone satisfying the other
         // predicates was a coverage gap.
+        // Same >1.04 predicate, three honest witnesses (see
+        // animRenderedPeakScale): a timeline sample, the
+        // every-frame rendered peak, or the production action's
+        // own rebound-boundary scale. Peaks reset each cycle and
+        // can only be set by a newborn that exists after this
+        // cycle's merge, so neither can leak across cycles.
         let pop = animTimeline.contains {
             $0.t > mergeT && $0.newbornScale > 1.04
-        }
+        } || animRenderedPeakScale > 1.04
+            || animActionPeakScale > 1.04
         let decay = animTimeline.contains {
             $0.t >= mergeT + 0.45 && $0.glowAlpha < 0.05
                 && $0.newbornScale >= 0.92 && $0.newbornScale <= 1.08
@@ -473,6 +547,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             || !animMergeCycleTimes.isEmpty,
          "cycleLength": Self.animCycleLength,
          "mergeCycleTimes": animMergeCycleTimes,
+         "maxNewbornScaleSampled": animTimeline
+            .map(\.newbornScale).max() ?? -1,
+         "maxNewbornScaleRendered": animRenderedPeakScale,
+         "maxNewbornScaleActionBoundary": animActionPeakScale,
+         "maxFrameGapSeconds": animMaxFrameGap,
          "phases": animSequencePhases,
          "timeline": animTimeline.map {
             ["t": $0.t, "count": $0.blobCount,
@@ -886,11 +965,64 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// the SwiftUI plates track the scene without polling.
     var dropTransactionChanged: ((Bool) -> Void)?
     private var reportedTransaction: Bool?
+
+    /// SWAP-AT-SEAT (audit2 follow-up, Dec 17 2026). Isolation
+    /// audit: swapNextTier() touches ONLY currentTier/nextTier,
+    /// the tier delegate, and rebuildDropperOrb() (grip contents
+    /// under dropperNode). It never iterates world blobs, never
+    /// impulses/removes/retags a body, and the bag is untouched.
+    /// The one coupling was rebuildDropperOrb() ->
+    /// cancelOneDrop(), which nils pendingTapDropX / dropPhase /
+    /// requestID — destructive mid-travel/opening/clearing, a
+    /// structural no-op once those are already nil. SEAT is
+    /// therefore defined exactly as: no accepted request
+    /// (pendingTapDropX == nil), no actuator phase
+    /// (dropPhase == nil — opening, clearing AND closing all
+    /// finished; the next grip was rebuilt at clearing->closing
+    /// and the prongs have closed on it), no requestID, and a
+    /// visible held orb in the grip. At seat, a drop-owned orb
+    /// or chain newborn may still be airborne
+    /// (needsFirstContact) — Swap cannot reach it. Legacy r28
+    /// actuator: grip contents are replaced in the release call
+    /// itself, so seat is immediate post-release by the same
+    /// structural test. Shuffle/Bomb/Quench keep the full
+    /// dropTransactionActive guard (they touch the board).
+    var heldOrbSeated: Bool {
+        pendingTapDropX == nil && dropPhase == nil
+            && requestID == nil
+            && (dropperNode?.childNode(withName: "//heldOrb")
+                .map { !$0.isHidden } ?? false)
+    }
+    #if DEBUG
+    /// Acceptance staging: a real drop-owned airborne orb with
+    /// no actuator phase (seat idle), for VM Swap-at-seat calls.
+    func stageAirborneOrbForAcceptance() -> BlobNode {
+        let blob = BlobNode(tier: .spark, theme: theme)
+        blob.position = CGPoint(x: (jarLeft + jarRight) / 2,
+                                y: floorY + 240)
+        blob.oneDropID = 4242
+        world.addChild(blob)
+        blob.beginMarbleFlight()
+        blob.physicsBody?.velocity = CGVector(dx: 3, dy: -360)
+        reportDropReady()
+        return blob
+    }
+    #endif
+    /// Fired on every seat edge (the closing->seated edge lands
+    /// while the transaction is still busy, so the transaction
+    /// callback alone would never tell the plates).
+    var heldOrbSeatedChanged: ((Bool) -> Void)?
+    private var reportedSeated: Bool?
     private func reportDropReady() {
         let busy = dropTransactionActive
         if reportedTransaction != busy {
             reportedTransaction = busy
             dropTransactionChanged?(busy)
+        }
+        let seated = heldOrbSeated
+        if reportedSeated != seated {
+            reportedSeated = seated
+            heldOrbSeatedChanged?(seated)
         }
         let ready = oneDropReady
         guard reportedReady != ready else { return }
@@ -2281,8 +2413,15 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// view model still spent the charge (plates/busy audit).
     @discardableResult
     func swapNextTier() -> Bool {
+        // Swap-at-seat: allowed while a drop-owned orb / chain
+        // newborn is airborne IF the next orb is seated and
+        // unreleased (see heldOrbSeated for the isolation audit
+        // and the exact seat definition). Travel / opening /
+        // clearing / closing still reject, before any state or
+        // feedback. Direct-call acceptance pins airborne
+        // identity + velocity exact across an allowed Swap.
         guard prepared, !gameOver, !isPaused, !quenchActive,
-              !dropTransactionActive else { return false }
+              heldOrbSeated else { return false }
         swap(&currentTier, &nextTier)
         gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
         rebuildDropperOrb()
@@ -2666,7 +2805,18 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
                 rebound.timingMode = .easeOut
                 let land = SKAction.scale(to: 1, duration: 0.105)
                 land.timingMode = .easeOut
-                visual.run(.sequence([rebound, land]))
+                // Event-accurate measurement boundary (audit2
+                // follow-up): reads the visual's live scale the
+                // instant the rebound completes, even when a
+                // stalled CI frame jumps the RENDERED scale over
+                // the peak window. No timing/value change; the
+                // record is a no-op outside the anim demo.
+                let boundary = SKAction.run { [weak self, weak visual] in
+                    if let visual {
+                        self?.recordAnimActionPeak(Double(visual.xScale))
+                    }
+                }
+                visual.run(.sequence([rebound, boundary, land]))
             }
             // Brief merge glow behind the newborn: expands and
             // fades in 0.28s, under the orb, never obscuring the
@@ -2908,6 +3058,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
                 animTimeline = []
                 animMergeCycleTimes = []
                 animLastSampleAt = -1
+                resetAnimPeakMeasurement()
                 animCycleStart = currentTime
                 spawnAnimPair()
                 animStartBlobCount = blobCount()
@@ -5504,10 +5655,98 @@ extension MergeScene {
             let newborn = chain.world.children
                 .compactMap { $0 as? BlobNode }
                 .first { $0.tier == .ember }
+            // Board tools stay locked by the airborne newborn;
+            // Swap is the seat exception, pinned directly below.
             checks["plate_busy_chain_newborn_extends_window"] =
                 newborn?.needsFirstContact == true
                 && chain.dropTransactionActive
-                && !chain.shuffleJar() && !chain.swapNextTier()
+                && !chain.shuffleJar()
+                && chain.bombTarget(
+                    at: newborn?.position ?? .zero) == nil
+                && !chain.startQuench()
+            // SWAP-AT-SEAT, direct calls bypassing all UI:
+            // (1) chain newborn airborne, held orb seated ->
+            // Swap succeeds and the airborne orb's identity,
+            // velocity, position, lineage and flight state are
+            // EXACTLY unchanged; (2) released orb airborne after
+            // clearing/closing complete -> same; (3) travel /
+            // opening / clearing reject Swap directly (travel and
+            // opening are also in allToolsRejected above; clearing
+            // is the flight case above, re-pinned by phase here);
+            // (4) Shuffle/Bomb direct calls reject with any
+            // airborne/unresolved orb, even at seat.
+            if let newborn {
+                newborn.physicsBody?.velocity = CGVector(dx: -9, dy: -287)
+                chain.currentTier = .spark
+                chain.nextTier = .flame
+                chain.rebuildDropperOrb()
+                let posBefore = newborn.position
+                let seatSwap = chain.heldOrbSeated
+                    && chain.swapNextTier()
+                checks["plate_busy_swap_at_seat_chain_newborn_untouched"] =
+                    seatSwap
+                    && chain.currentTier == .flame
+                    && chain.nextTier == .spark
+                    && newborn.parent === chain.world
+                    && newborn.needsFirstContact
+                    && newborn.oneDropID == 99
+                    && newborn.position == posBefore
+                    && newborn.physicsBody?.velocity
+                        == CGVector(dx: -9, dy: -287)
+                    && chain.dropTransactionActive
+                checks["plate_busy_shuffle_bomb_reject_at_seat_airborne"] =
+                    chain.heldOrbSeated
+                    && !chain.shuffleJar()
+                    && chain.bombTarget(at: newborn.position) == nil
+                    && !chain.applyBomb(to: newborn)
+                    && newborn.physicsBody?.velocity
+                        == CGVector(dx: -9, dy: -287)
+            } else {
+                checks["plate_busy_swap_at_seat_chain_newborn_untouched"] = false
+                checks["plate_busy_shuffle_bomb_reject_at_seat_airborne"] = false
+            }
+            // Released-orb flight: drive a real drop through
+            // opening -> clearing (Swap rejected, phase-pinned)
+            // -> closing -> seat, with the orb STILL airborne
+            // (no first contact), then Swap directly.
+            let seat = MergeScene(size: CGSize(width: 393, height: 759))
+            seat.clock = { 900 }
+            seat.prepareIfNeeded()
+            seat.currentTier = .spark
+            seat.nextTier = .ember
+            seat.rebuildDropperOrb()
+            seat.setAimX((seat.jarLeft + seat.jarRight) / 2,
+                         animated: false)
+            let seatAccepted = seat.tapDrop(atX: seat.aimX)
+            seat.updateAimAnimation(dt: 0.2)  // opening -> release
+            let seatFalling = seat.world.children
+                .compactMap { $0 as? BlobNode }
+                .first { $0.needsFirstContact }
+            let clearingPhase = seat.dropPhase
+            let clearingReject = !seat.heldOrbSeated
+                && !seat.swapNextTier()
+            // Move the airborne orb clear of the grip (still no
+            // contact) so clearing can finish, then close.
+            seatFalling?.position.y = seat.floorY + 220
+            seatFalling?.physicsBody?.velocity = CGVector(dx: 5, dy: -410)
+            seat.updateAimAnimation(dt: 0.1)
+            seat.updateAimAnimation(dt: 0.3)
+            seat.currentTier = .spark
+            seat.nextTier = .flame
+            let seatedNow = seat.heldOrbSeated
+            let flightSwap = seat.swapNextTier()
+            checks["plate_busy_swap_rejected_clearing_phase"] =
+                seatAccepted && seatFalling != nil
+                && clearingPhase == .clearing && clearingReject
+            checks["plate_busy_swap_at_seat_flight_velocity_exact"] =
+                seatedNow && flightSwap
+                && seat.dropTransactionActive
+                && seatFalling?.needsFirstContact == true
+                && seatFalling?.parent === seat.world
+                && seatFalling?.physicsBody?.velocity
+                    == CGVector(dx: 5, dy: -410)
+                && seat.currentTier == .flame
+                && !seat.shuffleJar()
         }
         return checks
     }

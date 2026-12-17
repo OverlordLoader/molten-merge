@@ -9,6 +9,10 @@ final class SoundManager {
 
     enum Effect {
         case click
+        /// Busy-tool reject tick (audit2 follow-up): ONE muted
+        /// metallic tick for an intentional tap on a busy plate.
+        /// Never a success cue, never paired with a haptic.
+        case busyTick
         case drop
         case merge(tier: Int, chainStep: Int = 1)
         /// One Drop seat cue (ChatGPT pass 1): low soft thud ~155 Hz,
@@ -48,6 +52,7 @@ final class SoundManager {
     /// Every requested effect (plates/busy audit): acceptance
     /// proves a rejected tool input played no click/cue.
     private(set) var playRequestCount = 0
+    private(set) var busyTickPlayCount = 0
 
     func resetTestHooks() {
         lastMergeChainStep = 0
@@ -85,6 +90,9 @@ final class SoundManager {
             lastPlayedEffectName = "seat"
             seatPlayCount += 1
         case .click: lastPlayedEffectName = "click"
+        case .busyTick:
+            lastPlayedEffectName = "busyTick"
+            busyTickPlayCount += 1
         case .drop: lastPlayedEffectName = "drop"
         case .combo: lastPlayedEffectName = "combo"
         case .prism: lastPlayedEffectName = "prism"
@@ -98,6 +106,13 @@ final class SoundManager {
         case .click:
             // Latch/click: -12 dB (~0.25 amplitude, pass-1 table).
             data = Self.wav(samples: tone(freq: 880, dur: 0.06, amplitude: 0.25))
+        case .busyTick:
+            // Muted metal: two inharmonic partials, 45ms, well
+            // under the click's level — a dull "tock", not a chime.
+            var samples = tone(freq: 1900, dur: 0.045, amplitude: 0.10)
+            let partial = tone(freq: 2630, dur: 0.045, amplitude: 0.05)
+            for i in samples.indices { samples[i] += partial[i] }
+            data = Self.wav(samples: samples)
         case .drop:
             // Soft glassy "plip" falling in pitch. Fall cue at
             // -20 dB (~0.10 amplitude, pass-1 table).

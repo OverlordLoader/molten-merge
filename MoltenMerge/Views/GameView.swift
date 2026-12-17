@@ -533,8 +533,12 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         scene.dropTransactionChanged = { [weak self] busy in
             self?.dropTransactionActive = busy
         }
+        scene.heldOrbSeatedChanged = { [weak self] seated in
+            self?.heldOrbSeated = seated
+        }
         oneDropReady = scene.oneDropReady
         dropTransactionActive = scene.dropTransactionActive
+        heldOrbSeated = scene.heldOrbSeated
         scene.scaleMode = .resizeFill
         scene.theme = activeLevel.id == "classic"
             ? StoreManager.shared.selectedTheme
@@ -579,11 +583,45 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// (travel/opening/flight until first contact — see the
     /// scene for the window and why). Drives the BUSY plates.
     @Published var dropTransactionActive = false
+    /// Held-orb seat, bound from scene.heldOrbSeated (Swap-at-
+    /// seat; the seat edge lands mid-transaction).
+    @Published var heldOrbSeated = true
 
     /// An operation is running that tools must not interrupt: a
     /// drop transaction, Bomb targeting, or a Quench freeze.
     var toolsBusy: Bool {
         dropTransactionActive || isBombTargeting || quenchActive
+    }
+    /// Per-tool busy: board tools (Shuffle/Bomb) wait for the
+    /// whole transaction; Swap only needs the seat (it touches
+    /// held + preview, never an airborne orb — scene audit in
+    /// MergeScene.heldOrbSeated). Bomb targeting / Quench
+    /// freeze lock every tool regardless.
+    func toolBusy(_ tool: JarTool) -> Bool {
+        if isBombTargeting || quenchActive { return true }
+        return tool == .swap ? !heldOrbSeated : dropTransactionActive
+    }
+    private var lastBusyTapAt: [JarTool: Double] = [:]
+    /// INTENTIONAL tap on a busy plate (audit2 follow-up) — the
+    /// only reject that gets a presentation. One muted metallic
+    /// tick, no haptic/success sound/flash/charge, once per
+    /// 300ms per tool. Returns true when the view should also
+    /// run the 60ms / 2pt shake; Reduce Motion keeps the tick
+    /// and omits the movement. Programmatic rejects never call
+    /// this and stay silent (acceptance-pinned).
+    @discardableResult
+    func handleBusyToolTap(
+        _ tool: JarTool,
+        now: Double = Date().timeIntervalSinceReferenceDate
+    ) -> Bool {
+        guard toolPlateState(tool) == .busy else { return false }
+        if let last = lastBusyTapAt[tool],
+           now - last < ToolFeedback.busyTapRateLimit {
+            return false
+        }
+        lastBusyTapAt[tool] = now
+        SoundManager.shared.play(.busyTick)
+        return !effectiveReduceMotion
     }
     /// Input is off for a non-operation reason.
     var toolsDisabled: Bool {
@@ -595,7 +633,7 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     func toolPlateState(_ tool: JarTool) -> ToolPlateState {
         ToolPlateState.live(earned: earnedTools.contains(tool),
                             used: usedTools.contains(tool),
-                            busy: toolsBusy,
+                            busy: toolBusy(tool),
                             disabled: toolsDisabled)
     }
     /// One Drop cue bank, retained for the host's life (ZIP
@@ -1244,14 +1282,24 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         guard earnedTools.contains(tool), toolUsesRemaining(tool) > 0,
               !isGameOver, !showSettings, !showForge, appActive,
               !isBombTargeting, !quenchActive, !isPlayerPaused,
-              let scene, !scene.dropTransactionActive
+              let scene
+        else { return false }
+        // Scene-authoritative window, per tool (not the published
+        // mirrors): Swap needs the seat, board tools need no
+        // transaction at all. A programmatic reject here is
+        // silent — presentation belongs only to the intentional
+        // busy tap (handleBusyToolTap).
+        guard tool == .swap ? scene.heldOrbSeated
+                            : !scene.dropTransactionActive
         else { return false }
         switch tool {
         case .shuffle:
-            scene.shuffleJar()
+            // Charge only on an applied effect (an empty-jar
+            // Shuffle used to spend the charge on a reject).
+            guard scene.shuffleJar() else { return false }
             spendToolUse(tool)
         case .swap:
-            scene.swapNextTier()
+            guard scene.swapNextTier() else { return false }
             spendToolUse(tool)
         case .bomb:
             // Enter target selection; the budget is consumed on confirm,
@@ -2297,6 +2345,13 @@ struct GameView: View {
                             let earned = viewModel.earnedTools
                                 .contains(tool)
                             let used = viewModel.usedTools.contains(tool)
+                            if viewModel.toolPlateState(tool) == .busy {
+                                // Intentional busy tap: bounded
+                                // reject presentation only. The use
+                                // is never attempted here, and the
+                                // guards would refuse it anyway.
+                                return viewModel.handleBusyToolTap(tool)
+                            }
                             if !earned {
                                 SoundManager.shared.play(.click)
                                 Haptics.selection()
@@ -2310,6 +2365,7 @@ struct GameView: View {
                             } else if !used {
                                 _ = viewModel.useTool(tool)
                             }
+                            return false
                         })
                 }
                 #if DEBUG

@@ -142,11 +142,19 @@ struct KitPressStyle: ButtonStyle {
     /// Physical plate rect inside the label frame, in points.
     var flashRect: CGRect
     var cut: CGFloat = 14
+    /// Busy plates receive the tap (reject presentation) but
+    /// must never dip or flash like a success.
+    var pressEnabled: Bool = true
+    /// DEBUG capture only: render the production pressed branch
+    /// without a touch (isPressed cannot be set externally).
+    var forcedPressed: Bool = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let pressed = forcedPressed
+            || (pressEnabled && configuration.isPressed)
+        return configuration.label
             .overlay(alignment: .topLeading) {
-                if configuration.isPressed {
+                if pressed {
                     flashShape
                         .frame(width: flashRect.width,
                                height: flashRect.height)
@@ -154,13 +162,18 @@ struct KitPressStyle: ButtonStyle {
                         .allowsHitTesting(false)
                 }
             }
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .scaleEffect(pressed ? 0.97 : 1)
             // Pass-1 forge-plate press state: pressed plates dip
             // translateY +2pt over 70ms (the scale/flash above are
-            // the pre-existing r23 states, kept).
-            .offset(y: configuration.isPressed ? 2 : 0)
-            .animation(.easeOut(duration: 0.07),
-                       value: configuration.isPressed)
+            // the pre-existing r23 states, kept). Audit2
+            // follow-up: the RETURN duration is the switchable
+            // A/B (70ms current vs 110ms, ToolFeedback) — down
+            // and return are no longer forced equal.
+            .offset(y: pressed ? 2 : 0)
+            .animation(.easeOut(duration: pressed
+                ? ToolFeedback.pressDownDuration
+                : ToolFeedback.pressReturnDuration()),
+                       value: pressed)
     }
 
     @ViewBuilder private var flashShape: some View {
@@ -382,6 +395,23 @@ struct DesignChainPill: View {
 /// button whose label is the whole visible plate, with a
 /// disjoint physical hit rect (spill excluded). Used tools
 /// render the locked plate dimmed with a check.
+/// Busy-reject shake: one full sine over the animation, so
+/// travel 0->1 in 60ms gives +2pt -> -2pt -> 0 and can never
+/// exceed ToolFeedback.busyShakeMaxOffset.
+struct BusyShakeEffect: GeometryEffect {
+    var travel: CGFloat
+    var animatableData: CGFloat {
+        get { travel }
+        set { travel = newValue }
+    }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let x = ToolFeedback.busyShakeMaxOffset
+            * sin(travel * 2 * .pi)
+        return ProjectionTransform(
+            CGAffineTransform(translationX: x, y: 0))
+    }
+}
+
 struct DesignBottomChromeView: View {
     var variant: LevelVariant
     var screenWidth: CGFloat
@@ -391,7 +421,11 @@ struct DesignBottomChromeView: View {
     /// more than one); caption shows READY xN when N > 1.
     var usesRemaining: (JarTool) -> Int = { _ in 1 }
     var accessibilityLabel: (JarTool) -> String
-    var action: (JarTool) -> Void
+    /// Returns true ONLY when an intentional busy tap earned the
+    /// shake presentation (rate limit + Reduce Motion decided
+    /// by the view model). Every other tap returns false.
+    var action: (JarTool) -> Bool
+    @State private var shakeTravel: [JarTool: CGFloat] = [:]
 
     var body: some View {
         GeometryReader { geo in
@@ -450,7 +484,12 @@ struct DesignBottomChromeView: View {
                          width: hitPx.width * scale,
                          height: hitPx.height * scale)
         return Button {
-            action(tool)
+            if action(tool) {
+                withAnimation(.linear(
+                    duration: ToolFeedback.busyShakeDuration)) {
+                    shakeTravel[tool, default: 0] += 1
+                }
+            }
         } label: {
             ZStack {
                 if let image = KitLayout.image(theme: variant.kind,
@@ -521,11 +560,20 @@ struct DesignBottomChromeView: View {
                 x: hit.minX, y: hit.minY,
                 width: hit.width, height: hit.height)))
         }
-        .buttonStyle(KitPressStyle(silhouette: .octagon,
-                                   flashRect: hit, cut: 14 * scale))
+        .buttonStyle(KitPressStyle(
+            silhouette: .octagon, flashRect: hit, cut: 14 * scale,
+            pressEnabled: toolState != .busy,
+            forcedPressed: DesignKit.platePressRequested
+                && tool == .shuffle && toolState == .ready))
+        .modifier(BusyShakeEffect(travel: shakeTravel[tool] ?? 0))
+        // DEBUG rejected capture: shake held at its maximum.
+        .offset(x: DesignKit.plateRejectedRequested
+            && tool == .shuffle && toolState == .busy
+            ? ToolFeedback.busyShakeMaxOffset : 0)
         .animation(.easeInOut(duration: 0.2), value: toolState)
-        // Busy/disabled/used plates take no tap at all, so a
-        // rejected tool input can never click, buzz, or dip.
+        // Disabled/used take no tap. Busy DOES (reject
+        // presentation only; guards stay authoritative, no
+        // dip/flash via pressEnabled above).
         .disabled(!toolState.acceptsTap)
         .position(x: origin.x + centrePx.x * scale,
                   y: origin.y + centrePx.y * scale)

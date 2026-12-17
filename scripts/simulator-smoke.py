@@ -202,6 +202,19 @@ REQUIRED_CHECKS = {
         "plate_busy_plates_busy_during_quench",
         "plate_busy_locked_disabled_exhausted_distinguishable",
         "plate_busy_debug_replay_frame_constrained",
+        # Audit2 follow-up (Dec 17): intentional busy tap,
+        # silent programmatic rejects, press-return switch,
+        # Swap-at-seat direct + VM calls.
+        "plate_busy_intentional_tap_tick_shake_rate_limited",
+        "plate_busy_programmatic_reject_no_presentation",
+        "plate_busy_reduce_motion_tick_only",
+        "plate_busy_ready_tap_no_reject_feedback",
+        "plate_busy_press_return_switch_70_110",
+        "plate_busy_vm_swap_at_seat_airborne_untouched",
+        "plate_busy_swap_at_seat_chain_newborn_untouched",
+        "plate_busy_shuffle_bomb_reject_at_seat_airborne",
+        "plate_busy_swap_rejected_clearing_phase",
+        "plate_busy_swap_at_seat_flight_velocity_exact",
     },
     "intro_": {
         "intro_story_bounded_and_flow_completes",
@@ -284,6 +297,9 @@ def main():
                 "-configuration", "Debug", "-sdk", "iphonesimulator",
                 "-destination", "generic/platform=iOS Simulator", "-derivedDataPath",
                 ".ai/tmp/simulator-build", "-jobs", "2", "CODE_SIGNING_ALLOWED=NO",
+                # CI never reads the index store; building it is
+                # pure wall time (audit2 follow-up timing pass).
+                "COMPILER_INDEX_STORE_ENABLE=NO",
                 "ONLY_ACTIVE_ARCH=NO", "build",
             ], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=1000)
         app = Path(".ai/tmp/simulator-build/Build/Products/Debug-iphonesimulator/MoltenMerge.app")
@@ -362,7 +378,7 @@ def main():
         # flame). Both are staged AFTER the report is written (see
         # NativeAcceptance) because the harness screenshots ~4s after the
         # rewrite, long after the 1.4s chain window would lapse.
-        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald", "grip-spark", "grip-ember", "grip-flame", "grip-ruby", "grip-gold-spark", "grip-gold-ruby", "demo", "level-violet-fever", "chain-left", "anim", "danger-grace", "intro", "intro-3", "guidance-0", "guidance-3", "tap-drop", "one-drop", "one-drop-drop-center", "one-drop-drop-left", "one-drop-drop-heavy-center", "one-drop-prod", "one-drop-prod-center", "plate-busy"):
+        for screen in ("settings", "forge", "modes", "rush", "rescue", "gameover", "fired-forge", "chain", "chain-hot", "codex", "fired-forge-gold", "fired-forge-frost", "density-gate-gold", "density-gate-frost", "density-gate-classic", "near-danger", "design-kit-classic", "design-kit-gold", "design-kit-frost", "design-kit-emerald", "grip-spark", "grip-ember", "grip-flame", "grip-ruby", "grip-gold-spark", "grip-gold-ruby", "demo", "level-violet-fever", "chain-left", "anim", "danger-grace", "intro", "intro-3", "guidance-0", "guidance-3", "tap-drop", "one-drop", "one-drop-drop-center", "one-drop-drop-left", "one-drop-drop-heavy-center", "one-drop-prod", "one-drop-prod-center", "plate-busy", "plate-press", "plate-rejected", "plate-disabled"):
             terminate_app(device_id, bundle, pid)
             relaunch_report = container / "Documents" / "acceptance-relaunch.json"
             before_ns = relaunch_report.stat().st_mtime_ns if relaunch_report.exists() else 0
@@ -579,7 +595,11 @@ def main():
                         and len(areport.get("mergeCycleTimes", [])) >= 1
                         and len(areport.get("timeline", [])) >= 20):
                     raise RuntimeError(
-                        f"Anim merge sequence phases incomplete: {phases}")
+                        f"Anim merge sequence phases incomplete: {phases} "
+                        f"sampled={areport.get('maxNewbornScaleSampled')} "
+                        f"rendered={areport.get('maxNewbornScaleRendered')} "
+                        f"actionBoundary={areport.get('maxNewbornScaleActionBoundary')} "
+                        f"maxFrameGap={areport.get('maxFrameGapSeconds')}")
                 # Burst capture spanning more than one 3.0s
                 # cycle (24 x 0.15s), then a contact sheet:
                 # frames are selected by MEASURED centre-region

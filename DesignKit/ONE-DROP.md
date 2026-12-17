@@ -919,3 +919,50 @@ ready plate drained (saturation 0.12) + BUSY caption, tap-disabled;
 DISABLED = muted 0.45 + caption; USED and LOCKED keep their art and
 identity even mid-operation. Pressed remains the +2 pt dip
 transform. Keys: `plate_busy_*` (16), capture `--show-plate-busy`.
+
+**Audit2 follow-up (Dec 17 2026, Muse native lane).** Supersedes
+two sentences above: busy plates are no longer tap-disabled, and
+Swap has a seat exception.
+
+- *Anim pop measurement.* Failed run 50041255114's retained
+  timeline proves harness aliasing, not a missing pop: merge at
+  0.068 s, samples at ~33 ms with 65-84 ms stalls, max sampled
+  newbornScale 1.0372, glow 0.35 — no presented frame landed in
+  the >1.04 window, and update() sampling lags action evaluation
+  by a frame. Threshold and pop tuning unchanged. Now: an
+  every-frame didEvaluateActions rendered-peak tracker (no 20 ms
+  gate) plus an SKAction.run boundary inside the production
+  rebound->land sequence reading the visual's live xScale. The
+  boundary record fires only if the real sequence ran in a
+  presented scene and records whatever the rebound actually
+  reached (a 1.02 retune would fail >1.04). Report exports
+  sampled/rendered/action-boundary peaks and max frame gap
+  separately. A rendered peak alone can still be jumped over by
+  a stall longer than the window; that is exactly why the
+  boundary witness exists.
+- *Busy-tap feedback.* Intentional tap on a BUSY plate: 60 ms
+  lateral shake, max 2 pt, ONE muted metallic tick, no success
+  haptic/sound/flash/dip/charge, once per 300 ms per tool. Reduce
+  Motion: tick only. Programmatic rejects: no presentation.
+  Busy plates receive taps; view-model + scene guards stay
+  authoritative. Press-return A/B 70 ms (default) vs 110 ms via
+  `--press-return-110`; neither assumed winner, CI cannot record
+  it (simctl screenshots take seconds), device decides.
+- *Swap-at-seat.* Seat = no pending request, no actuator phase
+  (opening/clearing/closing done, grip rebuilt and closed), no
+  requestID, visible held orb. Swap touches only held + preview
+  tiers and grip contents, so it is allowed while a drop-owned
+  orb or chain newborn is airborne; Shuffle/Bomb/Quench keep the
+  full transaction guard. Direct-call acceptance pins airborne
+  identity/velocity exact. Shuffle/Swap now charge only on an
+  applied effect.
+- *Captures.* plate-busy (real), plate-press (production press
+  style, touch forced — SwiftUI isPressed is not settable),
+  plate-rejected (busy, shake held at +2 pt max), plate-disabled
+  (real pause), one-drop-drop-center (constrained Replay).
+  Recordings of 60-110 ms feedback are not possible in this CI
+  harness; no frame sequence can resolve them at simctl latency.
+- *CI time.* Prior green 58m47s in a 60m cap; both Dec 17
+  timeouts cancelled inside the single smoke step. Index store
+  off, cap 90m with the measured split in the workflow comment.
+  No checks or captures cut.

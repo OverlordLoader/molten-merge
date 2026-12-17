@@ -771,6 +771,42 @@ struct HUDParams: Equatable {
     static let standard = HUDParams()
 }
 
+/// Tool-plate feedback contract (audit2 follow-up, Dec 17
+/// 2026). Intentional tap on a BUSY tool: one 60ms lateral
+/// shake, max 2pt, plus ONE muted metallic tick — no success
+/// haptic, sound, flash, dip, or charge — rate-limited to once
+/// per 300ms per tool. Reduce Motion omits the movement and
+/// keeps the tick only (the answer must not vanish entirely).
+/// Programmatic rejects (direct useTool/scene calls) get NO
+/// presentation at all: only the view's intentional-tap path
+/// calls GameViewModel.handleBusyToolTap.
+///
+/// Press-return A/B: press-down stays 70ms; the RETURN is
+/// switchable 70ms (current) vs 110ms via --press-return-110
+/// (DEBUG launch argument) for on-device comparison. Neither
+/// is assumed the winner. CI cannot record the comparison:
+/// simctl screenshots take seconds each (measured in the
+/// chain-capture notes), so a 70-vs-110ms return is below one
+/// capture interval — acceptance pins the constants and the
+/// switch, the feel call needs a device.
+enum ToolFeedback {
+    static let busyShakeDuration: Double = 0.060
+    static let busyShakeMaxOffset: CGFloat = 2
+    static let busyTapRateLimit: Double = 0.300
+    static let pressDownDuration: Double = 0.070
+    static let pressReturnCandidates: [Double] = [0.070, 0.110]
+    static func pressReturnDuration(
+        arguments: [String] = ProcessInfo.processInfo.arguments
+    ) -> Double {
+        #if DEBUG
+        return arguments.contains("--press-return-110")
+            ? 0.110 : 0.070
+        #else
+        return 0.070
+        #endif
+    }
+}
+
 enum ToolPlateState: String, Equatable {
     case ready
     case locked
@@ -801,14 +837,20 @@ enum ToolPlateState: String, Equatable {
         return .ready
     }
 
-    /// Whether the plate accepts a tool-use tap. Locked stays
-    /// tappable (the tap explains the earning rule; it is not a
-    /// rejected tool use); busy/disabled/used are SwiftUI-
-    /// disabled, so no click or haptic can fire on them.
+    /// Whether the plate receives taps at all. Locked explains
+    /// its earning rule; BUSY is deliberately NOT SwiftUI-
+    /// disabled (audit2 follow-up): an intentional tap on a
+    /// busy tool must be detectable so it can answer with the
+    /// bounded reject presentation (60ms shake + one muted
+    /// tick, ToolFeedback) — .disabled swallowed it silently.
+    /// Receiving the tap is not accepting the USE: the view
+    /// model and scene guards stay authoritative and a busy
+    /// tap never effects, charges, or fires success feedback.
+    /// Disabled/used remain SwiftUI-disabled.
     var acceptsTap: Bool {
         switch self {
-        case .ready, .pressed, .locked: return true
-        case .busy, .disabled, .used: return false
+        case .ready, .pressed, .locked, .busy: return true
+        case .disabled, .used: return false
         }
     }
 
@@ -1253,6 +1295,40 @@ enum DesignKit {
         #if DEBUG
         return ProcessInfo.processInfo.arguments
             .contains("--show-plate-busy")
+        #else
+        return false
+        #endif
+    }
+
+    /// Plate-state capture routes (DEBUG only, audit2
+    /// follow-up). Press: tools READY, Shuffle rendered through
+    /// the real KitPressStyle with its pressed branch forced
+    /// (SwiftUI Button isPressed cannot be set externally and
+    /// simctl has no touch injection here — the style code path
+    /// is production, the touch is not; labelled as such).
+    /// Rejected: the busy transaction with Shuffle's shake HELD
+    /// at its +2pt maximum (a 60ms shake cannot be caught by a
+    /// seconds-latency screenshot). Disabled: real player pause.
+    static var platePressRequested: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments
+            .contains("--show-plate-press")
+        #else
+        return false
+        #endif
+    }
+    static var plateRejectedRequested: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments
+            .contains("--show-plate-rejected")
+        #else
+        return false
+        #endif
+    }
+    static var plateDisabledRequested: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments
+            .contains("--show-plate-disabled")
         #else
         return false
         #endif

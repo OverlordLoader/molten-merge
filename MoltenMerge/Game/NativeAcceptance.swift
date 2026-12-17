@@ -1989,6 +1989,15 @@ enum NativeAcceptance {
             modeToolVM.cancelBomb()
             checks["tool_modes_exclusive_during_bomb"] = exclusiveDuringBomb
                 && !modeToolVM.isBombTargeting && modeToolVM.usedTools.isEmpty
+            // Audit2 follow-up: Shuffle charges only on an
+            // applied effect, so the jar needs a real orb (the
+            // old check shuffled an EMPTY jar and still spent).
+            modeToolScene.restore(RunSnapshot(
+                score: 0, current: .spark, next: .ember,
+                gameOver: false, continueUsed: false,
+                isNewBest: false,
+                blobs: [.init(tier: .ember, x: 0.5, y: 0.1,
+                              vx: 0, vy: 0)]))
             checks["modes_tools_earned_only_by_play"] = toolUnearnedFails
                 && modeToolVM.earnedTools == Set([.swap, .shuffle, .bomb])
                 && bombEnterOk && bombCancelCostsNothing
@@ -2239,7 +2248,7 @@ enum NativeAcceptance {
                     < ToolPlateState.disabled.plateSaturation
                 && ToolPlateState.disabled.plateSaturation
                     < ToolPlateState.used.plateSaturation
-                && !ToolPlateState.busy.acceptsTap
+                && ToolPlateState.busy.acceptsTap  // reject tap detectable
                 && !ToolPlateState.disabled.acceptsTap
                 && !ToolPlateState.used.acceptsTap
                 && ToolPlateState.ready.acceptsTap
@@ -2252,6 +2261,103 @@ enum NativeAcceptance {
                 && OneDropDebugOverlay.replayFrameSize.height <= 40
                 && OneDropDebugOverlay.replayFrameSize.width
                     < 393 / 2
+            // AUDIT2 FOLLOW-UP (Dec 17): intentional busy tap vs
+            // programmatic reject, rate limit, Reduce Motion,
+            // press-return switch, and Swap-at-seat at the VM.
+            do {
+                let fbSuite = "moltenmerge.acceptance.plates.feedback.\(UUID().uuidString)"
+                let fbDefaults = UserDefaults(suiteName: fbSuite)!
+                defer { fbDefaults.removePersistentDomain(forName: fbSuite) }
+                let fbVM = GameViewModel(defaults: fbDefaults)
+                let fbScene = fbVM.scene(for: CGSize(width: 393, height: 759))
+                fbVM.mergeScene(fbScene, didMerge: .tier(.ruby))
+                fbVM.mergeScene(fbScene, didMerge: .tier(.star))
+                fbVM.mergeScene(fbScene, didMerge: .supernova)
+                fbScene.restore(RunSnapshot(
+                    score: 0, current: .spark, next: .flame,
+                    gameOver: false, continueUsed: false,
+                    isNewBest: false,
+                    blobs: [.init(tier: .ember, x: 0.5, y: 0.1,
+                                  vx: 0, vy: 0)]))
+                let fbLayout = fbScene.playLayout
+                fbScene.setAimX(fbLayout.left + 60, animated: false)
+                _ = fbScene.tapDrop(atX: fbLayout.right - 60)
+                let busyNow = fbVM.toolPlateState(.shuffle) == .busy
+                    && fbVM.toolPlateState(.swap) == .busy
+                // Programmatic rejects: NO presentation at all.
+                let snd0 = SoundManager.shared.playRequestCount
+                let hap0 = Haptics.requestCount
+                let tick0 = SoundManager.shared.busyTickPlayCount
+                let prog = !fbVM.useTool(.shuffle)
+                    && !fbVM.useTool(.swap)
+                    && SoundManager.shared.playRequestCount == snd0
+                    && Haptics.requestCount == hap0
+                // Intentional tap: shake earned + exactly ONE tick,
+                // no haptic, no charge, transaction kept.
+                let shake1 = fbVM.handleBusyToolTap(.shuffle, now: 1000)
+                let oneTick = SoundManager.shared.busyTickPlayCount
+                        == tick0 + 1
+                    && SoundManager.shared.playRequestCount == snd0 + 1
+                    && Haptics.requestCount == hap0
+                    && fbVM.toolUsesRemaining(.shuffle) == 1
+                    && fbScene.dropTransactionActive
+                // Rate limit: inside 300ms nothing; at 300ms again.
+                let limited = !fbVM.handleBusyToolTap(.shuffle, now: 1000.2)
+                    && SoundManager.shared.busyTickPlayCount == tick0 + 1
+                let again = fbVM.handleBusyToolTap(.shuffle, now: 1000.3)
+                    && SoundManager.shared.busyTickPlayCount == tick0 + 2
+                // Per-tool: Swap's first tap is not Shuffle's limit.
+                let perTool = fbVM.handleBusyToolTap(.swap, now: 1000.31)
+                // Reduce Motion: tick only, no movement returned.
+                fbVM.reduceMotionOverride = true
+                let rmTick = SoundManager.shared.busyTickPlayCount
+                let rm = !fbVM.handleBusyToolTap(.shuffle, now: 1001)
+                    && SoundManager.shared.busyTickPlayCount == rmTick + 1
+                fbVM.reduceMotionOverride = false
+                checks["plate_busy_intentional_tap_tick_shake_rate_limited"] =
+                    busyNow && shake1 && oneTick && limited && again
+                    && perTool
+                    && ToolFeedback.busyShakeDuration == 0.060
+                    && ToolFeedback.busyShakeMaxOffset == 2
+                    && ToolFeedback.busyTapRateLimit == 0.300
+                checks["plate_busy_programmatic_reject_no_presentation"] =
+                    prog
+                checks["plate_busy_reduce_motion_tick_only"] = rm
+                // A ready plate never answers as busy.
+                fbScene.cancelOneDrop()
+                let tickReady = SoundManager.shared.busyTickPlayCount
+                checks["plate_busy_ready_tap_no_reject_feedback"] =
+                    fbVM.toolPlateState(.shuffle) == .ready
+                    && !fbVM.handleBusyToolTap(.shuffle, now: 1002)
+                    && SoundManager.shared.busyTickPlayCount == tickReady
+                checks["plate_busy_press_return_switch_70_110"] =
+                    ToolFeedback.pressReturnCandidates == [0.070, 0.110]
+                    && ToolFeedback.pressReturnDuration(arguments: []) == 0.070
+                    && ToolFeedback.pressReturnDuration(
+                        arguments: ["--press-return-110"]) == 0.110
+                    && ToolFeedback.pressDownDuration == 0.070
+                // Swap-at-seat through the VM: airborne drop-owned
+                // orb (staged flight), seat idle -> Swap READY and
+                // usable with charge; Shuffle/Bomb BUSY + rejected.
+                let flying = fbScene.stageAirborneOrbForAcceptance()
+                let seatPlates = fbScene.heldOrbSeated
+                    && fbScene.dropTransactionActive
+                    && fbVM.toolPlateState(.swap) == .ready
+                    && fbVM.toolPlateState(.shuffle) == .busy
+                    && fbVM.toolPlateState(.bomb) == .busy
+                let vmSwap = fbVM.useTool(.swap)
+                checks["plate_busy_vm_swap_at_seat_airborne_untouched"] =
+                    seatPlates && vmSwap
+                    && flying.parent != nil
+                    && flying.needsFirstContact
+                    && flying.oneDropID == 4242
+                    && flying.physicsBody?.velocity
+                        == CGVector(dx: 3, dy: -360)
+                    && fbVM.toolUsesRemaining(.swap) == 0
+                    && !fbVM.useTool(.shuffle)
+                    && !fbVM.useTool(.bomb)
+                    && fbVM.toolUsesRemaining(.shuffle) == 1
+            }
             checks["rescue_rush_achievements_time_based"] = Achievement.byID("rescue-3min")!.isUnlocked(AchievementStats(bestRescueTime: 0)) == false
                 && Achievement.byID("rescue-3min")!.isUnlocked(AchievementStats(bestRescueTime: 150)) == true
                 && Achievement.byID("rescue-90s")!.isUnlocked(AchievementStats(bestRescueTime: 150)) == false
@@ -4130,7 +4236,10 @@ enum NativeAcceptance {
             || DesignKit.animRequested
             || DesignKit.oneDropRequested
                 || DesignKit.chainLeftRequested
-                || DesignKit.plateBusyRequested {
+                || DesignKit.plateBusyRequested
+                || DesignKit.platePressRequested
+                || DesignKit.plateRejectedRequested
+                || DesignKit.plateDisabledRequested {
             StoreManager.shared.selectTheme(.classic)
             liveScene.applyTheme(.classic)
             live.startClassicRun()
@@ -4299,7 +4408,21 @@ enum NativeAcceptance {
             live.applyDemoMode()
             live.setAppActive(true)
         }
-        if DesignKit.plateBusyRequested {
+            if DesignKit.platePressRequested
+                || DesignKit.plateDisabledRequested {
+                // READY plates (press: Shuffle forced through the
+                // production KitPressStyle branch; disabled: real
+                // player pause over the same ready grant).
+                live.showSettings = false
+                live.showForge = false
+                live.applyDemoMode()
+                live.setAppActive(true)
+                if DesignKit.plateDisabledRequested {
+                    live.isPlayerPaused = true
+                }
+            }
+            if DesignKit.plateBusyRequested
+                || DesignKit.plateRejectedRequested {
             // BUSY plates, production derivation: every tool
             // earned (demo grant), a real accepted tap travelling
             // to the far column, scene frozen mid-transaction so
