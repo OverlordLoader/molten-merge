@@ -3509,6 +3509,12 @@ extension MergeScene {
         }
     }
 
+    /// Pass-3 follow-up (G2) diagnostics: measured sweep minima
+    /// from the prong-clearance sweep inside regressionChecks,
+    /// surfaced verbatim in the acceptance report (prong_sweep)
+    /// so a failing combo exports its numbers, not just a Bool.
+    static var prongSweepMinima: [String: Double] = [:]
+
     static func regressionChecks() -> [String: Bool] {
         var checks: [String: Bool] = [:]
         let scene = MergeScene(size: CGSize(width: 393, height: 759))
@@ -4224,6 +4230,12 @@ extension MergeScene {
                             openingGaps.append(gap)
                         }
                     }
+                    Self.prongSweepMinima[
+                        "\(kindName)_\(tier.name.lowercased())_open_min"]
+                        = openingGaps.min() ?? -999
+                    Self.prongSweepMinima[
+                        "\(kindName)_\(tier.name.lowercased())_release"]
+                        = openingGaps.last ?? -999
                     checks["one_drop_prong_sweep_\(kindName)_\(tier.name.lowercased())"] =
                         openingGaps.count == openFractions.count
                         && (openingGaps.min() ?? -999) > tolerance
@@ -4252,6 +4264,8 @@ extension MergeScene {
                     probe.dropperNode, fraction: 0)
                 let nextTolerance = -0.25
                     * Double(BlobTier.spark.radius)
+                Self.prongSweepMinima["\(kindName)_regrip_min"]
+                    = closingGaps.min() ?? -999
                 checks["one_drop_prong_sweep_\(kindName)_regrip"] =
                     closingGaps.count == closeFractions.count
                     && (closingGaps.min() ?? -999) > nextTolerance

@@ -3732,6 +3732,9 @@ enum NativeAcceptance {
         if let densityGateReport { report["density_gate"] = densityGateReport }
         if !fallGradeReport.isEmpty { report["fall_grades"] = fallGradeReport }
         if !actuatorABReport.isEmpty { report["actuator_ab"] = actuatorABReport }
+        if !MergeScene.prongSweepMinima.isEmpty {
+            report["prong_sweep"] = MergeScene.prongSweepMinima
+        }
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let name = relaunch ? "acceptance-relaunch.json" : "acceptance.json"
         do {
