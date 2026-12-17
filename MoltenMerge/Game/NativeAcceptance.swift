@@ -1424,6 +1424,43 @@ enum NativeAcceptance {
                                    isNewBest: false).blobs.count == 1
         }
 
+        // Hermes correction: a killed Daily was not just
+        // replayed, it stopped BEING a Daily (identity and
+        // seed were never persisted). Relaunched, it is still
+        // today's Daily and its result still credits.
+        do {
+            let (defaults, vm, scene) = fresh()
+            vm.startDailyChallenge()
+            _ = scene.debugDrawDropTiers(4)
+            vm.saveRun()
+            let (vm2, scene2) = relaunch(defaults)
+            let stillDaily = vm2.isDailyRun
+                && vm2.dailySeed == vm.dailySeed
+            scene2.restore(fixture(score: 3_000, gameOver: true,
+                                   blobs: [orb(.ruby, 0.5, 0.2)]))
+            vm2.mergeSceneDidEnd(scene2)
+            checks["persistence_daily_identity_and_credit_survive"] =
+                stillDaily
+                && vm2.dailyResults[DailyChallenge.todayKey()] == 3_000
+                && vm2.dailyStreak == 1
+        }
+
+        // Hermes correction: settlement re-evaluated quest
+        // completion after relaunch. The persisted ledger
+        // makes a relaunched game over already-settled, so
+        // score Embers and the completed quest pay once.
+        do {
+            let (defaults, vm, scene) = fresh()
+            scene.restore(fixture(score: 10_000, gameOver: true,
+                                  blobs: [orb(.ruby, 0.5, 0.2)]))
+            vm.mergeSceneDidEnd(scene)
+            let embers = vm.embers, xp = vm.forgeXP
+            let (vm2, scene2) = relaunch(defaults)
+            for _ in 0..<5 { vm2.mergeSceneDidEnd(scene2) }
+            checks["persistence_settle_quests_not_reevaluated"] =
+                vm2.embers == embers && vm2.forgeXP == xp
+        }
+
         // Corrupt save: payload preserved, notice shown, best
         // retained (the pre-audit behaviour, pinned).
         do {
