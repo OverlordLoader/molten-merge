@@ -1348,6 +1348,82 @@ enum NativeAcceptance {
                     == JarTool.allCases.count
         }
 
+        // Exit after commit, before acknowledgement: the
+        // journal's writes and id landed, the clear never
+        // happened. Recovery recognises the transaction,
+        // credits land once, and the stable merge receipt is
+        // in the saved run.
+        do {
+            let (defaults, vm, scene) = fresh()
+            scene.restore(fixture(blobs: flamePair()))
+            vm.saveRun()
+            vm.debugTransactionFault = .stopAfterApplyBeforeClear
+            _ = scene.debugMergeFirstTouchingPair()
+            let embers = vm.embers, xp = vm.forgeXP, score = vm.score
+            let (vm2, scene2) = relaunch(defaults)
+            let pile = scene2.snapshot(continueUsed: false,
+                                       isNewBest: false).blobs
+            checks["persistence_commit_before_ack_retry_deduped"] =
+                score > 0 && vm2.embers == embers
+                && vm2.forgeXP == xp && vm2.score == score
+                && pile.count == 1 && pile.first?.tier == .ruby
+                && defaults.data(
+                    forKey: MergeGame.persistenceJournalKey) == nil
+                && (savedRun(defaults)?.receipts ?? []).contains {
+                    $0.hasSuffix("/merge/1") }
+        }
+
+        // Twenty Continue attempts and twenty settle retries
+        // pay the delta exactly once.
+        do {
+            let (defaults, vm, scene) = fresh()
+            scene.restore(fixture(score: 5_000, gameOver: true,
+                                  blobs: [orb(.ruby, 0.5, 0.2)]))
+            vm.mergeSceneDidEnd(scene)
+            let embers = vm.embers, xp = vm.forgeXP
+            let (vm2, scene2) = relaunch(defaults)
+            for _ in 0..<20 { vm2.continueAfterReward() }
+            scene2.restore(fixture(score: 7_000, gameOver: true,
+                                   blobs: [orb(.ruby, 0.5, 0.2)]))
+            for _ in 0..<20 { vm2.mergeSceneDidEnd(scene2) }
+            let (vm3, _) = relaunch(defaults)
+            checks["persistence_repeated_continue_pays_once"] =
+                vm2.embers == embers + 20 && vm2.forgeXP == xp + 20
+                && vm3.embers == embers + 20
+                && vm3.forgeXP == xp + 20
+        }
+
+        // The same journal replayed 48 times (retry storm
+        // after a lost acknowledgement) lands once: the first
+        // launch applies it, the other 47 recognise its id.
+        // True parallel writers cannot be simulated here — the
+        // app is one MainActor process with no extension
+        // sharing these defaults, so sequential replay is the
+        // strongest retry the native store can receive.
+        do {
+            let (defaults, vm, scene) = fresh()
+            scene.restore(fixture(blobs: flamePair()))
+            vm.saveRun()
+            vm.debugTransactionFault = .stopAfterJournal
+            _ = scene.debugMergeFirstTouchingPair()
+            let embers = vm.embers, xp = vm.forgeXP, score = vm.score
+            let journal = defaults.data(
+                forKey: MergeGame.persistenceJournalKey)
+            for _ in 0..<48 {
+                if let journal {
+                    defaults.set(journal,
+                                 forKey: MergeGame.persistenceJournalKey)
+                }
+                _ = GameViewModel(defaults: defaults)
+            }
+            let (vm2, scene2) = relaunch(defaults)
+            checks["persistence_journal_replay_48x_idempotent"] =
+                journal != nil && vm2.embers == embers
+                && vm2.forgeXP == xp && vm2.score == score
+                && scene2.snapshot(continueUsed: false,
+                                   isNewBest: false).blobs.count == 1
+        }
+
         // Corrupt save: payload preserved, notice shown, best
         // retained (the pre-audit behaviour, pinned).
         do {

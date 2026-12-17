@@ -630,6 +630,20 @@ struct RunSnapshot: Codable {
     /// target only fires on the creating merge, so losing this
     /// flag could lose the target for the whole run.
     var levelTargetMet: Bool? = nil
+    /// Stable logical identity of this run, the last logical
+    /// event serial dealt in it, and the receipts of the
+    /// transactions already applied (newest 64). Event ids are
+    /// derived, never random — "<runID>/merge/<serial>",
+    /// "<runID>/settle/<n>", "<runID>/continue/1" — and the
+    /// serial only advances inside the journal that carries
+    /// the event, so a kill before the journal re-deals the
+    /// SAME id on retry and a kill after it finds the receipt.
+    /// Receipts ride inside the snapshot, which rides inside
+    /// the journal: receipt + checkpoint + wallet + tools are
+    /// one atomic unit, never a subset.
+    var runID: String? = nil
+    var eventSerial: Int? = nil
+    var receipts: [String]? = nil
 
     var isValid: Bool {
         guard (1...2).contains(version) && score >= 0 && score <= 1_000_000_000 && blobs.count <= 500
@@ -689,6 +703,10 @@ struct RunSnapshot: Codable {
                   (0...10_000).contains(chain.shuffleUses)
             else { return false }
         }
+        guard (0...1_000_000).contains(eventSerial ?? 0),
+              (receipts?.count ?? 0) <= 64,
+              (runID?.count ?? 0) <= 64
+        else { return false }
         return true
     }
 }

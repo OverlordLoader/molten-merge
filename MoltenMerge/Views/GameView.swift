@@ -381,12 +381,25 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     // fsync-proven power-loss guarantee.
     private var transactionDepth = 0
     private var pendingWrites: [String: PersistedValue] = [:]
+    /// Stable logical run identity + event receipts (see
+    /// RunSnapshot.runID). The serial is only ever advanced
+    /// in memory and persisted by the journal carrying that
+    /// event, which is what makes the ids stable across a
+    /// kill-and-retry.
+    private var runID = UUID().uuidString
+    private var eventSerial = 0
+    private var appliedReceipts: [String] = []
+    private var transactionEventIDs: [String] = []
     #if DEBUG
     /// Acceptance fault injection: simulate a hard kill at an
     /// exact transaction boundary (consumed by one commit).
     enum DebugTransactionFault {
         case dropBeforeJournal
         case stopAfterJournal
+        /// Exit after commit, before acknowledgement: writes
+        /// and the last-transaction id landed, the journal
+        /// was never cleared.
+        case stopAfterApplyBeforeClear
     }
     var debugTransactionFault: DebugTransactionFault?
     #endif
@@ -415,8 +428,12 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         }
     }
 
-    private func beginPersistenceTransaction() {
+    private func beginPersistenceTransaction(eventID: String? = nil) {
         transactionDepth += 1
+        if let eventID, !appliedReceipts.contains(eventID),
+           !transactionEventIDs.contains(eventID) {
+            transactionEventIDs.append(eventID)
+        }
     }
 
     private func commitPersistenceTransaction() {
@@ -426,6 +443,16 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // the merge that cleared the jar) commit once, at the
         // outermost close, with the final pile.
         guard transactionDepth == 0 else { return }
+        let eventIDs = transactionEventIDs
+        transactionEventIDs = []
+        // Receipts land in the snapshot BEFORE it is encoded,
+        // so the journal's one record carries receipt +
+        // checkpoint + wallet writes + remaining tools
+        // together — no subset can persist without the rest.
+        for eventID in eventIDs where !appliedReceipts.contains(eventID) {
+            appliedReceipts.append(eventID)
+        }
+        appliedReceipts = Array(appliedReceipts.suffix(64))
         if let data = encodedRunSnapshot() {
             pendingWrites[saveKey] = .data(data)
         }
@@ -439,7 +466,8 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         }
         #endif
         let journal = PersistenceJournal(
-            transactionID: UUID().uuidString, writes: writes)
+            transactionID: eventIDs.first ?? UUID().uuidString,
+            writes: writes)
         guard let data = try? JSONEncoder().encode(journal) else {
             // Encoding absolute values cannot realistically
             // fail; if it ever did, applying directly still
@@ -453,6 +481,17 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         #if DEBUG
         if debugTransactionFault == .stopAfterJournal {
             debugTransactionFault = nil
+            return
+        }
+        #endif
+        #if DEBUG
+        if debugTransactionFault == .stopAfterApplyBeforeClear {
+            debugTransactionFault = nil
+            for (key, value) in journal.writes {
+                Self.apply(value, forKey: key, to: defaults)
+            }
+            defaults.set(journal.transactionID,
+                         forKey: MergeGame.persistenceLastTransactionKey)
             return
         }
         #endif
@@ -704,6 +743,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             settledForCurrentGameOver: settledForCurrentGameOver,
             settlementCount: settlementCount)
         saved.levelTargetMet = levelTargetMet
+        saved.runID = runID
+        saved.eventSerial = eventSerial
+        saved.receipts = appliedReceipts
         // The scene carries the Daily position; the view model
         // owns whether this run IS a Daily. A Classic run
         // never saves a stale seed.
@@ -794,6 +836,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
             dailySeed = daily.seed
         }
         levelTargetMet = saved.levelTargetMet ?? false
+        if let savedRunID = saved.runID { runID = savedRunID }
+        eventSerial = saved.eventSerial ?? 0
+        appliedReceipts = saved.receipts ?? []
         // The scene delegate is wired after restore, so the
         // HUD's chain state is applied here from the same
         // record the scene restores from.
@@ -2073,7 +2118,10 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // One transaction: quest/settled-score resets and the
         // fresh pile land together, never a reset ledger over
         // the old run.
-        beginPersistenceTransaction()
+        runID = UUID().uuidString
+        eventSerial = 0
+        appliedReceipts = []
+        beginPersistenceTransaction(eventID: "\(runID)/restart")
         defer { commitPersistenceTransaction() }
         resetGestureState()
         score = 0
@@ -2155,13 +2203,19 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     }
 
     func continueAfterReward() {
-        guard isGameOver, !continueUsed else { return }
+        // One Continue per run, by flag AND by receipt: a
+        // retry after a kill that landed the Continue but
+        // lost the acknowledgement is recognised, not re-run.
+        let eventID = "\(runID)/continue/1"
+        guard isGameOver, !continueUsed,
+              !appliedReceipts.contains(eventID) else { return }
+        beginPersistenceTransaction(eventID: eventID)
         continueUsed = true
         isGameOver = false
         settledForCurrentGameOver = false
         scene?.resumeByClearingTopRows()
         updateSuspension()
-        saveRun()
+        commitPersistenceTransaction()
     }
 
     // MARK: - MergeSceneDelegate
@@ -2329,7 +2383,9 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
     /// save-on-merge that replaces the 2s checkpoint window
     /// (the checkpoint still covers pure physics drift).
     func mergeSceneWillMerge(_ scene: MergeScene) {
-        beginPersistenceTransaction()
+        eventSerial += 1
+        beginPersistenceTransaction(
+            eventID: "\(runID)/merge/\(eventSerial)")
     }
 
     func mergeSceneDidFinishMerge(_ scene: MergeScene) {
@@ -2342,7 +2398,8 @@ final class GameViewModel: ObservableObject, MergeSceneDelegate {
         // with its ledger land together. Nested inside a merge
         // (Rescue win), the merge's commit is the one that
         // writes.
-        beginPersistenceTransaction()
+        beginPersistenceTransaction(eventID:
+            "\(runID)/settle/\(settlementCount + (settledForCurrentGameOver ? 0 : 1))")
         settleRun()
         isGameOver = true
         if !AcceptanceMode.enabled {
