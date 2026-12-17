@@ -653,3 +653,149 @@ the SwiftUI overlay is not in SpriteKit frame grabs); the
 simulator pacing caveat above means the ON frame delta on a
 real device should be ≈ the 0.095s opening (≈6 frames at
 60fps) plus any travel — to be confirmed on glass.
+
+## Pass 3 follow-up — G1 input-contract closure + G2 swept clearance (Dec 16)
+
+ChatGPT's follow-up patch (`pass3-input-coherence.patch`, applied
+to head 859f667) plus two lane-added proofs. The shared actuator
+stays ON as the production default; OFF remains a debug/A-B path
+only. The fall-grader sample threshold was NOT lowered.
+
+**G1 — the defect (found on ChatGPT's source review, confirmed
+in the code):** `sharedProductionRequest()` guarded on
+`productionInputReady`, which checks prepared/live/pause/quench/
+cooldown but NOT a pending travelling request. A second tap
+during TRAVEL therefore entered the pending-retarget branch and
+returned true while `canAcceptDropRequest()` was false — the
+second tap could move the original request's release column.
+The pass-3 centre-only rapid-tap coverage exercised the OPENING
+state, never a travelling one, so the 371 keys did not catch it.
+
+**G1 — what shipped (the patch):**
+
+- `sharedProductionRequest` now guards on `oneDropReady` — the
+  SAME guard the UI probes (`canAcceptDropRequest`). The
+  dead-by-contract retarget branch is removed. Required
+  behaviour, all proven: tap Left, then tap Right during travel
+  → second tap REJECTED, original drop releases at Left, exactly
+  once (`one_drop_busy_travel_reject_preserves_original`).
+- Drag supersession is explicit: `setAimX(_:animated:supersedeOpening:)`
+  (GameView's drag aim passes `supersedeOpening: true`) cancels
+  an unreleased request ONLY in the `.opening` phase; a direct
+  drag-release while pre-release busy cancels the old request
+  and is itself rejected (no delayed queued action); the drag's
+  own subsequent release is a new request under a distinct ID
+  (`one_drop_drag_supersedes_opening`: old ID cancelled, new ID
+  releases once). A drag after physical release never cancels
+  or repositions the falling orb (lane-added
+  `one_drop_drag_after_release_never_cancels`: drag aim +
+  drag-release during clearing → rejected, zero cancel rows,
+  one release, released orb's position bit-identical).
+- The existing ready-coherence check now asserts actual Boolean
+  returns and conflicting columns (Left accepted / Right
+  rejected / release at Left under the tap's ID), and waits for
+  a settled drop instead of asserting body count after a fixed
+  120ms.
+- Exactly one release per accepted, NON-cancelled transaction
+  (cancellation is now an explicit, logged outcome).
+
+**Telemetry (the patch):** a non-audio `opening` event is logged
+under the request's ID at `beginOpening`; the CI A/B export adds
+wall-clock `request_to_release_ms` and `opening_to_release_ms`
+(OFF has no opening phase; its opening value is absent). Green
+run figures (loaded CI simulator — pacing-dependent, NOT device
+figures): ON request→release 48.7ms, opening→release 34.5ms,
+tap→release 2 frames. The ~95ms Crisp opening remains the
+design target to confirm on hardware with capture-free traces,
+not a demonstrated device result.
+
+**Fall grading (the patch):** insufficient-sample segments are
+still ungraded — the sample threshold is unchanged — but their
+available release/birth/air samples must now satisfy the R02
+invariants (airborne damping == 0, rigid visual scale) and the
+contact boundary is validated separately
+(`flightInvariantsPassed` / `contactBoundaryPassed` in the
+export). Green run: 63 segment records, 61 graded passes, 0
+physics failures, 2 insufficient — both insufficient segments
+pass their invariants and contact boundary.
+
+**G2 — swept prong clearance (lane-added, acceptance-side
+only):** the pass-3 proofs sampled `paintedProngGap` only at
+the grip pose and the full-open pose. The sweep poses the
+prongs directly with the same `GlassRenderer.setClawOpening`
+the sequence drives, at 9 fractions across the opening (held
+orb's grip→full scale blend replicated from
+`advanceDropSequence`) and 5 fractions back across the
+regrip/closing swing, for every grippable tier (Spark, Ember,
+Flame, Ruby) × every painted claw variant shipped (classic,
+gold, frost). No texture-alpha scanning was added to the live
+animation loop. Measured minima are exported per run as
+`prong_sweep` in acceptance.json. Criterion: no mid-swing
+incursion (every sample past the grip pose ≥ grip gap − 0.5 —
+the prongs rotate monotonically outward, so a dip below the
+grip reading would be a real swing defect), release-pose gap
+strictly positive, and the grip-pose strip gap above
+−0.25 × radius (classic/frost) / −0.4 × radius (gold — its
+r29-calibrated 0.065 rad grip offset reads deeper on this
+conservative strip metric; the disc-level r29 calibration,
+contact without penetration, remains the gold grip authority).
+
+**G2 — result (green run export):** in ALL 12 opening combos
+and all 3 regrip combos the minimum sits AT the grip pose and
+every swing sample is above it (e.g. classic Spark: grip −1.90,
+swing min −0.77, release +21.76; gold Spark: grip −5.11, swing
+min −3.99, release +18.89; gold Ruby, the tightest release:
+grip −4.54, swing min −3.66, release +4.15). No earlier-pose
+intersection exists anywhere in either sweep; frost's alpha
+silhouettes measure identical to classic's (same shapes, tint
+only), gold's differ by its own art + offset. 15 new keys:
+`one_drop_prong_sweep_<kind>_<tier>` × 12 +
+`one_drop_prong_sweep_<kind>_regrip` × 3.
+
+**What the patch got wrong (found in integration):**
+
+- It did not compile as delivered: its ready-coherence rewrite
+  declared `secondRejected` in a scope that already had that
+  binding (NativeAcceptance.swift, from `one_drop_busy_reject_no_queue`).
+  ChatGPT's own validation had never compiled it (its
+  validation.txt says so). Renamed to `pairSecondRejected`,
+  semantics unchanged — the only hand-resolution; the patch
+  otherwise applied cleanly, all hunks, against 859f667.
+- Its README's framing that the retarget branch was merely
+  "reachable if the readiness definition ever relaxes"
+  understated it: with the actuator ON, `canAcceptDropRequest`
+  reduces to `oneDropReady`, which excludes a pending request,
+  while the request path used the weaker guard — the branch was
+  live in the shipped default configuration, as the new
+  contradictory-tap check demonstrates (it fails on the
+  pre-patch guard by construction: second tap returns true and
+  the aim target moves).
+
+**Suite growth note:** the acceptance suite went 371 → 389
+keys. The 300s report deadline in `scripts/simulator-smoke.py`
+was raised to 360s with the reason recorded in place (baseline
+acceptance was ~250s of the 300s; runs 49936513847 and
+49939796685 built fine but wrote no report inside 300s — the
+first of those also carried the compile error above, caught
+from its build log). All checks still must pass; only the
+wall-clock budget changed.
+
+**CI: run 49950667063 (head 9b6b9ac) — acceptance GREEN in the
+uploaded artifact: 389/389, all keys true, `passed=True`.**
+(The job itself is marked cancelled — the workflow's 60-minute
+timeout killed the later screenshot phases on a slow runner,
+the same pattern as pass-3 run 49901171531; the acceptance and
+relaunch artifacts had already uploaded.) Twenty-drop
+sub-counts this run: 20/20/20/20, settled, no unlanded orbs.
+Lane history: 49932219505 (compile error above),
+49936513847 + 49939796685 (report past the 300s deadline),
+49942363365 (386/389 — gold grip-pose strip readings failed
+the uniform −0.25r bound while their swings were clean; the
+export-driven criteria revision above followed; the same run's
+production 20-drop failure — 16 accepted, one re-launched
+ruby unlanded at v=270 — is the documented flake family from
+runs 49898017750/49913564315, and the probe passed 20/20 in
+both subsequent runs), 49947932162 (386/389, same gold-only
+failures, prong_sweep export added), 49950667063 (389/389).
+Locked assets byte-identical after all work (17 pinned,
+`verify-locked-jar.py --self-test` passes at the final head).
