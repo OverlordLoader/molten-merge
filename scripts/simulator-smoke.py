@@ -263,6 +263,9 @@ def main():
                 "-configuration", "Debug", "-sdk", "iphonesimulator",
                 "-destination", "generic/platform=iOS Simulator", "-derivedDataPath",
                 ".ai/tmp/simulator-build", "-jobs", "2", "CODE_SIGNING_ALLOWED=NO",
+                # CI never reads the index store; building it is
+                # pure wall time (audit2 timing pass, Dec 17 2026).
+                "COMPILER_INDEX_STORE_ENABLE=NO",
                 "ONLY_ACTIVE_ARCH=NO", "build",
             ], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=1000)
         app = Path(".ai/tmp/simulator-build/Build/Products/Debug-iphonesimulator/MoltenMerge.app")
@@ -557,7 +560,11 @@ def main():
                         and len(areport.get("mergeCycleTimes", [])) >= 1
                         and len(areport.get("timeline", [])) >= 20):
                     raise RuntimeError(
-                        f"Anim merge sequence phases incomplete: {phases}")
+                        f"Anim merge sequence phases incomplete: {phases} "
+                        f"sampled={areport.get('maxNewbornScaleSampled')} "
+                        f"rendered={areport.get('maxNewbornScaleRendered')} "
+                        f"actionBoundary={areport.get('maxNewbornScaleActionBoundary')} "
+                        f"maxFrameGap={areport.get('maxFrameGapSeconds')}")
                 # Burst capture spanning more than one 3.0s
                 # cycle (24 x 0.15s), then a contact sheet:
                 # frames are selected by MEASURED centre-region

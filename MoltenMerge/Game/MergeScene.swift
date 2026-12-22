@@ -385,6 +385,69 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         var glowAlpha: Double    // live mergeGlow alpha; 0 when absent
     }
     private(set) var animTimeline: [AnimTimelineSample] = []
+    /// Frame-accurate pop measurement (audit2 follow-up, ported
+    /// from plates d6f130a, Dec 17 2026). The >1.04 window of the
+    /// 0.97->1.05 (75ms easeOut) ->1.0 (105ms easeOut) pop is only
+    /// a few tens of ms, and CI simulators present ~33ms frames
+    /// with 65-163ms stalls around the merge: retained failed run
+    /// 50048908486 (persistence lane) had its first sample 136ms
+    /// into the cycle and a 163ms gap bracketing the merge, so
+    /// preMerge/mergeFrame missed while the merge, glow (0.35)
+    /// and pop (1.049) all ran — harness aliasing, not an
+    /// animation failure (DIAGNOSIS in retention evidence).
+    /// Sampling in update() also lags one frame (SpriteKit
+    /// evaluates actions AFTER update), so a didEvaluateActions
+    /// peak tracker sees the same evaluated values without the
+    /// lag, but it CANNOT invent a frame the runner never
+    /// presented. The honest event-accurate complements are
+    /// timeline samples recorded at the events themselves
+    /// (pair staging in spawnAnimPair, merge in mergeBlobs) and
+    /// an SKAction.run boundary inside the production pop
+    /// sequence reading the visual's live scale at the rebound
+    /// boundary. All are falsifiable: they read live state, fire
+    /// only if the real sequence ran in a presented scene, and a
+    /// rebound retune to 1.02 would record 1.02 and the unchanged
+    /// >1.04 predicate would fail. Threshold and pop tuning are
+    /// unchanged.
+    private(set) var animRenderedPeakScale: Double = 0
+    private(set) var animActionPeakScale: Double = 0
+    private(set) var animMaxFrameGap: Double = 0
+    private var animLastEvaluatedAt: TimeInterval = 0
+
+    private func resetAnimPeakMeasurement() {
+        animRenderedPeakScale = 0
+        animActionPeakScale = 0
+        animMaxFrameGap = 0
+        animLastEvaluatedAt = 0
+    }
+
+    /// Called by the production pop sequence at the rebound/
+    /// land boundary with the visual's live xScale. Demo-only
+    /// recording; gameplay merges pay one Bool check.
+    func recordAnimActionPeak(_ scale: Double) {
+        guard animDemoActive else { return }
+        animActionPeakScale = max(animActionPeakScale, scale)
+    }
+
+    /// Every presented frame, AFTER SpriteKit evaluated the
+    /// actions (update() runs before them): track the rendered
+    /// newborn peak with no 20ms gate, plus the worst frame gap
+    /// so an aliased run says so in its own report.
+    override func didEvaluateActions() {
+        super.didEvaluateActions()
+        guard animDemoActive else { return }
+        if animLastEvaluatedAt > 0, lastUpdate > animLastEvaluatedAt {
+            animMaxFrameGap = max(animMaxFrameGap,
+                                  lastUpdate - animLastEvaluatedAt)
+        }
+        animLastEvaluatedAt = lastUpdate
+        let newborn = world.children.compactMap { $0 as? BlobNode }
+            .first { $0.tier == .flame }
+        if let visual = newborn?.childNode(withName: "visual") {
+            animRenderedPeakScale = max(animRenderedPeakScale,
+                                        Double(visual.xScale))
+        }
+    }
 
     func stageAnimDemo() {
         guard prepared else { return }
@@ -395,6 +458,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         animTimeline = []
         animCycleStart = 0
         animLastSampleAt = -1
+        resetAnimPeakMeasurement()
         spawnAnimPair()
         animStartBlobCount = blobCount()
     }
@@ -414,6 +478,18 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             blob.physicsBody?.velocity = CGVector(
                 dx: dx < 0 ? 25 : -25, dy: 0)
             world.addChild(blob)
+        }
+        // Event-accurate preMerge witness: sample the pair's
+        // ACTUAL positions the moment it is staged. The 20ms
+        // update() sampler cannot guarantee a pre-merge sample
+        // when the cycle's first presented frame lands >136ms
+        // in (retained run 50048908486). Falsifiable — the
+        // distance is measured from the live blobs, so a staging
+        // change that rests them merged or <=30pt apart still
+        // fails preMerge.
+        if animDemoActive {
+            recordAnimSample(cycleTime: animCycleStart > 0
+                ? clock() - animCycleStart : 0)
         }
     }
 
@@ -461,9 +537,16 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         // must actually LEAVE 1.0 (overshoot past 1.04) after
         // the merge — glow alone satisfying the other
         // predicates was a coverage gap.
+        // Same >1.04 predicate, three honest witnesses (see
+        // animRenderedPeakScale): a timeline sample, the
+        // every-frame rendered peak, or the production action's
+        // own rebound-boundary scale. Peaks reset each cycle and
+        // can only be set by a newborn that exists after this
+        // cycle's merge, so neither can leak across cycles.
         let pop = animTimeline.contains {
             $0.t > mergeT && $0.newbornScale > 1.04
-        }
+        } || animRenderedPeakScale > 1.04
+            || animActionPeakScale > 1.04
         let decay = animTimeline.contains {
             $0.t >= mergeT + 0.45 && $0.glowAlpha < 0.05
                 && $0.newbornScale >= 0.92 && $0.newbornScale <= 1.08
@@ -488,6 +571,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             || !animMergeCycleTimes.isEmpty,
          "cycleLength": Self.animCycleLength,
          "mergeCycleTimes": animMergeCycleTimes,
+         "maxNewbornScaleSampled": animTimeline
+            .map(\.newbornScale).max() ?? -1,
+         "maxNewbornScaleRendered": animRenderedPeakScale,
+         "maxNewbornScaleActionBoundary": animActionPeakScale,
+         "maxFrameGapSeconds": animMaxFrameGap,
          "phases": animSequencePhases,
          "timeline": animTimeline.map {
             ["t": $0.t, "count": $0.blobCount,
@@ -2614,7 +2702,18 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
                 rebound.timingMode = .easeOut
                 let land = SKAction.scale(to: 1, duration: 0.105)
                 land.timingMode = .easeOut
-                visual.run(.sequence([rebound, land]))
+                // Event-accurate measurement boundary (audit2
+                // follow-up): reads the visual's live scale the
+                // instant the rebound completes, even when a
+                // stalled CI frame jumps the RENDERED scale over
+                // the peak window. No timing/value change; the
+                // record is a no-op outside the anim demo.
+                let boundary = SKAction.run { [weak self, weak visual] in
+                    if let visual {
+                        self?.recordAnimActionPeak(Double(visual.xScale))
+                    }
+                }
+                visual.run(.sequence([rebound, boundary, land]))
             }
             // Brief merge glow behind the newborn: expands and
             // fades in 0.28s, under the orb, never obscuring the
@@ -2623,6 +2722,17 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
                 radius: next.radius, color: theme.skColor(for: next))
             glow.position = contactPoint
             world.addChild(glow)
+        }
+        // Event-accurate mergeFrame witness: sample live state
+        // at the recorded merge time, immediately after the
+        // newborn and glow exist. The update() sampler missed
+        // this 0.15s window by 27ms across a 163ms stall in
+        // retained run 50048908486 while the glow sat at its
+        // 0.35 peak. Falsifiable — glow alpha is read from the
+        // world; under Reduce Motion no glow is created and the
+        // sample honestly reads 0.
+        if animDemoActive, let mergeT = animMergeCycleTimes.last {
+            recordAnimSample(cycleTime: mergeT)
         }
 
         if !reduceMotion {
@@ -2856,6 +2966,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
                 animTimeline = []
                 animMergeCycleTimes = []
                 animLastSampleAt = -1
+                resetAnimPeakMeasurement()
                 animCycleStart = currentTime
                 spawnAnimPair()
                 animStartBlobCount = blobCount()

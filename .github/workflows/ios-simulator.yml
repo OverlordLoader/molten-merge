@@ -40,7 +40,21 @@ jobs:
     # passed, evidence summary verified, artifact uploaded) but
     # the 45m cap cancelled the job during post-run cleanup, so
     # the run could not conclude SUCCESS.
-    timeout-minutes: 60
+    # Persistence lane (Dec 21 2026): 60 -> 90, with evidence —
+    # the same measured approach as the plates lane's green run
+    # 50107612199. This branch's run 50048908486 spent 55m14s
+    # total and was only killed by the anim aliasing failure at
+    # --show-anim, near the END of the single smoke step (build/
+    # boot ~8-13m, initial acceptance ~5m, then dozens of
+    # screenshot launches at 40-114s each); run 50059954567 was
+    # cancelled INSIDE that step at the 60m cap (job 1h3m52s).
+    # The prior combined-branch green (49973936022) already took
+    # 58m47s in a 60m cap BEFORE this lane added its persistence
+    # acceptance keys. No phase hangs — it is cumulative suite
+    # size plus runner variance. Legitimate trim taken (index
+    # store off in simulator-smoke.py); checks/captures were NOT
+    # cut. 90m is a ceiling, not a target: expected ~60-70m.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
