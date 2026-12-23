@@ -352,7 +352,12 @@ enum MergeGame {
     /// clears the zone for tiers 1–5 in live play. Pinned by
     /// drop_cooldown / drop_allowed_at_cooldown_boundary, which read
     /// this constant.
-    static let dropCooldown: TimeInterval = 0.25
+    /// CADENCE EXPERIMENT (fable/molten-cadence-cooldown-20261223,
+    /// Dec 23 2026, Codex-scoped trial run under the holiday
+    /// authorization): 0.25 -> 0.100. Experiment branch only - not
+    /// a shipped timing decision; p95 release-to-ready measured
+    /// before/after rides with the branch report.
+    static let dropCooldown: TimeInterval = 0.100
     /// How long the pile may rest above the danger line before game over.
     static let dangerHoldTime: TimeInterval = 2.0
     /// Merges closer together than this extend the combo. EXCEED 2: 0.9s
