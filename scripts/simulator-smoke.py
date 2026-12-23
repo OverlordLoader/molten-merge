@@ -275,6 +275,9 @@ def assert_check_prefix(result, prefix, label):
             f"gate={gate}")
     return gate
 
+FLAKE_REPRO = True  # fable/molten-dropflake-repro-20261223: acceptance-only diagnostic run
+
+
 def main():
     OUTPUT.mkdir(exist_ok=True)
     proof = {"status": "started", "scope": "native integration, physics and process relaunch",
@@ -323,7 +326,7 @@ def main():
         run("xcrun", "simctl", "boot", device_id, timeout=300, attempts=1)
         run("xcrun", "simctl", "bootstatus", device_id, "-b", timeout=300, attempts=1)
         run("xcrun", "simctl", "install", device_id, str(app))
-        proof["launch"] = run("xcrun", "simctl", "launch", device_id, bundle, "--acceptance").strip()
+        proof["launch"] = run("xcrun", "simctl", "launch", device_id, bundle, "--acceptance", "--flake-repro").strip()
         pid = parse_launch_pid(proof["launch"])
         print(f"[smoke] launched, pid={pid}", flush=True)
         container = Path(run("xcrun", "simctl", "get_app_container", device_id, bundle, "data").strip())
@@ -340,7 +343,9 @@ def main():
             # Pass-3 follow-up (389 checks) pushed the ~250s baseline
             # past 300s on runs 49936513847/49939796685/49942363365
             # (build OK, report never written inside 300s).
-            deadline = time.monotonic() + 360
+            # Flake-repro branch: the ten extra bursts run inside the
+            # INITIAL acceptance, before the report is written.
+            deadline = time.monotonic() + (1500 if FLAKE_REPRO and filename == "acceptance.json" else 360)
             while not report.exists() and time.monotonic() < deadline:
                 time.sleep(1)
             if not report.exists():
@@ -359,6 +364,16 @@ def main():
         processes = run("xcrun", "simctl", "spawn", device_id, "launchctl", "list")
         if bundle not in processes:
             raise RuntimeError("Application did not survive acceptance/relaunch")
+        if FLAKE_REPRO:
+            # Diagnostic branch: acceptance.json (with the flake_repro_*
+            # keys under actuator_ab) is the whole payload. Captures are
+            # intentionally skipped to keep the run short; later evidence
+            # steps failing on missing captures is expected and labelled.
+            proof.update(status="flake_repro_acceptance_only", bundle_id=bundle,
+                         simulator=device["name"], process_alive_after_relaunch=True,
+                         note="fable/molten-dropflake-repro-20261223: captures skipped by design")
+            print("[smoke] flake-repro: acceptance captured, skipping screenshot loop", flush=True)
+            return
         run("xcrun", "simctl", "io", device_id, "screenshot", str(OUTPUT / "startup.png"))
         # Screenshot loop: the acceptance suite applies the --show-* flags
         # near the END of its run (after a 3s physics settle + checks), and

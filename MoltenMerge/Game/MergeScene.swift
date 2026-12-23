@@ -3739,6 +3739,43 @@ extension MergeScene {
             }
     }
 
+    /// FLAKE-REPRO diagnostics (fable/molten-dropflake-repro-20261223,
+    /// Dec 23 2026 — diagnostic branch only, never ship): for every
+    /// orb still awaiting its first contact, enough physical state to
+    /// tell apart (1) genuinely airborne, (2) physically resting with
+    /// the contact callback lost, (3) juggled by pile motion.
+    /// Read-only; no gameplay mutation.
+    var oneDropUnlandedDiagnostics: [[String: Any]] {
+        let blobs = world.children.compactMap { $0 as? BlobNode }
+        return blobs.filter { $0.needsFirstContact }.map { blob in
+            let v = blob.physicsBody?.velocity ?? .zero
+            var nearestGap = Double.greatestFiniteMagnitude
+            var nearestTier = "none"
+            for other in blobs where other !== blob {
+                let gap = Double(hypot(other.position.x - blob.position.x,
+                                       other.position.y - blob.position.y)
+                    - (other.tier.radius + blob.tier.radius))
+                if gap < nearestGap {
+                    nearestGap = gap
+                    nearestTier = "\(other.tier)"
+                }
+            }
+            return [
+                "tier": "\(blob.tier)",
+                "x": Double(blob.position.x),
+                "y": Double(blob.position.y),
+                "vx": Double(v.dx), "vy": Double(v.dy),
+                "speed": Double(hypot(v.dx, v.dy)),
+                "floor_gap": Double(blob.position.y - blob.tier.radius - floorY),
+                "nearest_gap": nearestGap == Double.greatestFiniteMagnitude
+                    ? -1 : nearestGap,
+                "nearest_tier": nearestTier,
+                "drop_id": blob.oneDropID.map { Int($0) } ?? -1,
+                "depth": blob.oneDropDepth,
+                "did_settle_flag": blob.didSettle]
+        }
+    }
+
     /// Unified event log as JSON-ready dictionaries (pass-2
     /// evidence; written to one-drop-event-log.json by the
     /// acceptance harness, mirroring anim-frames-report.json).

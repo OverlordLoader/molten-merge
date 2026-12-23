@@ -3187,6 +3187,83 @@ enum NativeAcceptance {
                 && Set(runReleases.compactMap { $0.dropID }).count == 20
                 && runContacts0.count == 20
 
+            // FLAKE REPRO (fable/molten-dropflake-repro-20261223,
+            // Dec 23 2026 — diagnostic branch only, never ship).
+            // Ten further uninterrupted twenty-drop production
+            // bursts (200 more releases) with per-burst verbatim
+            // diagnostics, to measure the intermittent 19/20
+            // unlanded-orb failure (run 49913564315: contacts0 19,
+            // not settled; run 49945110082: contacts0 15, unlanded
+            // ruby@201,641 v=270 after the windows) and tell apart:
+            // settle race / slow legal landing / lost contact
+            // recording. Bounded: two settle windows (~22s) per
+            // burst. The repro never fails the suite — it reports
+            // counts and body states only.
+            if ProcessInfo.processInfo.arguments.contains("--flake-repro") {
+                var reproBursts: [[String: Any]] = []
+                for burstIndex in 0..<10 {
+                    live.startClassicRun()
+                    live.setAppActive(true)
+                    let burstLogStart = liveScene.dropEventLog.count
+                    let burstFCStart = liveScene.oneDropFirstContactTotal
+                    var burstAccepted = 0
+                    for i in 0..<20 {
+                        var ready = false
+                        for _ in 0..<1000 {
+                            if liveScene.canAcceptDropRequest() {
+                                ready = true
+                                break
+                            }
+                            try? await Task.sleep(for: .milliseconds(16))
+                        }
+                        if !ready { break }
+                        if liveScene.tapDrop(atX: liveScene.oneDropColumnX(
+                            runColumns[i % 4])) {
+                            burstAccepted += 1
+                        } else {
+                            break
+                        }
+                    }
+                    var burstSettled = false
+                    for _ in 0..<2 where !burstSettled {
+                        burstSettled = await waitOneDropSettled(
+                            firstContactsBefore: burstFCStart)
+                    }
+                    let burstRows = Array(liveScene.dropEventLog
+                        .dropFirst(burstLogStart))
+                    let burstReleases = burstRows.filter { $0.event == "release" }
+                    let burstContacts0 = burstRows.filter {
+                        $0.event == "contact" && $0.chainDepth == 0
+                    }
+                    var entry: [String: Any] = [
+                        "burst": burstIndex,
+                        "accepted": burstAccepted,
+                        "releases": burstReleases.count,
+                        "distinct_ids": Set(burstReleases.compactMap { $0.dropID }).count,
+                        "contacts0": burstContacts0.count,
+                        "settled": burstSettled,
+                        "vm_game_over": live.isGameOver]
+                    if !burstSettled || burstContacts0.count < burstAccepted {
+                        entry["unlanded"] = liveScene.oneDropUnlandedDiagnostics
+                        let contactIDs = Set(burstContacts0.compactMap { $0.dropID })
+                        entry["ids_missing_contact0"] = burstReleases
+                            .compactMap { $0.dropID }
+                            .filter { !contactIDs.contains($0) }
+                            .map { String($0) }
+                    }
+                    reproBursts.append(entry)
+                }
+                actuatorABReport["flake_repro_bursts"] = reproBursts
+                actuatorABReport["flake_repro_total_releases"] =
+                    reproBursts.compactMap { $0["releases"] as? Int }
+                        .reduce(0, +)
+                actuatorABReport["flake_repro_failed_bursts"] =
+                    reproBursts.filter {
+                        ($0["settled"] as? Bool) != true
+                            || ($0["contacts0"] as? Int) != ($0["accepted"] as? Int)
+                    }.count
+            }
+
             // Mid-slide tap on the live production scene: the
             // claw is sliding LEFT when the tap names the RIGHT
             // column — the release must land at the DISPLAYED
