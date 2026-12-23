@@ -561,7 +561,16 @@ struct DesignBottomChromeView: View {
                 width: hit.width, height: hit.height)))
         }
         .buttonStyle(KitPressStyle(
-            silhouette: .octagon, flashRect: hit, cut: 14 * scale,
+            // Pale-corners fix (fable/molten-pale-corners-20261223,
+            // Dec 23 2026): the painted tool plates' corner cut is
+            // 32 frame px, measured from the kit PNGs' alpha (45-deg
+            // edge, inset 28 at row 4 to 7 at row 25, all three
+            // tools, all three themes). The old 14 * scale = 14
+            // frame px (~6.5pt) was a frame-px/points mix-up with
+            // DesignTokens.octagonCut (14 POINTS ~ 30.4 frame px),
+            // leaving the flash's squarer corners visible past the
+            // painted silhouette.
+            silhouette: .octagon, flashRect: hit, cut: 32 * scale,
             pressEnabled: toolState != .busy,
             forcedPressed: DesignKit.platePressRequested
                 && tool == .shuffle && toolState == .ready))
