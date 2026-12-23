@@ -741,6 +741,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             return
         }
         pendingTapDropX = nil
+        reportDropReady()
     }
 
     /// Column of a travel-initiating tap whose drop is
@@ -959,7 +960,94 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
             && pendingTapDropX == nil && dropPhase == nil && requestID == nil
             && clock() - lastDropAt >= MergeGame.dropCooldown
     }
+
+    /// TOOL BUSY WINDOW (plates/busy audit, Dec 17 2026): a drop
+    /// transaction runs from the accepted request — claw TRAVEL
+    /// to the tapped column (pendingTapDropX), prong OPENING /
+    /// clearing / closing (dropPhase, requestID) — through
+    /// FLIGHT until every drop-owned orb has made its FIRST
+    /// CONTACT (needsFirstContact, which also covers a chain's
+    /// newborn merge product until IT lands). Why this window:
+    /// travel/opening is when Swap/Quench used to silently cancel
+    /// the pending drop and still spend the charge; flight is
+    /// when Shuffle used to impulse the falling marble, breaking
+    /// the marble contract (nothing impulses a falling orb). The
+    /// newborn extension is the same contract, not extra lockout:
+    /// a chain product in free flight is a falling orb too. The
+    /// 0.25s drop cooldown is deliberately NOT in the window —
+    /// once the orb has landed and the claw has regripped, a tool
+    /// is a legitimate decision even if the next drop is still
+    /// cooling down. Mere drag-aim travel (no accepted request)
+    /// is not a transaction either.
+    var dropTransactionActive: Bool {
+        pendingTapDropX != nil || dropPhase != nil || requestID != nil
+            || world.children.compactMap { $0 as? BlobNode }
+                .contains { $0.needsFirstContact }
+    }
+    /// Fired on every busy-window edge (same reporting points as
+    /// oneDropAvailabilityChanged, plus every update frame), so
+    /// the SwiftUI plates track the scene without polling.
+    var dropTransactionChanged: ((Bool) -> Void)?
+    private var reportedTransaction: Bool?
+
+    /// SWAP-AT-SEAT (audit2 follow-up, Dec 17 2026). Isolation
+    /// audit: swapNextTier() touches ONLY currentTier/nextTier,
+    /// the tier delegate, and rebuildDropperOrb() (grip contents
+    /// under dropperNode). It never iterates world blobs, never
+    /// impulses/removes/retags a body, and the bag is untouched.
+    /// The one coupling was rebuildDropperOrb() ->
+    /// cancelOneDrop(), which nils pendingTapDropX / dropPhase /
+    /// requestID — destructive mid-travel/opening/clearing, a
+    /// structural no-op once those are already nil. SEAT is
+    /// therefore defined exactly as: no accepted request
+    /// (pendingTapDropX == nil), no actuator phase
+    /// (dropPhase == nil — opening, clearing AND closing all
+    /// finished; the next grip was rebuilt at clearing->closing
+    /// and the prongs have closed on it), no requestID, and a
+    /// visible held orb in the grip. At seat, a drop-owned orb
+    /// or chain newborn may still be airborne
+    /// (needsFirstContact) — Swap cannot reach it. Legacy r28
+    /// actuator: grip contents are replaced in the release call
+    /// itself, so seat is immediate post-release by the same
+    /// structural test. Shuffle/Bomb/Quench keep the full
+    /// dropTransactionActive guard (they touch the board).
+    var heldOrbSeated: Bool {
+        pendingTapDropX == nil && dropPhase == nil
+            && requestID == nil
+            && (dropperNode?.childNode(withName: "//heldOrb")
+                .map { !$0.isHidden } ?? false)
+    }
+    #if DEBUG
+    /// Acceptance staging: a real drop-owned airborne orb with
+    /// no actuator phase (seat idle), for VM Swap-at-seat calls.
+    func stageAirborneOrbForAcceptance() -> BlobNode {
+        let blob = BlobNode(tier: .spark, theme: theme)
+        blob.position = CGPoint(x: (jarLeft + jarRight) / 2,
+                                y: floorY + 240)
+        blob.oneDropID = 4242
+        world.addChild(blob)
+        blob.beginMarbleFlight()
+        blob.physicsBody?.velocity = CGVector(dx: 3, dy: -360)
+        reportDropReady()
+        return blob
+    }
+    #endif
+    /// Fired on every seat edge (the closing->seated edge lands
+    /// while the transaction is still busy, so the transaction
+    /// callback alone would never tell the plates).
+    var heldOrbSeatedChanged: ((Bool) -> Void)?
+    private var reportedSeated: Bool?
     private func reportDropReady() {
+        let busy = dropTransactionActive
+        if reportedTransaction != busy {
+            reportedTransaction = busy
+            dropTransactionChanged?(busy)
+        }
+        let seated = heldOrbSeated
+        if reportedSeated != seated {
+            reportedSeated = seated
+            heldOrbSeatedChanged?(seated)
+        }
         let ready = oneDropReady
         guard reportedReady != ready else { return }
         reportedReady = ready
@@ -1817,6 +1905,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         let id = newProductionInputID(at: x)
         pendingProductionDropID = id
         logDropEvent("slide", id: id, at: gripPoint, tier: currentTier)
+        reportDropReady()
         return true
     }
 
@@ -2231,28 +2320,45 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// impulses (a Daily run stays reproducible). Does nothing on an
     /// empty jar. Board state only — no score or combo change from the
     /// tool itself (later physics merges pay normally).
-    func shuffleJar() {
-        guard prepared, !gameOver, !isPaused else { return }
+    /// Returns false when rejected (busy window included) so no
+    /// caller can mistake a reject for a use. The guard runs
+    /// BEFORE any sound/haptic: a rejected Shuffle is silent.
+    @discardableResult
+    func shuffleJar() -> Bool {
+        guard prepared, !gameOver, !isPaused, !quenchActive,
+              !dropTransactionActive else { return false }
         let blobs = world.children.compactMap { $0 as? BlobNode }
-        guard !blobs.isEmpty else { return }
+        guard !blobs.isEmpty else { return false }
         shuffleUses += 1
+        _ = applyShuffleImpulses(to: blobs)
+        SoundManager.shared.play(.resume)
+        Haptics.medium()
+        return true
+    }
+
+    /// The impulse pass itself, split out so acceptance can pin
+    /// the airborne exclusion directly. Marble contract: an orb
+    /// in free flight (needsFirstContact — released or drop-owned
+    /// newborn, not yet landed) is NEVER impulsed, even if this
+    /// is reached outside the busy window (a future window change
+    /// cannot reintroduce the mid-flight Shuffle shove). Returns
+    /// the orbs actually impulsed.
+    private func applyShuffleImpulses(to blobs: [BlobNode]) -> [BlobNode] {
         // Daily runs seed from the run seed (reproducible); Classic runs
         // seed randomly (the impulses are bounded either way — the check
         // pins the bounds, not the exact values).
         let baseSeed = dailySeedValue ?? UInt64.random(in: 1...UInt64.max)
         var rng = SeededRNG(seed: baseSeed ^ (UInt64(shuffleUses) &* 0x9E3779B97F4A7C15))
-        for blob in blobs {
+        var impulsed: [BlobNode] = []
+        for blob in blobs where !blob.needsFirstContact {
             guard let body = blob.physicsBody else { continue }
             let dvx = (Double(rng.next() % 10_000) / 10_000 * 180) - 90
             let dvy = Double(rng.next() % 10_000) / 10_000 * 30
             body.applyImpulse(CGVector(dx: body.mass * CGFloat(dvx),
                                        dy: body.mass * CGFloat(dvy)))
-            if blob.needsFirstContact {
-                recordMarbleFlight(blob, phase: "shuffle")
-            }
+            impulsed.append(blob)
         }
-        SoundManager.shared.play(.resume)
-        Haptics.medium()
+        return impulsed
     }
 
     /// Bomb tool (review §4D): the PLAYER selects one existing non-Prism
@@ -2270,8 +2376,11 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     func bombTarget(at point: CGPoint) -> BlobNode? {
         // No !isPaused guard: Bomb targeting PAUSES the scene on
         // purpose (review §4D), so the selection happens while paused.
-        // gameOver still blocks it (no use after run completion).
-        guard prepared, !gameOver else { return nil }
+        // gameOver still blocks it (no use after run completion),
+        // and so does the tool busy window: targeting can only be
+        // ENTERED outside a drop transaction (view model), and
+        // the scene refuses a pick inside one regardless.
+        guard prepared, !gameOver, !dropTransactionActive else { return nil }
         let blobs = world.children.compactMap { $0 as? BlobNode }
             .filter { $0.tier != .prism }
         guard let nearest = blobs.min(by: {
@@ -2307,13 +2416,17 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// Applies the Bomb to the selected orb: one removal, one burst, no
     /// score, no neighbour damage (no shockwave, no velocity change to
     /// anything else). The caller (view model) consumes the budget.
-    func applyBomb(to blob: BlobNode) {
-        guard prepared, !gameOver, blob.parent === world else { return }
+    @discardableResult
+    func applyBomb(to blob: BlobNode) -> Bool {
+        guard prepared, !gameOver, !dropTransactionActive,
+              !blob.needsFirstContact,
+              blob.parent === world else { return false }
         world.addChild(GlassRenderer.burst(at: blob.position, color: theme.skColor(for: blob.tier), tier: blob.tier))
         blob.removeFromParent()
         clearBombTarget()
         SoundManager.shared.play(.combo)
         Haptics.heavy()
+        return true
     }
 
     /// Swap tool (review §4D): exchange the held orb and the next orb;
@@ -2323,14 +2436,27 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// tier — deleted, not kept: a re-roll consumes a bag piece and
     /// changes the sequence, an exchange does not. The claw swaps to
     /// the new held orb immediately.
-    func swapNextTier() {
-        guard prepared, !gameOver, !isPaused else { return }
-        cancelOneDrop()
+    /// Busy-window reject BEFORE any state or feedback: the old
+    /// body called cancelOneDrop() unconditionally, so a Swap
+    /// mid-travel silently cancelled the pending drop and the
+    /// view model still spent the charge (plates/busy audit).
+    @discardableResult
+    func swapNextTier() -> Bool {
+        // Swap-at-seat: allowed while a drop-owned orb / chain
+        // newborn is airborne IF the next orb is seated and
+        // unreleased (see heldOrbSeated for the isolation audit
+        // and the exact seat definition). Travel / opening /
+        // clearing / closing still reject, before any state or
+        // feedback. Direct-call acceptance pins airborne
+        // identity + velocity exact across an allowed Swap.
+        guard prepared, !gameOver, !isPaused, !quenchActive,
+              heldOrbSeated else { return false }
         swap(&currentTier, &nextTier)
         gameDelegate?.mergeScene(self, didChangeTiers: currentTier, next: nextTier)
         rebuildDropperOrb()
         SoundManager.shared.play(.click)
         Haptics.selection()
+        return true
     }
 
     // MARK: - EXCEED 4: Quench (pure mechanics, no visuals)
@@ -2396,9 +2522,14 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
     /// cancelled (physicsWorld.speed = 0; update() returns early, so
     /// the danger clock is frozen too). No timer. The player then
     /// drags exactly one orb. The view model gates the call.
-    func startQuench() {
-        guard prepared, !gameOver, !isPaused, !quenchActive else { return }
-        cancelOneDrop()
+    /// Busy-window reject first: Quench used to cancelOneDrop()
+    /// a travelling/opening drop and freeze a falling marble
+    /// mid-flight. Now it simply is not available until the
+    /// transaction lands (the button shows BUSY meanwhile).
+    @discardableResult
+    func startQuench() -> Bool {
+        guard prepared, !gameOver, !isPaused, !quenchActive,
+              !dropTransactionActive else { return false }
         quenchActive = true
         reportDropReady()
         quenchDragBlob = nil
@@ -2406,6 +2537,7 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         physicsWorld.speed = 0
         SoundManager.shared.play(.click)
         Haptics.medium()
+        return true
     }
 
     /// Ends a Quench (drag done or cancelled): physics resumes. The
@@ -2535,6 +2667,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
         if !matched && blob.oneDropDepth == 0 {
             emit(.seat, id: blob.oneDropID, at: point, tier: blob.tier)
         }
+        // Flight may have just ended: plates return to rest on
+        // this edge, not a frame late (edge-guarded, so a chain
+        // newborn still airborne keeps them busy).
+        reportDropReady()
     }
 
     private func flushContacts() {
@@ -2684,6 +2820,10 @@ final class MergeScene: SKScene, SKPhysicsContactDelegate {
                                               dy: min(0, (av.dy + bv.dy) * 0.30))
         world.addChild(blob)
         if owner != nil { recordMarbleFlight(blob, phase: "birth") }
+        // A drop-owned newborn extends the tool busy window
+        // until it lands; report in the same frame its parents'
+        // first contacts may have briefly cleared it.
+        reportDropReady()
         // EXCEED 2: every merge pops — a radial velocity impulse to the
         // neighbours, radius 2.6x the newborn's radius, strength scaled
         // with the chain. This is what makes big chains shake the jar and
@@ -5550,6 +5690,240 @@ extension MergeScene {
         var invalid = valid
         invalid.blobs = [.init(tier: .spark, x: 9, y: 0, vx: 0, vy: 0)]
         checks["invalid_save_rejected"] = valid.isValid && !invalid.isValid
+        // Plates/busy audit (Dec 17 2026), scene half: every tool
+        // (Shuffle/Swap/Bomb pick+Bomb apply/Quench) is rejected
+        // through travel, opening, and flight before first
+        // contact — pending drop never cancelled, tiers never
+        // swapped, falling velocity EXACTLY unchanged, and no
+        // click or haptic on any reject (request counters). The
+        // view-model half (charges, plate states) is in
+        // NativeAcceptance under the same plate_busy_ prefix.
+        do {
+            let probe = MergeScene(size: CGSize(width: 393, height: 759))
+            var probeTime: TimeInterval = 500
+            probe.clock = { probeTime }
+            probe.prepareIfNeeded()
+            let settled = BlobNode(tier: .ember, theme: .classic)
+            settled.position = CGPoint(
+                x: (probe.jarLeft + probe.jarRight) / 2,
+                y: probe.floorY + BlobTier.ember.radius)
+            probe.world.addChild(settled)
+            probe.currentTier = .spark
+            probe.nextTier = .flame
+            probe.rebuildDropperOrb()
+            probe.setAimX(probe.jarLeft + 60, animated: false)
+            var rejectsSilent = true
+            func allToolsRejected() -> Bool {
+                let sounds = SoundManager.shared.playRequestCount
+                let haptics = Haptics.requestCount
+                let rejected = !probe.shuffleJar()
+                    && !probe.swapNextTier()
+                    && probe.bombTarget(at: settled.position) == nil
+                    && !probe.applyBomb(to: settled)
+                    && !probe.startQuench()
+                rejectsSilent = rejectsSilent
+                    && SoundManager.shared.playRequestCount == sounds
+                    && Haptics.requestCount == haptics
+                return rejected && !probe.quenchActive
+                    && settled.parent === probe.world
+                    && probe.currentTier == .spark
+                    && probe.nextTier == .flame
+            }
+            // TRAVEL: accepted tap, claw sliding to the far column.
+            let travelAccepted = probe.tapDrop(atX: probe.jarRight - 60)
+            let pendingX = probe.pendingTapDropX
+            checks["plate_busy_travel_rejects_all_tools_pending_kept"] =
+                travelAccepted && pendingX != nil
+                && probe.dropTransactionActive
+                && allToolsRejected()
+                && probe.pendingTapDropX == pendingX
+                && probe.requestID != nil
+                && (settled.physicsBody?.velocity ?? .zero) == .zero
+            // OPENING: prongs opening at the displayed column.
+            probe.cancelOneDrop()
+            probeTime += 1
+            let openingAccepted = probe.tapDrop(atX: probe.aimX)
+            checks["plate_busy_opening_rejects_all_tools"] =
+                openingAccepted && probe.dropPhase == .opening
+                && probe.dropTransactionActive
+                && allToolsRejected()
+                && probe.dropPhase == .opening
+                && probe.blobCount() == 1
+            // FLIGHT: released, airborne, first contact not yet made.
+            probe.updateAimAnimation(dt: 0.2)
+            let falling = probe.world.children
+                .compactMap { $0 as? BlobNode }
+                .first { $0.needsFirstContact }
+            falling?.physicsBody?.velocity = CGVector(dx: 12, dy: -345)
+            // Release advanced current/next tiers legitimately;
+            // re-pin them so the reject closure's tier check still
+            // proves Swap did nothing.
+            probe.currentTier = .spark
+            probe.nextTier = .flame
+            let flightRejected = falling != nil
+                && probe.dropTransactionActive
+                && allToolsRejected()
+                && !(falling.map { probe.applyBomb(to: $0) } ?? true)
+            checks["plate_busy_flight_rejects_all_tools_velocity_exact"] =
+                flightRejected
+                && falling?.needsFirstContact == true
+                && falling?.physicsBody?.velocity
+                    == CGVector(dx: 12, dy: -345)
+            checks["plate_busy_rejects_fire_no_click_or_haptic"] =
+                rejectsSilent
+            // LANDING: first contact + clearing/closing ends the
+            // window. The 0.25s drop cooldown is still running
+            // (clock unmoved) and is NOT busy: Swap works at once.
+            if let falling {
+                probe.firstContact(falling, at: falling.position,
+                                   matched: false)
+                falling.position.y = probe.floorY + falling.tier.radius
+            }
+            probe.updateAimAnimation(dt: 0.1)
+            probe.updateAimAnimation(dt: 0.2)
+            checks["plate_busy_window_ends_after_landing_cooldown_not_busy"] =
+                !probe.dropTransactionActive
+                && !probe.oneDropReady  // cooldown alone remains
+                && probe.swapNextTier()
+                && probe.currentTier == .flame
+            // SHUFFLE EXCLUSION, independent of the window: the
+            // impulse pass itself never touches an airborne orb.
+            let airborne = BlobNode(tier: .spark, theme: .classic)
+            airborne.position = CGPoint(x: probe.jarLeft + 80,
+                                        y: probe.floorY + 300)
+            probe.world.addChild(airborne)
+            airborne.beginMarbleFlight()
+            airborne.physicsBody?.velocity = CGVector(dx: 7, dy: -222)
+            let impulsed = probe.applyShuffleImpulses(
+                to: [settled, airborne])
+            checks["plate_busy_shuffle_never_impulses_airborne"] =
+                impulsed.count == 1 && impulsed.first === settled
+                && airborne.physicsBody?.velocity
+                    == CGVector(dx: 7, dy: -222)
+            airborne.removeFromParent()
+            // CHAIN NEWBORN: a real drop-owned merge product in
+            // free flight keeps the window busy until IT lands.
+            let chain = MergeScene(size: CGSize(width: 393, height: 759))
+            chain.clock = { 700 }
+            chain.prepareIfNeeded()
+            let parentA = BlobNode(tier: .spark, theme: .classic)
+            let parentB = BlobNode(tier: .spark, theme: .classic)
+            parentA.position = CGPoint(x: 180, y: chain.floorY + 120)
+            parentB.position = CGPoint(x: 210, y: chain.floorY + 120)
+            parentA.oneDropID = 99
+            chain.world.addChild(parentA)
+            chain.world.addChild(parentB)
+            parentA.beginMarbleFlight()
+            chain.mergeIfEligible(parentA, parentB)
+            let newborn = chain.world.children
+                .compactMap { $0 as? BlobNode }
+                .first { $0.tier == .ember }
+            // Board tools stay locked by the airborne newborn;
+            // Swap is the seat exception, pinned directly below.
+            checks["plate_busy_chain_newborn_extends_window"] =
+                newborn?.needsFirstContact == true
+                && chain.dropTransactionActive
+                && !chain.shuffleJar()
+                && chain.bombTarget(
+                    at: newborn?.position ?? .zero) == nil
+                && !chain.startQuench()
+            // SWAP-AT-SEAT, direct calls bypassing all UI:
+            // (1) chain newborn airborne, held orb seated ->
+            // Swap succeeds and the airborne orb's identity,
+            // velocity, position, lineage and flight state are
+            // EXACTLY unchanged; (2) released orb airborne after
+            // clearing/closing complete -> same; (3) travel /
+            // opening / clearing reject Swap directly (travel and
+            // opening are also in allToolsRejected above; clearing
+            // is the flight case above, re-pinned by phase here);
+            // (4) Shuffle/Bomb direct calls reject with any
+            // airborne/unresolved orb, even at seat.
+            if let newborn {
+                newborn.physicsBody?.velocity = CGVector(dx: -9, dy: -287)
+                chain.currentTier = .spark
+                chain.nextTier = .flame
+                chain.rebuildDropperOrb()
+                let posBefore = newborn.position
+                let seatSwap = chain.heldOrbSeated
+                    && chain.swapNextTier()
+                checks["plate_busy_swap_at_seat_chain_newborn_untouched"] =
+                    seatSwap
+                    && chain.currentTier == .flame
+                    && chain.nextTier == .spark
+                    && newborn.parent === chain.world
+                    && newborn.needsFirstContact
+                    && newborn.oneDropID == 99
+                    && newborn.position == posBefore
+                    && newborn.physicsBody?.velocity
+                        == CGVector(dx: -9, dy: -287)
+                    && chain.dropTransactionActive
+                checks["plate_busy_shuffle_bomb_reject_at_seat_airborne"] =
+                    chain.heldOrbSeated
+                    && !chain.shuffleJar()
+                    && chain.bombTarget(at: newborn.position) == nil
+                    && !chain.applyBomb(to: newborn)
+                    && newborn.physicsBody?.velocity
+                        == CGVector(dx: -9, dy: -287)
+            } else {
+                checks["plate_busy_swap_at_seat_chain_newborn_untouched"] = false
+                checks["plate_busy_shuffle_bomb_reject_at_seat_airborne"] = false
+            }
+            // Released-orb flight: drive a real drop through
+            // opening -> clearing (Swap rejected, phase-pinned)
+            // -> closing -> seat, with the orb STILL airborne
+            // (no first contact), then Swap directly.
+            let seat = MergeScene(size: CGSize(width: 393, height: 759))
+            seat.clock = { 900 }
+            seat.prepareIfNeeded()
+            seat.currentTier = .spark
+            seat.nextTier = .ember
+            seat.rebuildDropperOrb()
+            seat.setAimX((seat.jarLeft + seat.jarRight) / 2,
+                         animated: false)
+            let seatAccepted = seat.tapDrop(atX: seat.aimX)
+            seat.updateAimAnimation(dt: 0.2)  // opening -> release
+            let seatFalling = seat.world.children
+                .compactMap { $0 as? BlobNode }
+                .first { $0.needsFirstContact }
+            let clearingPhase = seat.dropPhase
+            let clearingReject = !seat.heldOrbSeated
+                && !seat.swapNextTier()
+            // Move the airborne orb clear of the grip (still no
+            // contact) so clearing can finish, then close.
+            seatFalling?.position.y = seat.floorY + 220
+            seatFalling?.physicsBody?.velocity = CGVector(dx: 5, dy: -345)
+            seat.updateAimAnimation(dt: 0.1)
+            seat.updateAimAnimation(dt: 0.3)
+            seat.currentTier = .spark
+            seat.nextTier = .flame
+            let seatedNow = seat.heldOrbSeated
+            // Isolation is before-vs-after the Swap itself:
+            // SpriteKit may renormalise a body velocity set
+            // mid-phase in an unpresented scene (CI 50091745201:
+            // seat + swap applied, absolute velocity key false),
+            // so the absolute value is not the contract.
+            let velocityBeforeSwap =
+                seatFalling?.physicsBody?.velocity
+            let flightSwap = seat.swapNextTier()
+            checks["plate_busy_swap_rejected_clearing_phase"] =
+                seatAccepted && seatFalling != nil
+                && clearingPhase == .clearing && clearingReject
+            // Named sub-checks: a failure identifies itself
+            // (CI 50076216556 failed the combined key blind).
+            checks["plate_busy_seat_reached_while_airborne"] =
+                seatedNow && seat.dropTransactionActive
+                && seatFalling?.needsFirstContact == true
+            checks["plate_busy_flight_swap_applied"] =
+                flightSwap && seat.currentTier == .flame
+                && seat.nextTier == .spark
+            checks["plate_busy_swap_at_seat_flight_velocity_exact"] =
+                seatFalling?.parent === seat.world
+                && velocityBeforeSwap != nil
+                && seatFalling?.physicsBody?.velocity
+                    == velocityBeforeSwap
+                && (velocityBeforeSwap?.dy ?? 0) < -300
+                && !seat.shuffleJar()
+        }
         return checks
     }
 }

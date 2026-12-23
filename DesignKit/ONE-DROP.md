@@ -871,3 +871,98 @@ one-drop-drop-center.png, evidence-summary.md).
 Verdict: the combined build is clean and is the right single
 candidate for Henry's device playtest. Merging this validation
 branch anywhere is Henry's call.
+
+## Plates/busy audit fix (Dec 17 2026, isolated candidate)
+
+Supersedes the Replay/plate-state rows above where they conflict.
+
+**No neutral plate exists.** Verified against the asset catalog and
+every `KitLayout.image` / `toolPlateID` call site: every painted
+plate is identity-bearing (`tool_shuffle/swap/bomb_*`,
+`hud_score/best/next/pause/gear/rush/chain`). The DEBUG trial Replay
+was the ONLY non-Swap action wearing `tool_swap`, and
+`OneDropForgePlateStyle` (minHeight 48, no other constraint, plus a
+gradient fake-plate fallback) stretched it over half the green CI
+capture. Both are removed: Replay is a plainly-labelled DEBUG chip,
+fixed 124x36 pt, disabled while the drop runs. No other generic
+action wears a tool plate; pause/gear wear their own.
+
+**Painted-slot spec — dedicated generic/Replay plate (art owed).**
+New imagesets per theme (classic/gold/frost), same canvas and
+registration discipline as the tool plates:
+`kit-<theme>-plate_generic_ready`, `_pressed`, `_disabled`,
+`_busy` — 285x181 px @1x transparent canvas, physical plate
+229x127 px centred (matching `toolHitRectPx` proportions), identical
+bounding box/centre across states so states swap without a jump.
+The face is BLANK of any tool icon or name: same brass frame,
+fasteners, obsidian pad and theme tint as `tool_*_ready`, with a
+clear central field at least 180x64 px for a live DM Sans label
+(Replay / Continue / Confirm). Pressed = face depressed 2 pt toward
+the lower edge, near rim shadow deepened, far highlight compressed.
+Disabled = desaturated toward the locked value range, label field
+legible, fasteners dulled, no padlock. Busy = disabled values plus
+the frame's accent inlay extinguished (no spinner painted in;
+motion, if any, is runtime). Until these land, generic actions get
+no painted plate at all — never a borrowed identity, never a
+gradient/shape fake.
+
+**Busy window.** Tools (Shuffle/Swap/Bomb/Quench) reject from the
+accepted drop request — claw travel, prong opening/clearing/closing
+— through flight until every drop-owned orb's first contact,
+including a chain newborn until it lands (same marble contract:
+nothing impulses a falling orb). The 0.25 s drop cooldown and mere
+drag-aim travel are NOT busy. Bomb targeting and Quench freeze are
+operations too. Guards run before effect, charge, click, and haptic
+in both the view model and the scene; Shuffle's impulse pass also
+excludes airborne bodies unconditionally. Plates: BUSY = painted
+ready plate drained (saturation 0.12) + BUSY caption, tap-disabled;
+DISABLED = muted 0.45 + caption; USED and LOCKED keep their art and
+identity even mid-operation. Pressed remains the +2 pt dip
+transform. Keys: `plate_busy_*` (16), capture `--show-plate-busy`.
+
+**Audit2 follow-up (Dec 17 2026, Muse native lane).** Supersedes
+two sentences above: busy plates are no longer tap-disabled, and
+Swap has a seat exception.
+
+- *Anim pop measurement.* Failed run 50041255114's retained
+  timeline proves harness aliasing, not a missing pop: merge at
+  0.068 s, samples at ~33 ms with 65-84 ms stalls, max sampled
+  newbornScale 1.0372, glow 0.35 — no presented frame landed in
+  the >1.04 window, and update() sampling lags action evaluation
+  by a frame. Threshold and pop tuning unchanged. Now: an
+  every-frame didEvaluateActions rendered-peak tracker (no 20 ms
+  gate) plus an SKAction.run boundary inside the production
+  rebound->land sequence reading the visual's live xScale. The
+  boundary record fires only if the real sequence ran in a
+  presented scene and records whatever the rebound actually
+  reached (a 1.02 retune would fail >1.04). Report exports
+  sampled/rendered/action-boundary peaks and max frame gap
+  separately. A rendered peak alone can still be jumped over by
+  a stall longer than the window; that is exactly why the
+  boundary witness exists.
+- *Busy-tap feedback.* Intentional tap on a BUSY plate: 60 ms
+  lateral shake, max 2 pt, ONE muted metallic tick, no success
+  haptic/sound/flash/dip/charge, once per 300 ms per tool. Reduce
+  Motion: tick only. Programmatic rejects: no presentation.
+  Busy plates receive taps; view-model + scene guards stay
+  authoritative. Press-return A/B 70 ms (default) vs 110 ms via
+  `--press-return-110`; neither assumed winner, CI cannot record
+  it (simctl screenshots take seconds), device decides.
+- *Swap-at-seat.* Seat = no pending request, no actuator phase
+  (opening/clearing/closing done, grip rebuilt and closed), no
+  requestID, visible held orb. Swap touches only held + preview
+  tiers and grip contents, so it is allowed while a drop-owned
+  orb or chain newborn is airborne; Shuffle/Bomb/Quench keep the
+  full transaction guard. Direct-call acceptance pins airborne
+  identity/velocity exact. Shuffle/Swap now charge only on an
+  applied effect.
+- *Captures.* plate-busy (real), plate-press (production press
+  style, touch forced — SwiftUI isPressed is not settable),
+  plate-rejected (busy, shake held at +2 pt max), plate-disabled
+  (real pause), one-drop-drop-center (constrained Replay).
+  Recordings of 60-110 ms feedback are not possible in this CI
+  harness; no frame sequence can resolve them at simctl latency.
+- *CI time.* Prior green 58m47s in a 60m cap; both Dec 17
+  timeouts cancelled inside the single smoke step. Index store
+  off, cap 90m with the measured split in the workflow comment.
+  No checks or captures cut.

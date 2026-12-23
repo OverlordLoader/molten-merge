@@ -4,6 +4,12 @@ import UIKit
 /// on the main thread; call sites are already main-thread (UI / SpriteKit).
 /// `enabled` is user-toggleable in Settings; when off, every call is a no-op.
 enum Haptics {
+    /// Test hook (plates/busy audit): every REQUESTED haptic,
+    /// counted before the enabled guard, so acceptance can prove
+    /// a rejected tool input fired no haptic at all.
+    private(set) static var requestCount = 0
+    private static func counted() { requestCount += 1 }
+
     static var enabled: Bool {
         get {
             if UserDefaults.standard.object(forKey: MergeGame.hapticsEnabledKey) == nil {
@@ -15,6 +21,7 @@ enum Haptics {
     }
 
     static func light() {
+        counted()
         guard enabled else { return }
         DispatchQueue.main.async {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -22,6 +29,7 @@ enum Haptics {
     }
 
     static func medium() {
+        counted()
         guard enabled else { return }
         DispatchQueue.main.async {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -29,6 +37,7 @@ enum Haptics {
     }
 
     static func heavy() {
+        counted()
         guard enabled else { return }
         DispatchQueue.main.async {
             UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
@@ -36,6 +45,7 @@ enum Haptics {
     }
 
     static func success() {
+        counted()
         guard enabled else { return }
         DispatchQueue.main.async {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -43,6 +53,7 @@ enum Haptics {
     }
 
     static func error() {
+        counted()
         guard enabled else { return }
         DispatchQueue.main.async {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
@@ -50,6 +61,7 @@ enum Haptics {
     }
 
     static func selection() {
+        counted()
         guard enabled else { return }
         DispatchQueue.main.async {
             UISelectionFeedbackGenerator().selectionChanged()

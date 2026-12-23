@@ -54,60 +54,22 @@ final class OneDropAudioBank {
     }
 }
 
-/// Apply to the existing Drop action, not a second redundant Drop control.
-/// If the painted kit has the approved primary plate texture, pass that art.
-/// This fallback draws a fitted bronze plate, not a replacement game layout.
-struct OneDropForgePlateStyle: ButtonStyle {
-    var plate: UIImage? = nil
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.accessibilityReduceMotion) private var reduced
-
-    func makeBody(configuration: Configuration) -> some View {
-        let down = configuration.isPressed && enabled
-        let travel: CGFloat = down && !reduced ? 3 : 0
-        return ZStack {
-            RoundedRectangle(cornerRadius: 13)
-                .fill(Color(red: 0.26, green: 0.095, blue: 0.038))
-                .offset(y: 5)
-                .shadow(color: .black.opacity(0.65), radius: 3, x: 0, y: 4)
-            ZStack {
-                if let plate {
-                    Image(uiImage: plate)
-                        .resizable(capInsets: EdgeInsets(top: 12, leading: 18, bottom: 12, trailing: 18))
-                } else {
-                    RoundedRectangle(cornerRadius: 13)
-                        .fill(LinearGradient(colors: [
-                            Color(red: 1, green: 0.86, blue: 0.54),
-                            Color(red: 0.86, green: 0.45, blue: 0.12),
-                            Color(red: 0.69, green: 0.25, blue: 0.055)
-                        ], startPoint: .top, endPoint: .bottom))
-                        .overlay(RoundedRectangle(cornerRadius: 13)
-                            .strokeBorder(Color(red: 0.99, green: 0.78, blue: 0.40), lineWidth: 1.5))
-                        .overlay(RoundedRectangle(cornerRadius: 10)
-                            .strokeBorder(Color.black.opacity(0.25), lineWidth: 1)
-                            .padding(4))
-                }
-                configuration.label
-                    .font(.system(size: 17, weight: .heavy, design: .rounded))
-                    .foregroundStyle(Color(red: 0.24, green: 0.08, blue: 0.03))
-                    .shadow(color: .white.opacity(0.35), radius: 0, y: 1)
-                    .padding(.horizontal, 22)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 13))
-            .brightness(down ? -0.12 : 0)
-            .saturation(enabled ? 1 : 0.40)
-            .opacity(enabled ? 1 : 0.70)
-            .offset(y: travel)
-        }
-        .frame(minHeight: 48)
-        .contentShape(Rectangle())
-        .animation(reduced ? nil : .easeOut(duration: 0.08), value: down)
-    }
-}
+// REMOVED (plates/busy audit, Dec 17 2026): OneDropForgePlateStyle.
+// Its only user was the DEBUG trial Replay, which it dressed in the
+// painted tool_swap plate (Swap's identity on a generic action)
+// with minHeight: 48 and no width/height constraint — in the green
+// CI capture the resizable plate stretched into a gigantic vertical
+// plate covering the right half of the screen. The style also
+// carried a gradient-drawn fake bronze plate as its no-art
+// fallback, which Kit 01 rules forbid outright. Kit 01 has NO
+// neutral/generic plate (every painted plate is identity-bearing:
+// tool_*, hud_score/best/next/pause/gear/rush/chain), so the DEBUG
+// Replay is now a plainly-labelled, fixed-frame debug control and
+// the dedicated painted slot is specced in DesignKit/ONE-DROP.md.
 
 // NOTE (integration): the ZIP also carried OneDropTrialModel /
 // OneDropTrialControls — a second, standalone trial scene. They
 // were REMOVED so exactly one trial implementation exists: the
 // branch's DEBUG --show-one-drop staging + overlay, which drives
-// this file's audio bank and forge-plate style through the ZIP
+// this file's audio bank through the ZIP
 // scene machinery. See DesignKit/ONE-DROP.md.

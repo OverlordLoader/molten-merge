@@ -54,6 +54,24 @@ jobs:
     # size plus runner variance. Legitimate trim taken (index
     # store off in simulator-smoke.py); checks/captures were NOT
     # cut. 90m is a ceiling, not a target: expected ~60-70m.
+    # Audit2 follow-up (Dec 17 2026): 60 -> 90, with evidence.
+    # The suite was already at the cap BEFORE this lane: the
+    # prior green (49973936022) took 58m47s total / 58m15s in
+    # the smoke step. Measured split on failed run 50041255114
+    # (41m44s in smoke before dying mid-suite at --show-anim,
+    # 13 screens + device matrix still to go): universal build
+    # + boot/install ~8.4m, initial acceptance ~4.8m, then 43
+    # screenshot launches at ~40-65s each (relaunch suite ~20s
+    # + 4s present + seconds-latency simctl screenshot; density
+    # launches 65-114s), bursts of 20+24 simctl screenshots,
+    # and a 2-device matrix. Both Dec 17 timeouts
+    # (50029305395, 50050008897) were cancelled INSIDE this one
+    # step at the 60m cap with no log/artifact; no phase hung
+    # in the run that produced logs — it is cumulative suite
+    # size plus runner variance, and this lane adds 3 required
+    # plate captures. Legitimate trims taken (index store off);
+    # checks/captures were NOT cut to fit an arbitrary cap.
+    # 90m is a ceiling, not a target: expected ~60-70m.
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
